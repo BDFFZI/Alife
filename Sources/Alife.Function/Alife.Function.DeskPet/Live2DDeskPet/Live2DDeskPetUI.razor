@@ -43,6 +43,20 @@ else
                         字幕出现时角色张嘴。仅模型声明了口型参数时生效。
                     </Text>
                 </FormItem>
+                <FormItem Label="渲染精度">
+                    <InputNumber TValue="double" @bind-Value="@Configuration.RenderResolution"
+                                 Min="@(0.25)" Max="@(4)" Step="@(0.1)" Style="width: 100%;"/>
+                    <Text Type="TextElementType.Secondary" Style="font-size: 11px;">
+                        画布分辨率相对窗口尺寸的倍数。1 为窗口像素，越高越清晰但越耗性能。
+                    </Text>
+                </FormItem>
+                <FormItem Label="帧率上限">
+                    <InputNumber TValue="int" @bind-Value="@Configuration.MaxFrameRate"
+                                 Min="10" Max="240" Step="1" Style="width: 100%;"/>
+                    <Text Type="TextElementType.Secondary" Style="font-size: 11px;">
+                        每秒最多更新和渲染的帧数，越低越省电。
+                    </Text>
+                </FormItem>
             </Form>
 
             <Button Type="@ButtonType.Default" Icon="folder-open" OnClick="OpenModelFolder">
