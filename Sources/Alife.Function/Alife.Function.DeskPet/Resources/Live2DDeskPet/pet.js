@@ -95,11 +95,20 @@ const app = new PIXI.Application({
 });
 // Preserve browser click, double-click and focus defaults; CSS touch-action handles gestures.
 app.renderer.plugins.interaction.autoPreventDefault = false;
-// Limit both rendering and Live2D updates on phones; their tickers are independent.
-if (/Android/i.test(navigator.userAgent)) {
-    app.ticker.maxFPS = 30;
-    PIXI.Ticker.shared.maxFPS = 30;
-}
+
+messageBus.on('render_config', function(msg) {
+    var frameRate = Number(msg.maxFrameRate);
+    if (frameRate > 0) {
+        app.ticker.maxFPS = frameRate;
+        PIXI.Ticker.shared.maxFPS = frameRate;
+    }
+
+    var resolution = Number(msg.renderResolution);
+    if (resolution > 0) {
+        app.renderer.resolution = resolution;
+        app.renderer.resize(window.innerWidth, window.innerHeight);
+    }
+});
 
 let model = null;
 

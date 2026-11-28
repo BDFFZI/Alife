@@ -64,7 +64,16 @@ public partial class Live2DDeskPet(
     IConfigurable<Live2DDeskPetConfig>,
     IDeskPet
 {
-    public Live2DDeskPetConfig Configuration { get; set; } = null!;
+    public Live2DDeskPetConfig Configuration
+    {
+        get => configuration;
+        set
+        {
+            configuration = value;
+            if (window != null)
+                ApplyRenderConfig();
+        }
+    }
 
     public event Action<string>? OnInput;
     public event Action<string>? OnInteracted;
@@ -140,6 +149,7 @@ public partial class Live2DDeskPet(
     }
 
     PetModelMetadata metadata = null!;
+    Live2DDeskPetConfig configuration = null!;
     ServiceProvider provider = null!;
     PetWindow window = null!;
     SubtitleModule subtitleModule = null!;
@@ -164,6 +174,7 @@ public partial class Live2DDeskPet(
             window = provider.GetRequiredService<PetWindow>();
             string wwwRoot = Path.Combine(pluginSystem.PluginContext.GetPluginDirectoryPath("Alife.Function.DeskPet"), "Resources", "Live2DDeskPet");
             await window.CreateAsync(wwwRoot);
+            ApplyRenderConfig();
 
             //加载模型
             await LoadModelAsync();
@@ -230,6 +241,13 @@ public partial class Live2DDeskPet(
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(DestroyCancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         await loadedTcs.Task.WaitAsync(timeout.Token);
+    }
+    void ApplyRenderConfig()
+    {
+        window.SendMessage("render_config", new {
+            renderResolution = Configuration.RenderResolution,
+            maxFrameRate = Configuration.MaxFrameRate,
+        });
     }
     async Task LoadModuleAsync(Type[] moduleTypes)
     {
