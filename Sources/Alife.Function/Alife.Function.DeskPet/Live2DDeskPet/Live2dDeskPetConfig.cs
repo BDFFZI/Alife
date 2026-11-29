@@ -9,14 +9,14 @@ public record Live2DDeskPetConfig
 
     /// <summary>画布分辨率相对窗口尺寸的倍数。</summary>
 #if ANDROID
-    public double RenderResolution { get; set; } = 0.8;
+    public double RenderScale { get; set; } = 1;
 #else
-    public double RenderResolution { get; set; } = 1.5;
+    public double RenderScale { get; set; } = 2;
 #endif
 
     /// <summary>渲染与 Live2D 更新的帧率上限。</summary>
 #if ANDROID
-    public int MaxFrameRate { get; set; } = 24;
+    public int MaxFrameRate { get; set; } = 30;
 #else
     public int MaxFrameRate { get; set; } = 60;
 #endif

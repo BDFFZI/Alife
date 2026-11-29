@@ -245,7 +245,7 @@ public partial class Live2DDeskPet(
     void ApplyRenderConfig()
     {
         window.SendMessage("render_config", new {
-            renderResolution = Configuration.RenderResolution,
+            renderResolution = Configuration.RenderScale,
             maxFrameRate = Configuration.MaxFrameRate,
         });
     }

@@ -44,7 +44,7 @@ else
                     </Text>
                 </FormItem>
                 <FormItem Label="渲染精度">
-                    <InputNumber TValue="double" @bind-Value="@Configuration.RenderResolution"
+                    <InputNumber TValue="double" @bind-Value="@Configuration.RenderScale"
                                  Min="@(0.25)" Max="@(4)" Step="@(0.1)" Style="width: 100%;"/>
                     <Text Type="TextElementType.Secondary" Style="font-size: 11px;">
                         画布分辨率相对窗口尺寸的倍数。1 为窗口像素，越高越清晰但越耗性能。
