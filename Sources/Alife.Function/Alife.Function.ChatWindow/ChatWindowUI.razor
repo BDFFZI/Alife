@@ -1,19 +1,28 @@
+@namespace Alife.Function.ChatWindow
+@using System.IO
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using AntDesign
+@using Alife.Foundation
+@using Alife.Framework
 @inherits CharacterMenu
 @attribute [CharacterMenu("对话看板","comment",30)]
 @implements IAsyncDisposable
 @inject IJSRuntime JsRuntime
 @inject IAlifeApplication AlifeApplication
+@inject StorageSystem StorageSystem
+@inject PluginSystem PluginSystem
 
 <div class="chat-panel">
-    @* 顶部操作栏：前缀、条数上限、思考展开都直接读写客户端聊天状态 *@
+    @* 顶部操作栏：前缀与思考展开属于对话看板，条数上限由消息统计持有 *@
     <div class="chat-toolbar">
         <span class="alife-label">消息前缀</span>
-        <Input @bind-Value="ClientChatStatistics.MessageTag" Size="@InputSize.Small" Style="width: 180px;"/>
+        <Input @bind-Value="MessageTag" Size="@InputSize.Small" Style="width: 180px;"/>
         <span class="alife-label">最大条数</span>
-        <AntDesign.InputNumber @bind-Value="ClientChatStatistics.MaxMessageCount" Min="10" Max="10000"
+        <AntDesign.InputNumber @bind-Value="ChatMessageStatistics.MaxMessageCount" Min="10" Max="10000"
                                Size="@InputSize.Small" Style="width: 88px;"/>
         <span class="alife-label">展开思考</span>
-        <Switch Value="@ClientChatStatistics.ShowReasoning" ValueChanged="@OnShowReasoningChanged"/>
+        <Switch Value="@ShowReasoning" ValueChanged="@OnShowReasoningChanged"/>
         <span class="alife-spacer"></span>
         <Button Type="@ButtonType.Link" Danger Icon="@IconType.Outline.Clear" OnClick="@OnClear">清理对话日志</Button>
     </div>
@@ -41,13 +50,13 @@
                                 {
                                     <div class="chat-reasoning">
                                         <div class="chat-reasoning-title"
-                                             @onclick="@(() => message.ReasoningExpanded = message.ReasoningExpanded == false)">
+                                             @onclick="@(() => ToggleReasoning(message))">
                                             <Icon Type="@(message.IsReasoning ? IconType.Outline.Loading : IconType.Outline.Bulb)"/>
                                             <span>思考过程</span>
-                                            <span class="chat-reasoning-caret @(message.ReasoningExpanded ? "is-open" : "")">▼</span>
+                                            <span class="chat-reasoning-caret @(IsReasoningExpanded(message) ? "is-open" : "")">▼</span>
                                         </div>
 
-                                        @if (message.ReasoningExpanded)
+                                        @if (IsReasoningExpanded(message))
                                         {
                                             @if (!string.IsNullOrEmpty(message.ThinkingReason))
                                             {
@@ -110,7 +119,7 @@
     }
 </div>
 
-<ErrorWindowUI @bind-Value="@chatException" Title="聊天出错喵！"/>
+<ChatErrorUI @bind-Value="@chatException" Title="聊天出错喵！"/>
 
 <style>
     .chat-panel {
@@ -379,6 +388,8 @@
     const string streamId = "messageArea";
     /// <summary>流式输出的渲染节拍：几十毫秒的合并延迟看不出来，但能让重排次数少一个数量级。</summary>
     const int messageRenderIntervalMs = 60;
+    /// <summary>沿用原来的存储路径，避免升级后用户的前缀和思考展开设置被重置。</summary>
+    const string settingsKey = "Settings/ChatSettings";
 
     string inputText = "";
     bool isWorking;
@@ -390,17 +401,31 @@
     string? occupiedReasonText = "";
     Exception? chatException;
     DotNetObjectReference<ChatWindowUI>? dotNetRef;
-    IJSObjectReference? chatModule;
+    bool isChatScriptReady;
+    ChatWindowSettings settings = null!;
+    readonly Dictionary<ChatMessage, bool> reasoningExpandedOverrides = new();
+
+    string MessageTag
+    {
+        get => settings.UserTag;
+        set
+        {
+            settings.UserTag = value;
+            SaveSettings();
+        }
+    }
+    bool ShowReasoning => settings.ShowReasoning;
 
     protected override void OnInitialized()
     {
         base.OnInitialized();
 
-        messages = ClientChatStatistics.GetMessages(Character.Name);
-        inputText = ClientChatStatistics.GetDraft(Character.Name);
-        ClientChatStatistics.MessageChanged += OnMessageChanged;
-        ClientChatStatistics.ChatExceptionThrew += OnChatExceptionThrew;
-        ClientChatStatistics.ChatbotMapUpdated += OnChatbotMapUpdated;
+        settings = StorageSystem.GetObject(settingsKey, new ChatWindowSettings()) ?? new ChatWindowSettings();
+        messages = ChatMessageStatistics.GetMessages(Character.Name);
+        inputText = ChatMessageStatistics.GetDraft(Character.Name);
+        ChatMessageStatistics.MessageChanged += OnMessageChanged;
+        ChatMessageStatistics.ChatExceptionThrew += OnChatExceptionThrew;
+        ChatMessageStatistics.ChatbotMapUpdated += OnChatbotMapUpdated;
 
         StartUpdateLoop();
 
@@ -439,10 +464,10 @@
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        IJSObjectReference module = chatModule ??= await ImportModuleAsync();
+        await EnsureChatScriptAsync();
 
         if (firstRender)
-            await module.InvokeVoidAsync("setupStream", "chatBody", streamId);
+            await JsRuntime.InvokeVoidAsync("__alifeChat.setupStream", "chatBody", streamId);
 
         // 输入区只在角色激活后存在，出现与消失都要重新绑定一次（绑定本身是幂等的）
         bool hasInputArea = ChatActivity != null;
@@ -454,30 +479,35 @@
             return;
 
         dotNetRef ??= DotNetObjectReference.Create(this);
-        await module.InvokeVoidAsync("setupSplitter", "chatSplitter", "messageArea", 100, 100);
-        await module.InvokeVoidAsync("setupEnter", "chatInput", dotNetRef);
-        await module.InvokeVoidAsync("setupPaste", "chatInput", dotNetRef);
+        await JsRuntime.InvokeVoidAsync("__alifeChat.setupSplitter", "chatSplitter", "messageArea", 100, 100);
+        await JsRuntime.InvokeVoidAsync("__alifeChat.setupEnter", "chatInput", dotNetRef);
+        await JsRuntime.InvokeVoidAsync("__alifeChat.setupPaste", "chatInput", dotNetRef);
     }
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         isDisposed = true;
-        ClientChatStatistics.SetDraft(Character.Name, inputText);
-        ClientChatStatistics.MessageChanged -= OnMessageChanged;
-        ClientChatStatistics.ChatExceptionThrew -= OnChatExceptionThrew;
-        ClientChatStatistics.ChatbotMapUpdated -= OnChatbotMapUpdated;
+        ChatMessageStatistics.SetDraft(Character.Name, inputText);
+        ChatMessageStatistics.MessageChanged -= OnMessageChanged;
+        ChatMessageStatistics.ChatExceptionThrew -= OnChatExceptionThrew;
+        ChatMessageStatistics.ChatbotMapUpdated -= OnChatbotMapUpdated;
         dotNetRef?.Dispose();
         dotNetRef = null;
-
-        if (chatModule != null)
-            await chatModule.DisposeAsync();
+        return ValueTask.CompletedTask;
     }
 
-    /// <summary>聊天行为（贴底、回车、粘贴、拖拽）是一份共用脚本，宿主与插件按同一个 URL 取用。</summary>
-    Task<IJSObjectReference> ImportModuleAsync() =>
-        JsRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/Alife.Client/alife-chat.js").AsTask();
+    /// <summary>聊天行为随插件分发，读取后注入页面；重复加载会保留已有消息流状态。</summary>
+    async Task EnsureChatScriptAsync()
+    {
+        if (isChatScriptReady)
+            return;
 
-    /// <summary>浏览器侧行为模块只在渲染完成后存在，而调用它的都是渲染之后的事件回调。</summary>
-    IJSObjectReference ChatModule => chatModule ?? throw new InvalidOperationException("对话看板的脚本模块尚未加载");
+        string pluginId = PluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(ChatWindowUI))
+            ?? throw new InvalidOperationException("无法确定对话看板所属插件");
+        string scriptPath = Path.Combine(PluginSystem.PluginContext.GetPluginDirectoryPath(pluginId), "Resources", "alife-chat.js");
+        string script = await File.ReadAllTextAsync(scriptPath);
+        await JsRuntime.InvokeVoidAsync("eval", script);
+        isChatScriptReady = true;
+    }
 
     [JSInvokable]
     public Task OnEnterAsync(string domInputText) => SendAsync(domInputText);
@@ -552,7 +582,8 @@
 
     void OnClear()
     {
-        ClientChatStatistics.ClearMessages(Character.Name);
+        ChatMessageStatistics.ClearMessages(Character.Name);
+        reasoningExpandedOverrides.Clear();
         StateHasChanged();
     }
     /// <summary>渲染只遍历快照：列表在锁内只复制引用，流式回调不会被整段渲染阻塞。</summary>
@@ -561,19 +592,16 @@
         lock (source)
             return source.ToArray();
     }
+    bool IsReasoningExpanded(ChatMessage message) =>
+        reasoningExpandedOverrides.TryGetValue(message, out bool expanded) ? expanded : settings.ShowReasoning;
+    void ToggleReasoning(ChatMessage message) =>
+        reasoningExpandedOverrides[message] = IsReasoningExpanded(message) == false;
     /// <summary>全局开关只管“新到达的消息默认展开”和“把所有已显示的思考一次性展开/收起”，之后用户仍然可以自己点开某一条。</summary>
     void OnShowReasoningChanged(bool value)
     {
-        ClientChatStatistics.ShowReasoning = value;
-        if (messages != null)
-        {
-            lock (messages)
-            {
-                foreach (ChatMessage message in messages)
-                    message.ReasoningExpanded = value;
-            }
-        }
-
+        settings.ShowReasoning = value;
+        SaveSettings();
+        reasoningExpandedOverrides.Clear();
         StateHasChanged();
     }
     async Task OnUploadFile()
@@ -582,24 +610,31 @@
         if (string.IsNullOrWhiteSpace(path))
             return;
 
-        await ChatModule.InvokeVoidAsync("appendLine", "chatInput", path).AsTask();
+        await JsRuntime.InvokeVoidAsync("__alifeChat.appendLine", "chatInput", path);
     }
     async Task OnSendClickAsync() => await SendAsync(inputText);
-    Task ScrollToLatestAsync() => ChatModule.InvokeVoidAsync("scrollToLatest", streamId).AsTask();
+    Task ScrollToLatestAsync() => JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId).AsTask();
     async Task SendAsync(string rawInputText)
     {
         // 输入框的值有两个来源：Enter 走 DOM（避免最后一次按键还没回到 .NET），按钮走绑定字段。
         // 清空时两边都要清，所以这里不再重建 TextArea 组件。
         inputText = "";
-        await ChatModule.InvokeVoidAsync("clearInput", "chatInput").AsTask();
+        await JsRuntime.InvokeVoidAsync("__alifeChat.clearInput", "chatInput");
 
         if (string.IsNullOrWhiteSpace(rawInputText))
             return;
 
-        ClientChatStatistics.SendMessage(Character.Name, rawInputText.Trim());
-        ClientChatStatistics.SetDraft(Character.Name, "");
+        ChatMessageStatistics.SendMessage(Character.Name, settings.UserTag + rawInputText.Trim());
+        ChatMessageStatistics.SetDraft(Character.Name, "");
         await InvokeAsync(StateHasChanged);
 
-        await ChatModule.InvokeVoidAsync("scrollToLatest", streamId).AsTask();
+        await JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId);
+    }
+    void SaveSettings() => StorageSystem.SetObject(settingsKey, settings);
+
+    sealed class ChatWindowSettings
+    {
+        public string UserTag { get; set; } = "[源(ChatWindow)]";
+        public bool ShowReasoning { get; set; } = true;
     }
 }
