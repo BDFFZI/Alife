@@ -219,7 +219,7 @@
         GroupChatLog.Initialize(StorageSystem);
         messages = GroupChatLog.GetAll();
         hasCharacters = HasCharacters();
-        worldChatWindowEnabled = StorageSystem.GetObject(WorldChatWindowEnabledKey, true);
+        worldChatWindowEnabled = StorageSystem.GetObject(WorldChatWindowEnabledKey, false);
         ChatActivitySystem.Activated += OnChatActivityChanged;
         ChatActivitySystem.Deactivated += OnChatActivityChanged;
         GroupChatLog.Changed += OnLogChanged;
