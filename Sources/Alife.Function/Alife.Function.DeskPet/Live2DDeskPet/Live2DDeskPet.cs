@@ -210,7 +210,6 @@ public partial class Live2DDeskPet(
         services.AddSingleton(Configuration);
         services.AddSingleton(storageSystem);
         services.AddSingleton(alifeApplication);
-        services.AddSingleton(Character);
         services.AddSingleton(new PetStorageKey(Character.StorageKey));
         services.AddSingleton<PetWindow>();
         services.AddSingleton<InputEventCallback>(text => OnInput?.Invoke(text));

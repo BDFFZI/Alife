@@ -1,7 +1,6 @@
 {
-  "Version": "5.3.0",
+  "Version": "5.3.1",
   "Dependencies": {
-    "Alife.Function.ChatWindow": "",
     "Alife.Function.FunctionCaller": "",
     "Alife.Function.MessageFilter": ""
   }
