@@ -894,8 +894,6 @@
                 id: event.pointerId,
                 x: event.screenX,
                 y: event.screenY,
-                lastX: event.screenX,
-                lastY: event.screenY,
                 moved: false,
                 target,
                 onTap
@@ -938,16 +936,12 @@
         window.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id)
                 return;
-            if (drag.moved === false && Math.abs(event.screenX - drag.x) < 4 && Math.abs(event.screenY - drag.y) < 4)
+            const dx = Math.round(event.screenX - drag.x);
+            const dy = Math.round(event.screenY - drag.y);
+            if (drag.moved === false && Math.abs(dx) < 4 && Math.abs(dy) < 4)
                 return;
-            const stepX = Math.round(event.screenX - drag.lastX);
-            const stepY = Math.round(event.screenY - drag.lastY);
-            if (stepX === 0 && stepY === 0)
-                return;
-            drag.lastX = event.screenX;
-            drag.lastY = event.screenY;
             drag.moved = true;
-            post({ type: 'drag_move', x: Math.round(window.screenX + stepX), y: Math.round(window.screenY + stepY) });
+            post({ type: 'drag_move', dx, dy });
         });
 
         window.addEventListener('pointerup', endDrag);

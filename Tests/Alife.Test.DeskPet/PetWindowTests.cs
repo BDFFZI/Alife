@@ -100,6 +100,7 @@ public class PetWindowTests
     public sealed class FakeWindow : IAlifeWindow
     {
         public event Action<string>? MessageReceived;
+        public event Action<Rectangle>? BoundsChanged;
         public void Send(string json) => MessageReceived?.Invoke(json);
         public Task Launch() { Send("{\"type\":\"init\"}"); return Task.CompletedTask; }
         public Rectangle[]? InputRegions { get; private set; }

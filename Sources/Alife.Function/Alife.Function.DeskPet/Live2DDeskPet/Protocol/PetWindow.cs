@@ -116,6 +116,7 @@ public sealed class PetWindow(IAlifeApplication alifeApplication, StorageSystem 
             Url = url
         });
         window.MessageReceived += OnIpcMessage;
+        window.BoundsChanged += OnBoundsChanged;
 
         //注册 init 监听：必须在窗口创建（开始加载页面）之前完成，避免错过渲染进程在脚本末尾发送的 init 消息
         TaskCompletionSource initTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -140,6 +141,13 @@ public sealed class PetWindow(IAlifeApplication alifeApplication, StorageSystem 
         cancellationTokenSource = new CancellationTokenSource();
         Loop(cancellationTokenSource.Token);
     }
+    void OnBoundsChanged(Rectangle actualBounds)
+    {
+        bounds = actualBounds;
+        position = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+        dpi = alifeApplication.GetDpiScale();
+    }
+
     public async ValueTask DisposeAsync()
     {
         storage.SetObject(windowBoundsKey, bounds);
@@ -148,6 +156,7 @@ public sealed class PetWindow(IAlifeApplication alifeApplication, StorageSystem 
             await cancellationTokenSource.CancelAsync();
         if (window != null)
         {
+            window.BoundsChanged -= OnBoundsChanged;
             window.MessageReceived -= OnIpcMessage;
             await window.DisposeAsync();
         }

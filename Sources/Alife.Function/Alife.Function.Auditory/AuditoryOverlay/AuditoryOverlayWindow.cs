@@ -72,6 +72,7 @@ public sealed class AuditoryOverlayWindow(
                 Transparent = true,
             });
             window.MessageReceived += OnMessageReceived;
+            window.BoundsChanged += OnBoundsChanged;
             await window.Launch();
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -139,14 +140,17 @@ public sealed class AuditoryOverlayWindow(
                     _ = RunGuardedAsync(() => StopAsync(target), target);
                     break;
                 case "drag_start":
+                    dragStartBounds = bounds;
                     dragging = true;
                     break;
                 case "drag_move":
                     if (dragging == false)
                         break;
-                    int x = root.TryGetProperty("x", out JsonElement xProperty) ? xProperty.GetInt32() : 0;
-                    int y = root.TryGetProperty("y", out JsonElement yProperty) ? yProperty.GetInt32() : 0;
-                    Rectangle moved = new(x, y, bounds.Width, bounds.Height);
+                    int dx = root.TryGetProperty("dx", out JsonElement dxProperty) ? dxProperty.GetInt32() : 0;
+                    int dy = root.TryGetProperty("dy", out JsonElement dyProperty) ? dyProperty.GetInt32() : 0;
+                    Rectangle moved = dragStartBounds;
+                    moved.X += dx;
+                    moved.Y += dy;
                     bounds = moved;
                     _ = SetBoundsSafeAsync(moved);
                     break;
@@ -324,6 +328,11 @@ public sealed class AuditoryOverlayWindow(
         }
     }
 
+    void OnBoundsChanged(Rectangle actualBounds)
+    {
+        bounds = actualBounds;
+    }
+
     void SaveBounds()
     {
         if (string.IsNullOrEmpty(boundsKey))
@@ -345,6 +354,7 @@ public sealed class AuditoryOverlayWindow(
             return;
 
         window.MessageReceived -= OnMessageReceived;
+        window.BoundsChanged -= OnBoundsChanged;
         try
         {
             await window.DisposeAsync();
@@ -374,6 +384,7 @@ public sealed class AuditoryOverlayWindow(
     CancellationTokenSource? loopCancellation;
     Rectangle bounds;
     Rectangle defaultBounds;
+    Rectangle dragStartBounds;
     bool dragging;
     string lastStateJson = "";
 }

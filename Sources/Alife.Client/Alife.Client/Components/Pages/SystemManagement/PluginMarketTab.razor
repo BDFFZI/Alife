@@ -321,7 +321,8 @@
 <ErrorWindowUI @bind-Value="@operException"/>
 
 @code {
-    const string UnknownPlatform = "未知";
+    const string UndeclaredPlatform = "未声明";
+    const string IncompatiblePlatform = "不兼容";
     bool isFetching;
     bool isOperatingLocal;
     bool isDisposed;
@@ -349,6 +350,7 @@
     string[] platformOptions = [];
     int VisiblePluginCount => viewMode == "local" ? filteredLocalPlugins.Length : filteredPlugins.Length;
     int TotalPages => (int)Math.Ceiling(VisiblePluginCount / (double)pageSize);
+    static string CurrentPlatform => OperatingSystem.IsAndroid() ? "Android" : "Windows";
     PluginPackage[] allPlugins = [];
     PluginPackage[] filteredPlugins = [];
     PluginPackage[] pagedPlugins = [];
@@ -448,13 +450,16 @@
             .Select(g => g.Key)
             .ToArray();
 
-        platformOptions = allPlugins
+        List<string> platforms = allPlugins
             .SelectMany(GetPlatformCategories)
             .GroupBy(platform => platform, StringComparer.OrdinalIgnoreCase)
-            .OrderBy(g => g.Key == UnknownPlatform ? 1 : 0)
+            .OrderBy(g => g.Key == UndeclaredPlatform ? 1 : 0)
             .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
             .Select(g => g.Key)
-            .ToArray();
+            .ToList();
+        if (viewMode != "local")
+            platforms.Add(IncompatiblePlatform);
+        platformOptions = platforms.ToArray();
 
         if (!string.IsNullOrEmpty(platformFilter) &&
             !platformOptions.Contains(platformFilter, StringComparer.OrdinalIgnoreCase))
@@ -483,7 +488,13 @@
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray() ?? [];
 
-        return platforms.Length == 0 ? [UnknownPlatform] : platforms;
+        return platforms.Length == 0 ? [UndeclaredPlatform] : platforms;
+    }
+    static bool IsPlatformIncompatible(PluginPackage package)
+    {
+        string[] platforms = GetPlatformCategories(package).ToArray();
+        return platforms.Contains(UndeclaredPlatform) == false &&
+               platforms.Contains(CurrentPlatform, StringComparer.OrdinalIgnoreCase) == false;
     }
     void FilterPlugins(bool resetPage = true)
     {
@@ -512,7 +523,11 @@
                     p.Author.Contains(authorSearchText, StringComparison.OrdinalIgnoreCase));
             }
 
-            if (!string.IsNullOrEmpty(platformFilter))
+            if (platformFilter == IncompatiblePlatform)
+            {
+                result = result.Where(IsPlatformIncompatible);
+            }
+            else if (!string.IsNullOrEmpty(platformFilter))
             {
                 result = result.Where(p =>
                     GetPlatformCategories(p).Contains(platformFilter, StringComparer.OrdinalIgnoreCase));

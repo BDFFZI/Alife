@@ -135,6 +135,7 @@ public sealed class WorldChatWindow(
         });
 
         created.MessageReceived += OnMessageReceived;
+        created.BoundsChanged += OnBoundsChanged;
         window = created;
         readySource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lastStateJson = "";
@@ -202,12 +203,15 @@ public sealed class WorldChatWindow(
                     _ = RunGuardedAsync(StopVoiceAsync, "voice");
                     break;
                 case "drag_start":
+                    dragStartBounds = bounds;
                     dragging = true;
                     break;
                 case "drag_move" when dragging:
-                    int x = root.TryGetProperty("x", out JsonElement xProperty) ? xProperty.GetInt32() : 0;
-                    int y = root.TryGetProperty("y", out JsonElement yProperty) ? yProperty.GetInt32() : 0;
-                    Rectangle moved = new(x, y, bounds.Width, bounds.Height);
+                    int dx = root.TryGetProperty("dx", out JsonElement dxProperty) ? dxProperty.GetInt32() : 0;
+                    int dy = root.TryGetProperty("dy", out JsonElement dyProperty) ? dyProperty.GetInt32() : 0;
+                    Rectangle moved = dragStartBounds;
+                    moved.X += dx;
+                    moved.Y += dy;
                     bounds = moved;
                     _ = SetBoundsSafeAsync(moved);
                     break;
@@ -354,6 +358,11 @@ public sealed class WorldChatWindow(
         }
     }
 
+    void OnBoundsChanged(Rectangle actualBounds)
+    {
+        bounds = actualBounds;
+    }
+
     async Task SetHistoryExpandedAsync(bool expanded, int collapsedHeight, int windowX, int windowY, int currentHeight)
     {
         int height = expanded ? expandedHeight : Math.Clamp(collapsedHeight, MinCollapsedHeight, expandedHeight);
@@ -405,6 +414,7 @@ public sealed class WorldChatWindow(
 
         window = null;
         current.MessageReceived -= OnMessageReceived;
+        current.BoundsChanged -= OnBoundsChanged;
         try
         {
             await current.DisposeAsync();
@@ -448,6 +458,7 @@ public sealed class WorldChatWindow(
     CancellationTokenSource? stateLoopCancellation;
     Rectangle bounds;
     Rectangle defaultBounds;
+    Rectangle dragStartBounds;
     int expandedHeight;
     string lastStateJson = "";
     bool hadCharacters = true;

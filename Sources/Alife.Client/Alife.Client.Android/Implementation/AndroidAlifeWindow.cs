@@ -62,6 +62,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     }
 
     public event Action<string>? MessageReceived;
+    public event Action<Rectangle>? BoundsChanged;
     public event Action? Disposed;
     public string WindowId { get; }
     public Task Launch() => RunOnUi(Show);
@@ -161,11 +162,13 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         layout.Height = height;
         layout.X = x;
         layout.Y = y;
-        bounds = new Rectangle((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
+        Rectangle applied = new((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
             (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
+        bounds = applied;
         if (visible) manager.UpdateViewLayout(view, layout);
         ApplyMouseInputRegions();
-        PublishGeometry();
+        bool wasClamped = applied != requested;
+        PublishGeometry(wasClamped ? applied : null, wasClamped);
     }
 
     internal void OnLayout()
@@ -179,7 +182,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         if (!disposed) SetBounds(bounds);
     }
 
-    void PublishGeometry()
+    void PublishGeometry(Rectangle? actualOverride = null, bool force = false)
     {
         float dpi = AndroidDisplay.Density;
         int[] location = [layout.X, layout.Y];
@@ -187,6 +190,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         int width = visible && view.Width > 0 ? view.Width : layout.Width;
         int height = visible && view.Height > 0 ? view.Height : layout.Height;
         var screen = AndroidDisplay.GetSize();
+        var actual = actualOverride ?? new Rectangle((int)Math.Round(location[0] / dpi),
+            (int)Math.Round(location[1] / dpi), (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
         // getMetrics is called on WebView's Java bridge thread; never access View APIs there.
         string json = JsonSerializer.Serialize(new {
             x = location[0] / dpi, y = location[1] / dpi, width = width / dpi, height = height / dpi, density = dpi,
@@ -195,6 +200,11 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         Volatile.Write(ref geometryJson, json);
         if (visible && navigated)
             view.EvaluateJavascript("window.alifeWindow?._setGeometry(" + json + ");", null);
+        if (force || publishedBounds is null || actual != publishedBounds.Value) {
+            publishedBounds = actual;
+            bounds = actual;
+            BoundsChanged?.Invoke(actual);
+        }
     }
 
     void SetMouseInputRegions(Rectangle[]? regions)
@@ -474,6 +484,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
     Rectangle bounds;
+    Rectangle? publishedBounds;
     string geometryJson = "{}";
     bool visible;
     bool navigated;

@@ -136,8 +136,22 @@ public sealed class GameCompanionEditorController : IDisposable
             TopMost = topMost
         });
         window.MessageReceived += payload => OnWindowMessage(kind, window, payload);
+        window.BoundsChanged += actual => UpdateTrackedBounds(kind, actual);
         await window.Launch();
         return window;
+    }
+
+    void UpdateTrackedBounds(WindowKind kind, Rectangle bounds)
+    {
+        switch (kind)
+        {
+            case WindowKind.Float:
+                floatBounds = bounds;
+                break;
+            case WindowKind.TestScene:
+                testSceneBounds = bounds;
+                break;
+        }
     }
 
     void OnWindowMessage(WindowKind kind, IAlifeWindow window, string? payload)

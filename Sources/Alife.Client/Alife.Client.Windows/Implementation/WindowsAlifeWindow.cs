@@ -28,6 +28,7 @@ sealed partial class WindowsAlifeWindow
 sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
 {
     public event Action<string>? MessageReceived;
+    public event Action<Rectangle>? BoundsChanged;
 
     public async Task Launch()
     {
@@ -110,6 +111,7 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
             return Task.CompletedTask;
         }
 
+        Rectangle? previousPublished = publishedBounds;
         Size size = (bounds.Size * dpiScale).ToSize();
         Point location = new Point(
             (int)(bounds.Location.X * dpiScale - clientOffsetPs.X),
@@ -123,6 +125,12 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         int y = Math.Clamp(location.Y, screen.Top - height * 2 / 3, screen.Bottom - height / 3);
         ClientSize = new Size(width, height);
         Location = new Point(x, y);
+        Rectangle? applied = GetActualBounds();
+        if (applied is { } actual) {
+            bool wasClamped = actual != bounds;
+            bool actualUnchanged = previousPublished == actual;
+            PublishBounds(wasClamped && actualUnchanged);
+        }
         return Task.CompletedTask;
     }
     public Task SetTopMostAsync(bool topMost)
@@ -305,9 +313,54 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
             SetWindowPos(Handle, HwndTopMost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
+    protected override void OnMove(EventArgs e)
+    {
+        base.OnMove(e);
+        PublishBounds();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        PublishBounds();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        PublishBounds();
+    }
+
+    void PublishBounds(bool force = false)
+    {
+        Rectangle? actual = GetActualBounds();
+        if (actual is not { } actualBounds)
+            return;
+        if (force == false && publishedBounds is not null && actualBounds == publishedBounds.Value)
+            return;
+
+        publishedBounds = actualBounds;
+        BoundsChanged?.Invoke(actualBounds);
+    }
+
+    Rectangle? GetActualBounds()
+    {
+        if (IsHandleCreated == false || IsDisposed)
+            return null;
+
+        Rectangle client = RectangleToScreen(ClientRectangle);
+        return new Rectangle(
+            (int)Math.Round(client.X / dpiScale),
+            (int)Math.Round(client.Y / dpiScale),
+            (int)Math.Round(client.Width / dpiScale),
+            (int)Math.Round(client.Height / dpiScale));
+    }
+
     void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? message = e.TryGetWebMessageAsString();
         MessageReceived?.Invoke(message ?? e.WebMessageAsJson);
     }
+
+    Rectangle? publishedBounds;
 }
