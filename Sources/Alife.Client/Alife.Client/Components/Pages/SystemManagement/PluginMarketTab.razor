@@ -143,7 +143,7 @@
     @* 插件列表 *@
     <div style="flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0;">
         <div id="pluginMarketContainer"
-             style="flex: 1; overflow: hidden; padding: 12px; min-width: 0; display: flex; align-items: center; justify-content: center;">
+             style="flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px; min-width: 0; display: flex; align-items: safe center; justify-content: center;">
             @if (isFetching)
             {
                 <Spin Tip="加载中..." Style="display: flex; justify-content: center; padding: 48px;"/>
@@ -324,10 +324,13 @@
     const string UnknownPlatform = "未知";
     bool isFetching;
     bool isOperatingLocal;
+    bool isDisposed;
+    bool isMeasuringPageSize;
     Exception? operException;
     PluginPackage? inspectingPlugin;
     string? inspectingLocalPluginId;
     DotNetObjectReference<PluginMarketTab>? dotnetRef;
+    double maxRowHeight;
 
     //筛选输入条件
     string viewMode = "all";
@@ -374,6 +377,7 @@
     }
     public async ValueTask DisposeAsync()
     {
+        isDisposed = true;
         PluginSystem.PluginSynced -= OnPluginSynced;
         PluginCommunityService.SnapshotUpdated -= OnCommunityUpdated;
         await JsRuntime.InvokeVoidAsync("unwatchPluginMarketResize");
@@ -553,86 +557,106 @@
         InvokeAsync(StateHasChanged);
     }
 
-    class Dimensions
+    class MarketLayout
     {
-        public int Width { get; init; }
-        public int Height { get; init; }
+        public double AvailableHeight { get; init; }
+        public int Columns { get; init; }
+        public double RowHeight { get; init; }
+        public double RowGap { get; init; }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-            return;
+        if (firstRender)
+        {
+            const string JsHelpers =
+                "window.getPluginMarketLayout = () => {" +
+                "    const container = document.getElementById('pluginMarketContainer');" +
+                "    const grid = document.getElementById('pluginMarketGrid');" +
+                "    if (!container || !grid) return { availableHeight: 0, columns: 0, rowHeight: 0, rowGap: 0 };" +
+                "    const containerStyle = getComputedStyle(container);" +
+                "    const availableHeight = container.clientHeight" +
+                "        - parseFloat(containerStyle.paddingTop)" +
+                "        - parseFloat(containerStyle.paddingBottom);" +
+                "    const gridStyle = getComputedStyle(grid);" +
+                "    const columns = gridStyle.gridTemplateColumns.split(' ').filter(size => parseFloat(size) > 0).length;" +
+                "    let rowHeight = 0;" +
+                "    for (const track of gridStyle.gridTemplateRows.split(' ')) {" +
+                "        const size = parseFloat(track);" +
+                "        if (Number.isFinite(size) && size > rowHeight) rowHeight = size;" +
+                "    }" +
+                "    if (rowHeight === 0) {" +
+                "        for (const card of grid.querySelectorAll('.plugin-card, .local-plugin-card'))" +
+                "            rowHeight = Math.max(rowHeight, card.getBoundingClientRect().height);" +
+                "    }" +
+                "    const rowGap = parseFloat(gridStyle.rowGap) || 0;" +
+                "    return { availableHeight, columns, rowHeight, rowGap };" +
+                "};" +
+                "window._pluginMarketResizeObserver = null;" +
+                "window._pluginMarketResizeTimer = null;" +
+                "window.watchPluginMarketResize = (dotnetRef) => {" +
+                "    window.unwatchPluginMarketResize();" +
+                "    const container = document.getElementById('pluginMarketContainer');" +
+                "    if (!container) return;" +
+                "    window._pluginMarketResizeObserver = new ResizeObserver(() => {" +
+                "        if (window._pluginMarketResizeTimer) clearTimeout(window._pluginMarketResizeTimer);" +
+                "        window._pluginMarketResizeTimer = setTimeout(() => {" +
+                "            window._pluginMarketResizeTimer = null;" +
+                "            dotnetRef.invokeMethodAsync('OnContainerResized');" +
+                "        }, 100);" +
+                "    });" +
+                "    window._pluginMarketResizeObserver.observe(container);" +
+                "};" +
+                "window.unwatchPluginMarketResize = () => {" +
+                "    if (window._pluginMarketResizeTimer) {" +
+                "        clearTimeout(window._pluginMarketResizeTimer);" +
+                "        window._pluginMarketResizeTimer = null;" +
+                "    }" +
+                "    if (window._pluginMarketResizeObserver) {" +
+                "        window._pluginMarketResizeObserver.disconnect();" +
+                "        window._pluginMarketResizeObserver = null;" +
+                "    }" +
+                "};";
+            await JsRuntime.InvokeVoidAsync("eval", JsHelpers);
 
-        const string JsHelpers =
-            "window.getPluginMarketDimensions = () => {" +
-            "    const container = document.getElementById('pluginMarketContainer');" +
-            "    if (!container) return { width: 0, height: 0 };" +
-            "    return { width: container.clientWidth, height: container.clientHeight };" +
-            "};" +
-            "window._pluginMarketResizeObserver = null;" +
-            "window.watchPluginMarketResize = (dotnetRef) => {" +
-            "    window.unwatchPluginMarketResize();" +
-            "    const container = document.getElementById('pluginMarketContainer');" +
-            "    if (!container) return;" +
-            "    let debounceTimer = null;" +
-            "    window._pluginMarketResizeObserver = new ResizeObserver((entries) => {" +
-            "        if (debounceTimer) clearTimeout(debounceTimer);" +
-            "        debounceTimer = setTimeout(() => {" +
-            "            const entry = entries[0];" +
-            "            if (entry) {" +
-            "                const { width, height } = entry.contentRect;" +
-            "                dotnetRef.invokeMethodAsync('OnContainerResized', Math.round(width), Math.round(height));" +
-            "            }" +
-            "        }, 100);" +
-            "    });" +
-            "    window._pluginMarketResizeObserver.observe(container);" +
-            "};" +
-            "window.unwatchPluginMarketResize = () => {" +
-            "    if (window._pluginMarketResizeObserver) {" +
-            "        window._pluginMarketResizeObserver.disconnect();" +
-            "        window._pluginMarketResizeObserver = null;" +
-            "    }" +
-            "};";
-        await JsRuntime.InvokeVoidAsync("eval", JsHelpers);
+            dotnetRef = DotNetObjectReference.Create(this);
+            await JsRuntime.InvokeVoidAsync("watchPluginMarketResize", dotnetRef);
+        }
 
-        dotnetRef = DotNetObjectReference.Create(this);
-        await JsRuntime.InvokeVoidAsync("watchPluginMarketResize", dotnetRef);
-
-        var dimensions = await JsRuntime.InvokeAsync<Dimensions>("getPluginMarketDimensions");
-        if (dimensions is { Width: > 0, Height: > 0 })
-            ApplyPageSize(dimensions.Width, dimensions.Height);
+        await RefreshPageSizeAsync();
     }
     [JSInvokable]
-    public void OnContainerResized(int width, int height)
+    public void OnContainerResized()
     {
-        if (width > 0 && height > 0)
-            ApplyPageSize(width, height);
+        _ = RefreshPageSizeAsync();
     }
-    void ApplyPageSize(int containerWidth, int containerHeight)
+    async Task RefreshPageSizeAsync()
     {
-        int newPageSize = CalculatePageSize(containerWidth, containerHeight);
-        if (newPageSize != pageSize && newPageSize > 0)
+        if (isDisposed || isMeasuringPageSize)
+            return;
+
+        isMeasuringPageSize = true;
+        try
         {
+            MarketLayout? layout = await JsRuntime.InvokeAsync<MarketLayout>("getPluginMarketLayout");
+            if (isDisposed || layout == null || layout.AvailableHeight <= 0 || layout.Columns <= 0 || layout.RowHeight <= 0)
+                return;
+
+            maxRowHeight = Math.Max(maxRowHeight, layout.RowHeight);
+            int rows = Math.Max(1, (int)Math.Floor((layout.AvailableHeight + layout.RowGap) / (maxRowHeight + layout.RowGap)));
+            int newPageSize = layout.Columns * rows;
+            if (newPageSize == pageSize)
+                return;
+
             pageSize = newPageSize;
             int newTotalPages = (int)Math.Ceiling(VisiblePluginCount / (double)pageSize);
             if (currentPage > newTotalPages && newTotalPages > 0)
                 currentPage = newTotalPages;
             PagePlugins();
-            StateHasChanged();
         }
-
-        int CalculatePageSize(int containerWidth, int containerHeight)
+        finally
         {
-            const int CardMinWidth = 220;
-            const int CardHeight = 100;
-            const int Gap = 12;
-            const int Padding = 24;
-
-            int columns = Math.Max(1, (containerWidth - Padding + Gap) / (CardMinWidth + Gap));
-            int rows = Math.Max(1, (containerHeight - Padding + Gap) / (CardHeight + Gap));
-
-            return columns * rows;
+            isMeasuringPageSize = false;
         }
     }
 
@@ -672,6 +696,7 @@
     void ChangeViewMode(string value)
     {
         viewMode = value;
+        maxRowHeight = 0;
         UpdatePluginOptions();
     }
     void ChangeSortMode(string value)

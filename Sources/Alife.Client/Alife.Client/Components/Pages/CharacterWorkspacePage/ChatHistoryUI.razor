@@ -146,9 +146,12 @@ else
         if (Subscribed.ChatBot.IsChatHistoryOccupied)
             return;
 
-        chatHistoryMirror.Clear();
-        chatHistoryMirror.AddRange(Subscribed.ChatBot.ChatHistory);
-        InvokeAsync(StateHasChanged);
+        IReadOnlyList<ChatMessageContent> history = Subscribed.ChatBot.ChatHistory;
+        InvokeAsync(() => {
+            chatHistoryMirror.Clear();
+            chatHistoryMirror.AddRange(history);
+            StateHasChanged();
+        });
     }
 
     string GetRoleColor(string role)

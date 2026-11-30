@@ -20,7 +20,7 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
                 onProgress?.Invoke((int)(read * 100 / total));
         });
 
-        AndroidPackageInstaller.Install(packagePath);
+        await AndroidPackageInstaller.InstallAsync(packagePath);
     }
 
     public void SetStorageFolderPath(string path)

@@ -452,23 +452,6 @@ body {
     min-width: 0;
 }
 
-.ant-tabs-content-holder {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-}
-
-.ant-tabs-content {
-    height: 100%;
-}
-
-.ant-tabs-tabpane {
-    height: 100%;
-    overflow: hidden;
-}
-
-
 /* ---------- 模块目录树（系统管理的功能管理与角色页的功能检视共用同一个组件）：压缩行高与内边距，一屏列出更多模块 ---------- */
 
 .module-tree-container .ant-tree-treenode {

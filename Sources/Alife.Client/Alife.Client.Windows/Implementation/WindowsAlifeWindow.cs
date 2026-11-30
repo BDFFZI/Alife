@@ -12,11 +12,17 @@ sealed partial class WindowsAlifeWindow
 {
     const int GWL_EXSTYLE = -20;
     const int WS_EX_TRANSPARENT = 0x20;
+    const int SWP_NOSIZE = 0x0001;
+    const int SWP_NOMOVE = 0x0002;
+    const int SWP_NOACTIVATE = 0x0010;
+    static readonly nint HwndTopMost = -1;
 
     [DllImport("user32.dll")]
     static extern int GetWindowLong(nint hWnd, int nIndex);
     [DllImport("user32.dll")]
     static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 }
 
 sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
@@ -276,6 +282,13 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         }
         Close();
         return ValueTask.CompletedTask;
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (TopMost)
+            SetWindowPos(Handle, HwndTopMost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
     void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
