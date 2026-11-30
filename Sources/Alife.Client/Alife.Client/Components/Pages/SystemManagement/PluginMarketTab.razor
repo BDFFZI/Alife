@@ -732,7 +732,7 @@
         try
         {
             await PluginSystem.PluginMarket.UninstallPlugins(pluginId);
-            await PluginSystem.SyncLocalPluginEnvironment();
+            await PluginSystem.SyncLocalPluginEnvironment(false);
             inspectingLocalPluginId = null;
             _ = NotificationService.Success(new NotificationConfig { Message = $"已卸载 {pluginId}" });
         }
