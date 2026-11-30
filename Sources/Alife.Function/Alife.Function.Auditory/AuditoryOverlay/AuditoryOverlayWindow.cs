@@ -189,8 +189,7 @@ public sealed class AuditoryOverlayWindow(
             await micGate.WaitAsync();
             try
             {
-                if (auditoryService.IsRunning == false)
-                    auditoryService.StartMicrophoneRecognition();
+                await auditoryService.StartMicrophoneRecognition();
             }
             finally
             {

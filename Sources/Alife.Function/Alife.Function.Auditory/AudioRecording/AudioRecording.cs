@@ -21,6 +21,12 @@ public static partial class AudioRecording
     public static event Action<float[], int>? SystemAudioAvailable { add => SystemStream.Add(value); remove => SystemStream.Remove(value); }
     public static event Action<float[], int>? MicrophoneAudioAvailable { add => MicrophoneStream.Add(value); remove => MicrophoneStream.Remove(value); }
 
+    public static Task EnsureSystemAudioAvailableAsync(CancellationToken cancellationToken = default)
+        => SystemStream.EnsureAvailableAsync(cancellationToken);
+
+    public static Task EnsureMicrophoneAvailableAsync(CancellationToken cancellationToken = default)
+        => MicrophoneStream.EnsureAvailableAsync(cancellationToken);
+
     sealed partial class AudioStream
     {
         public AudioStream(RecordingSource source)
@@ -39,7 +45,9 @@ public static partial class AudioRecording
                 handlers += handler;
                 subscriberCount++;
             }
-            _ = Task.Run(ApplyAsync);
+            Task apply = Task.Run(ApplyAsync);
+            lock (gate)
+                pendingApply = apply;
         }
 
         public void Remove(Action<float[], int>? handler)
@@ -62,7 +70,43 @@ public static partial class AudioRecording
             }
 
             if (stop)
-                _ = Task.Run(ApplyAsync);
+            {
+                Task apply = Task.Run(ApplyAsync);
+                lock (gate)
+                    pendingApply = apply;
+            }
+        }
+
+        public async Task EnsureAvailableAsync(CancellationToken cancellationToken)
+        {
+            Task? pending;
+            lock (gate)
+                pending = pendingApply;
+            if (pending != null)
+                await pending.WaitAsync(cancellationToken);
+
+            if (IsRecording)
+                return;
+
+            await operationGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (IsRecording)
+                    return;
+
+                bool shouldRun;
+                lock (gate)
+                    shouldRun = subscriberCount > 0;
+
+                if (shouldRun == false)
+                    throw new InvalidOperationException("没有音频订阅者，无法启动采集。");
+
+                await StartAsync(cancellationToken);
+            }
+            finally
+            {
+                operationGate.Release();
+            }
         }
 
         readonly RecordingSource source;
@@ -70,6 +114,7 @@ public static partial class AudioRecording
         readonly SemaphoreSlim operationGate = new(1, 1);
         Action<float[], int>? handlers;
         int subscriberCount;
+        Task? pendingApply;
 
         /// <summary>一帧 16kHz 单声道 float 波形。缓冲会被复用，仅处理前 length 个采样。</summary>
         event Action<float[], int>? WaveformReady;

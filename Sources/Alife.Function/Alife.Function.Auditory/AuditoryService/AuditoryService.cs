@@ -59,11 +59,24 @@ public partial class AuditoryService(
 
     public Task ResetOverlayWindowAsync() => overlayWindow?.ResetWindowAsync() ?? Task.CompletedTask;
 
-    public void StartMicrophoneRecognition()
+    public async Task StartMicrophoneRecognition()
     {
+        try
+        {
+            await AudioRecording.EnsureMicrophoneAvailableAsync(DestroyCancellationToken);
+        }
+        catch
+        {
+            if (IsRunning)
+            {
+                IsRunning = false;
+                SetListeningState(false);
+            }
+            throw;
+        }
+
         if (IsRunning)
             return;
-
         IsRunning = true;
         SetListeningState(true);
     }
@@ -270,21 +283,37 @@ public partial class AuditoryService(
             micRecognizer.AcceptWaveform(samples, count);
     }
 
-    Task OpenAudioListening()
+    async Task OpenAudioListening()
     {
-        if (isSystemListening)
+        bool wasListening = isSystemListening;
+        if (wasListening == false)
+            AudioRecording.SystemAudioAvailable += OnListeningWaveform;
+
+        try
         {
-            interactor.Poke("系统声音监听已开启");
-            return Task.CompletedTask;
+            await AudioRecording.EnsureSystemAudioAvailableAsync(DestroyCancellationToken);
+        }
+        catch (Exception ex)
+        {
+            AudioRecording.SystemAudioAvailable -= OnListeningWaveform;
+            isSystemListening = false;
+            ReleaseThinkingOccupation();
+            logger.LogError(ex, "启动系统声音监听失败。");
+            interactor.Poke($"系统声音监听开启失败：{ex.Message}");
+            return;
         }
 
-        AudioRecording.SystemAudioAvailable += OnListeningWaveform;
+        if (wasListening)
+        {
+            interactor.Poke("系统声音监听已开启");
+            return;
+        }
+
         isSystemListening = true;
 
         if (ChatBot.LanguageModel != null)
             thinkingOccupationMarker = ChatBot.LanguageModel.GetThinkingRequester().Rent("主动监听声音");
         interactor.Poke("系统声音监听被打开，接下来你将收到声音识别内容。");
-        return Task.CompletedTask;
     }
 
     void CloseAudioListening()
@@ -308,12 +337,17 @@ public partial class AuditoryService(
         }
         TryFlushPendingPush();
 
-        if (thinkingOccupationMarker != null)
-        {
-            ChatBot.LanguageModel?.GetThinkingRequester().Return(thinkingOccupationMarker);
-            thinkingOccupationMarker = null;
-        }
+        ReleaseThinkingOccupation();
         interactor.Poke("已关闭系统声音监听");
+    }
+
+    void ReleaseThinkingOccupation()
+    {
+        if (thinkingOccupationMarker == null)
+            return;
+
+        ChatBot.LanguageModel?.GetThinkingRequester().Return(thinkingOccupationMarker);
+        thinkingOccupationMarker = null;
     }
 
     void TryFlushPendingPush()
@@ -342,8 +376,7 @@ public partial class AuditoryService(
             }
 
             temporaryMicWasRunning = IsRunning;
-            if (IsRunning == false)
-                StartMicrophoneRecognition();
+            await StartMicrophoneRecognition();
             temporaryMicHolds = 1;
             return true;
         }

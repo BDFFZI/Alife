@@ -134,12 +134,8 @@
                 rgba(0, 0, 0, 0.68) 62%,
                 rgba(0, 0, 0, 0.34) 86%,
                 transparent 100%);
-            cursor: grab;
+            cursor: default;
             animation: history-in 0.28s cubic-bezier(0.2, 0.78, 0.34, 1) both;
-        }
-
-        .history.dragging {
-            cursor: grabbing;
         }
 
         .history.closing {
@@ -349,6 +345,7 @@
             backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
             -webkit-backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
             cursor: grab;
+            touch-action: none;
         }
 
         .composer-glass.dragging,
@@ -518,6 +515,7 @@
             scrollbar-width: none;
             user-select: text;
             -webkit-user-select: text;
+            touch-action: none;
         }
 
         textarea::-webkit-scrollbar {
@@ -816,7 +814,6 @@
             inputElement.setRangeText(text, start, end, 'end');
             updateSendState();
             refreshPlaceholder();
-            inputElement.focus();
         }
 
         function setVoiceState(state, message) {
@@ -911,12 +908,6 @@
                 current.onTap();
         }
 
-        historyElement.addEventListener('pointerdown', event => {
-            if (event.target.closest('button, .bubble'))
-                return;
-            beginDrag(event, historyElement, null);
-        });
-
         gripButton.addEventListener('pointerdown', event => {
             beginDrag(event, gripButton, () => setHistoryOpen(!historyOpen));
         });
@@ -943,7 +934,6 @@
 
         window.addEventListener('pointerup', endDrag);
         window.addEventListener('pointercancel', endDrag);
-        historyElement.addEventListener('lostpointercapture', endDrag);
         gripButton.addEventListener('lostpointercapture', endDrag);
         composerGlass.addEventListener('lostpointercapture', endDrag);
 

@@ -28,8 +28,19 @@ internal sealed class ChatVoiceInput(Func<IAuditoryModel?> resolveModel) : IAsyn
             IAudioRecognizer recognizer = model.CreateAudioRecognizer();
             VoiceSession created = new(recognizer);
             recognizer.Recognized += created.OnRecognized;
-            session = new ActiveSession(created, model);
             AudioRecording.MicrophoneAudioAvailable += created.OnWaveform;
+            try
+            {
+                await AudioRecording.EnsureMicrophoneAvailableAsync();
+            }
+            catch
+            {
+                AudioRecording.MicrophoneAudioAvailable -= created.OnWaveform;
+                recognizer.Recognized -= created.OnRecognized;
+                model.DestroyAudioRecognizer(recognizer);
+                throw;
+            }
+            session = new ActiveSession(created, model);
         }
         finally
         {

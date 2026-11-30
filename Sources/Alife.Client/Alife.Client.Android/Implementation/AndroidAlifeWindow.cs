@@ -120,6 +120,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         manager.AddView(view, layout);
         visible = true;
         visibleWindows.Add(this);
+        topWindow = this;
         UpdateOverlayOpacity();
         PublishGeometry();
         // Navigation starts only after Launch: callers can subscribe to MessageReceived first.
@@ -140,7 +141,17 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         manager.RemoveView(view);
         visible = false;
         visibleWindows.Remove(this);
+        if (topWindow == this) topWindow = null;
         UpdateOverlayOpacity();
+    }
+
+    void Raise()
+    {
+        if (disposed || visible == false || topWindow == this) return;
+        // Overlay windows have no public raise API; re-adding moves this window above the others.
+        manager.RemoveViewImmediate(view);
+        manager.AddView(view, layout);
+        topWindow = this;
     }
 
     void SetBounds(Rectangle requested)
@@ -150,12 +161,13 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         float dpi = AndroidDisplay.Density;
         int width = Math.Clamp((int)Math.Round(Math.Max(1, requested.Width) * dpi), 1, screen.Width);
         int height = Math.Clamp((int)Math.Round(Math.Max(1, requested.Height) * dpi), 1, screen.Height);
-        // Keep one third visible in each direction so a window can be moved mostly off-screen
-        // and still be recovered by dragging its visible edge.
-        double minX = -width * 2.0 / 3;
-        double maxX = screen.Width - width / 3.0;
-        double minY = -height * 2.0 / 3;
-        double maxY = screen.Height - height / 3.0;
+        // Keep a third visible in each direction, but never less than a finger-sized strip.
+        double visibleWidth = Math.Min(width, Math.Max(width / 3.0, MinVisibleDip * dpi));
+        double visibleHeight = Math.Min(height, Math.Max(height / 3.0, MinVisibleDip * dpi));
+        double minX = visibleWidth - width;
+        double maxX = screen.Width - visibleWidth;
+        double minY = visibleHeight - height;
+        double maxY = screen.Height - visibleHeight;
         int x = (int)Math.Clamp(Math.Round(requested.X * dpi), minX, maxX);
         int y = (int)Math.Clamp(Math.Round(requested.Y * dpi), minY, maxY);
         layout.Width = width;
@@ -238,6 +250,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     void SetKeyboardFocus(bool focus)
     {
         if (disposed || keyboardFocus == focus) return;
+        if (focus) Raise();
         keyboardFocus = focus;
         layout.Flags = focus ? layout.Flags & ~WindowManagerFlags.NotFocusable
             : layout.Flags | WindowManagerFlags.NotFocusable;
@@ -315,6 +328,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             if (e?.ActionMasked == MotionEventActions.Down) touching = true;
             bool handled = base.OnTouchEvent(e);
             if (e?.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel) touching = false;
+        if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
+            Post(owner.Raise);
             if (e != null) {
                 var position = new System.Drawing.Point((int)Math.Round(e.RawX), (int)Math.Round(e.RawY));
                 bool pressed = e.ActionMasked == MotionEventActions.Down;
@@ -479,8 +494,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     readonly AlifeWindowOptions options;
     readonly IWindowManager manager;
     readonly OverlayWebView view;
+    const int MinVisibleDip = 50;
     readonly AndroidInputRegion inputRegion;
     static readonly HashSet<AndroidAlifeWindow> visibleWindows = [];
+    static AndroidAlifeWindow? topWindow;
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
     Rectangle bounds;

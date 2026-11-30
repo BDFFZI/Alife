@@ -121,8 +121,11 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         Rectangle screen = targetScreen.Bounds;
         int width = Math.Clamp(size.Width, 1, screen.Width);
         int height = Math.Clamp(size.Height, 1, screen.Height);
-        int x = Math.Clamp(location.X, screen.Left - width * 2 / 3, screen.Right - width / 3);
-        int y = Math.Clamp(location.Y, screen.Top - height * 2 / 3, screen.Bottom - height / 3);
+        // Keep a third visible in each direction, but never less than a finger-sized strip.
+        int visibleWidth = Math.Min(width, Math.Max(width / 3, (int)Math.Round(MinVisibleDip * dpiScale)));
+        int visibleHeight = Math.Min(height, Math.Max(height / 3, (int)Math.Round(MinVisibleDip * dpiScale)));
+        int x = Math.Clamp(location.X, screen.Left + visibleWidth - width, screen.Right - visibleWidth);
+        int y = Math.Clamp(location.Y, screen.Top + visibleHeight - height, screen.Bottom - visibleHeight);
         ClientSize = new Size(width, height);
         Location = new Point(x, y);
         Rectangle? applied = GetActualBounds();
@@ -248,6 +251,7 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
                                     }, true);
                                 })();
                                 """;
+    const int MinVisibleDip = 50;
     readonly Point clientOffsetPs;
 
     public WindowsAlifeWindow(AlifeWindowOptions options)
