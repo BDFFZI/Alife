@@ -2,6 +2,7 @@
 @using System.IO
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
+@using Microsoft.Extensions.Logging
 @using AntDesign
 @using Alife.Foundation
 @using Alife.Framework
@@ -12,6 +13,8 @@
 @inject IAlifeApplication AlifeApplication
 @inject StorageSystem StorageSystem
 @inject PluginSystem PluginSystem
+@inject UIAttributeSystem UIAttributeSystem
+@inject ILogger<ChatWindowUI> Logger
 
 <div class="chat-panel">
     @* 顶部操作栏：前缀与思考展开属于对话看板，条数上限由消息统计持有 *@
@@ -24,6 +27,10 @@
         <span class="alife-label">展开思考</span>
         <Switch Value="@ShowReasoning" ValueChanged="@OnShowReasoningChanged"/>
         <span class="alife-spacer"></span>
+        @if (ChatActivity != null)
+        {
+            <Checkbox Checked="@isFloatingWindowEnabled" CheckedChanged="@OnFloatingWindowChanged">独立窗口</Checkbox>
+        }
         <Button Type="@ButtonType.Link" Danger Icon="@IconType.Outline.Clear" OnClick="@OnClear">清理对话日志</Button>
     </div>
 
@@ -110,9 +117,12 @@
             </div>
 
             <div class="chat-input-actions">
-                <Tooltip Title="@("上传文件")">
-                    <Button Icon="@IconType.Outline.Upload" OnClick="@OnUploadFile"/>
-                </Tooltip>
+                @foreach (UIRegistration tool in inputTools)
+                {
+                    <DynamicComponent Type="@tool.ComponentType"
+                                      Parameters="@InputToolParameters()"
+                                      @key="tool.ComponentType"/>
+                }
                 <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.Send" OnClick="@OnSendClickAsync">发送</Button>
             </div>
         </div>
@@ -347,6 +357,48 @@
         gap: 8px;
     }
 
+    .chat-tool-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 1px solid var(--alife-border);
+        border-radius: 8px;
+        background: var(--alife-bg-container);
+        color: var(--alife-text-secondary);
+        cursor: pointer;
+        transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .chat-tool-button:hover:not(:disabled) {
+        color: var(--alife-primary);
+        border-color: var(--alife-primary);
+    }
+
+    .chat-tool-button:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    .chat-tool-button svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .chat-tool-button.recording {
+        color: #fff;
+        border-color: var(--alife-error);
+        background: var(--alife-error);
+        animation: chat-tool-pulse 1.2s ease-in-out infinite;
+    }
+
+    @@keyframes chat-tool-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(255, 77, 79, 0.35); }
+        50% { box-shadow: 0 0 0 6px rgba(255, 77, 79, 0); }
+    }
+
     .chat-input {
         height: 100% !important;
         min-height: 64px;
@@ -388,9 +440,6 @@
     const string streamId = "messageArea";
     /// <summary>流式输出的渲染节拍：几十毫秒的合并延迟看不出来，但能让重排次数少一个数量级。</summary>
     const int messageRenderIntervalMs = 60;
-    /// <summary>沿用原来的存储路径，避免升级后用户的前缀和思考展开设置被重置。</summary>
-    const string settingsKey = "Settings/ChatSettings";
-
     string inputText = "";
     bool isWorking;
     bool isInputAreaBound;
@@ -402,7 +451,9 @@
     Exception? chatException;
     DotNetObjectReference<ChatWindowUI>? dotNetRef;
     bool isChatScriptReady;
+    bool isFloatingWindowEnabled;
     ChatWindowSettings settings = null!;
+    IReadOnlyList<UIRegistration> inputTools = [];
     readonly Dictionary<ChatMessage, bool> reasoningExpandedOverrides = new();
 
     string MessageTag
@@ -420,12 +471,15 @@
     {
         base.OnInitialized();
 
-        settings = StorageSystem.GetObject(settingsKey, new ChatWindowSettings()) ?? new ChatWindowSettings();
+        settings = StorageSystem.GetObject(ChatWindowSettings.StorageKey, new ChatWindowSettings()) ?? new ChatWindowSettings();
+        isFloatingWindowEnabled = CharacterChatWindowRegistry.IsEnabled(Character.Name, StorageSystem);
         messages = ChatMessageStatistics.GetMessages(Character.Name);
         inputText = ChatMessageStatistics.GetDraft(Character.Name);
+        RefreshInputTools();
         ChatMessageStatistics.MessageChanged += OnMessageChanged;
         ChatMessageStatistics.ChatExceptionThrew += OnChatExceptionThrew;
         ChatMessageStatistics.ChatbotMapUpdated += OnChatbotMapUpdated;
+        UIAttributeSystem.RegistrationsChanged += OnInputToolsChanged;
 
         StartUpdateLoop();
 
@@ -490,6 +544,8 @@
         ChatMessageStatistics.MessageChanged -= OnMessageChanged;
         ChatMessageStatistics.ChatExceptionThrew -= OnChatExceptionThrew;
         ChatMessageStatistics.ChatbotMapUpdated -= OnChatbotMapUpdated;
+        UIAttributeSystem.RegistrationsChanged -= OnInputToolsChanged;
+
         dotNetRef?.Dispose();
         dotNetRef = null;
         return ValueTask.CompletedTask;
@@ -586,6 +642,49 @@
         reasoningExpandedOverrides.Clear();
         StateHasChanged();
     }
+
+    void OnInputToolsChanged() => InvokeAsync(() => {
+        RefreshInputTools();
+        StateHasChanged();
+    });
+    void RefreshInputTools()
+    {
+        inputTools = UIAttributeSystem.GetEnabledRegistrations<ChatInputToolAttribute>()
+            .OrderBy(registration => ((ChatInputToolAttribute)registration.Attribute).Order)
+            .ThenBy(registration => UIAttribute.IdentityOf(registration.ComponentType), StringComparer.Ordinal)
+            .ToList();
+    }
+    Dictionary<string, object?> InputToolParameters() => new() {
+        [nameof(ChatInputTool.ChatActivity)] = ChatActivity,
+        [nameof(ChatInputTool.AppendText)] = (Func<string, Task>)AppendTextAsync,
+    };
+
+    async Task OnFloatingWindowChanged(bool enabled)
+    {
+        ChatActivity? chatActivity = ChatActivity;
+        if (chatActivity == null)
+            return;
+
+        isFloatingWindowEnabled = enabled;
+        StateHasChanged();
+
+        try
+        {
+            await CharacterChatWindowRegistry.SetEnabledAsync(
+                chatActivity,
+                enabled,
+                AlifeApplication,
+                PluginSystem,
+                StorageSystem,
+                Logger);
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "切换角色对话窗口失败。");
+            isFloatingWindowEnabled = CharacterChatWindowRegistry.IsEnabled(Character.Name, StorageSystem);
+            StateHasChanged();
+        }
+    }
     /// <summary>渲染只遍历快照：列表在锁内只复制引用，流式回调不会被整段渲染阻塞。</summary>
     static ChatMessage[] SnapshotMessages(List<ChatMessage> source)
     {
@@ -604,14 +703,8 @@
         reasoningExpandedOverrides.Clear();
         StateHasChanged();
     }
-    async Task OnUploadFile()
-    {
-        string? path = await AlifeApplication.SelectFileAsync();
-        if (string.IsNullOrWhiteSpace(path))
-            return;
-
-        await JsRuntime.InvokeVoidAsync("__alifeChat.appendLine", "chatInput", path);
-    }
+    Task AppendTextAsync(string text) =>
+        JsRuntime.InvokeVoidAsync("__alifeChat.appendLine", "chatInput", text).AsTask();
     async Task OnSendClickAsync() => await SendAsync(inputText);
     Task ScrollToLatestAsync() => JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId).AsTask();
     async Task SendAsync(string rawInputText)
@@ -630,11 +723,5 @@
 
         await JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId);
     }
-    void SaveSettings() => StorageSystem.SetObject(settingsKey, settings);
-
-    sealed class ChatWindowSettings
-    {
-        public string UserTag { get; set; } = "[源(ChatWindow)]";
-        public bool ShowReasoning { get; set; } = true;
-    }
+    void SaveSettings() => StorageSystem.SetObject(ChatWindowSettings.StorageKey, settings);
 }

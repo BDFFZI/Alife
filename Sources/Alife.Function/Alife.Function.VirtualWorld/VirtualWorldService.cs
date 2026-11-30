@@ -5,19 +5,26 @@ using System.Linq;
 using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
+using Alife.Function.Auditory;
 using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.VirtualWorld;
 
 public partial class VirtualWorldService
 {
-    public static event Action<string>? BroadcastSent;
+    public static IAuditoryModel? ResolveVoiceModel(ChatActivitySystem chatActivitySystem)
+    {
+        return chatActivitySystem.GetAllChatActivities()
+            .SelectMany(activity => activity.Container.Instances)
+            .OfType<IAuditoryModel>()
+            .FirstOrDefault();
+    }
 
     public static void BroadcastMessage(string message, Character[] targets, ChatActivitySystem chatActivitySystem)
     {
         message = message.Trim();
 
-        BroadcastSent?.Invoke(message);
+        GroupChatLog.RecordBroadcast(message);
 
         lock (BroadcastMailbox)
         {
@@ -89,6 +96,29 @@ public partial class VirtualWorldService
     static readonly List<BroadcastSlot> BroadcastMailbox = new();
     static Task broadcaster = Task.CompletedTask;
 
+    public static void SendFromUser(string content, ChatActivitySystem chatActivitySystem)
+    {
+        content = content.Trim();
+        if (content.Length == 0)
+            return;
+
+        Character[] targets = GetReceivers(chatActivitySystem);
+        if (targets.Length == 0)
+            throw new InvalidOperationException("当前没有其他在线角色接收群发消息");
+
+        string fullText = GroupChatLog.MessagePrefix + content;
+        GroupChatLog.ExpectOwnMessage(fullText, content);
+        BroadcastMessage(fullText, targets, chatActivitySystem);
+    }
+
+    public static Character[] GetReceivers(ChatActivitySystem chatActivitySystem)
+    {
+        return chatActivitySystem.GetAllChatActivities()
+            .Select(activity => activity.Character)
+            .Where(character => character.Modules.Contains(ModuleSystem.GetModuleId(typeof(VirtualWorldService))))
+            .ToArray();
+    }
+
     class BroadcastSlot
     {
         public required Character Character { get; init; }
@@ -96,9 +126,9 @@ public partial class VirtualWorldService
     }
 }
 
-[Module("虚拟世界",
-    "将Alife作为一个虚拟世界平台，使其中的角色可以互相通讯，并接受统一的公告。",
-    defaultCategory: "Alife 官方/运行环境")]
+[Module("世界群聊",
+    "将Alife们汇聚到一个虚拟世界平台，使其中的角色可以互相通讯、群聊，并接受统一的公告。",
+    defaultCategory: "Alife 官方/交互方式")]
 public partial class VirtualWorldService(
     XmlFunctionCaller functionService,
     CharacterSystem characterSystem,

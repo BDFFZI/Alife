@@ -1,8 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <RootNamespace>Alife.Function.ChatWindow</RootNamespace>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Alife.Function.Auditory\Alife.Function.Auditory.csproj" />
     <ProjectReference Include="..\..\Alife\Alife.Framework\Alife.Framework.csproj" />
     <ProjectReference Include="..\..\Alife\Alife.Application\Alife.Application.csproj" />
   </ItemGroup>

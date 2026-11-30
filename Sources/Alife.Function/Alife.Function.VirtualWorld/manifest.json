@@ -1,6 +1,7 @@
 {
-  "Version": "5.0.1",
+  "Version": "5.0.2",
   "Dependencies": {
+    "Alife.Function.Auditory": "",
     "Alife.Function.FunctionCaller": ""
   }
 }

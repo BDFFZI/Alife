@@ -10,24 +10,24 @@ public static class VoiceDetectorPool
     static VoiceKeywordDetector? shared;
     static AudioService? audioService;
     static int refCount;
-    static readonly object gate = new();
-    static IAudioRecognizerProvider? provider;
+    static readonly object Gate = new();
+    static IAuditoryModel? auditoryModel;
 
-    /// <summary>初始化语音识别提供者（由模块 OnAwake 调用）。</summary>
-    public static void Initialize(IAudioRecognizerProvider? recognizerProvider)
+    /// <summary>初始化语音识别模型（由模块 OnAwake 调用）。</summary>
+    public static void Initialize(IAuditoryModel? model)
     {
-        provider = recognizerProvider;
+        auditoryModel = model;
     }
 
     /// <summary>获取共享检测器（引用计数 +1）。</summary>
     public static VoiceKeywordDetector Acquire()
     {
-        lock (gate)
+        lock (Gate)
         {
             if (shared == null)
             {
                 audioService = AudioService.Acquire();
-                shared = new VoiceKeywordDetector(audioService, provider);
+                shared = new VoiceKeywordDetector(audioService, auditoryModel);
             }
             refCount++;
             return shared;
@@ -37,7 +37,7 @@ public static class VoiceDetectorPool
     /// <summary>释放引用（引用计数 -1）。归零时销毁检测器和音频服务。</summary>
     public static void Release()
     {
-        lock (gate)
+        lock (Gate)
         {
             refCount--;
             if (refCount <= 0 && shared != null)

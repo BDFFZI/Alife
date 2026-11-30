@@ -8,12 +8,12 @@ public static class AudioMatchPool
     static AudioMatchDetector? shared;
     static AudioService? audioService;
     static int refCount;
-    static readonly object gate = new();
+    static readonly object Gate = new();
 
     /// <summary>获取共享检测器（引用计数 +1）。</summary>
     public static AudioMatchDetector Acquire(string audioFilePath, double threshold, int sampleCount)
     {
-        lock (gate)
+        lock (Gate)
         {
             if (shared == null)
             {
@@ -28,7 +28,7 @@ public static class AudioMatchPool
     /// <summary>释放引用（引用计数 -1）。归零时销毁检测器和音频服务。</summary>
     public static void Release()
     {
-        lock (gate)
+        lock (Gate)
         {
             refCount--;
             if (refCount <= 0 && shared != null)

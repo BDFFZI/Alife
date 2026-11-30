@@ -124,12 +124,17 @@ public static class ChatMessageStatistics
         {
             lock (list)
                 list.Clear();
+
+            MessageChanged?.Invoke(name);
         }
     }
-    public static void SendMessage(string name, string message)
+    public static bool SendMessage(string name, string message)
     {
-        if (chatbotMap.TryGetValue(name, out ChatBot? bot))
-            bot.Chat(message);
+        if (chatbotMap.TryGetValue(name, out ChatBot? bot) == false)
+            return false;
+
+        bot.Chat(message);
+        return true;
     }
 
     public static string GetDraft(string name) => draftMap.GetValueOrDefault(name) ?? "";

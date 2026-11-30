@@ -1,0 +1,1015 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>角色对话</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --ink: #2a3d52;
+            --ink-strong: #16283a;
+            --muted: #6d8397;
+            --faint: #93a6b8;
+            --accent: #2b8fdc;
+            --accent-deep: #1672c0;
+            --danger: #d25560;
+            --history-bg:
+                radial-gradient(ellipse 90% 34% at 50% 100%, rgba(80, 174, 255, 0.28), transparent 70%),
+                rgba(219, 237, 255, 0.58);
+            --slot: rgba(46, 102, 155, 0.34);
+            --glass-bg: linear-gradient(180deg,
+                rgba(255, 255, 255, 0.90),
+                rgba(248, 252, 255, 0.86) 46%,
+                rgba(238, 247, 255, 0.88));
+            --glass-border: rgba(255, 255, 255, 0.72) rgba(255, 255, 255, 0.24) rgba(120, 170, 210, 0.16) rgba(255, 255, 255, 0.44);
+            --glass-shadow:
+                inset 0 2px 4px rgba(255, 255, 255, 0.42),
+                inset 0 -1px 2px rgba(68, 126, 176, 0.08);
+            --bubble-ai: rgba(255, 255, 255, 0.86);
+            --bubble-user: linear-gradient(135deg, rgba(178, 214, 250, 0.90), rgba(208, 231, 253, 0.86));
+            --bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+            --scroll-thumb: linear-gradient(180deg, rgba(86, 188, 255, 0.70), rgba(42, 140, 214, 0.45));
+        }
+
+        @media (prefers-color-scheme: dark) {
+            :root {
+                color-scheme: dark;
+                --ink: #e6eef8;
+                --ink-strong: #f4f8ff;
+                --muted: #a4b6c8;
+                --faint: #7e93a8;
+                --accent: #66b8ff;
+                --accent-deep: #3a9be8;
+                --danger: #ff8a94;
+                --history-bg:
+                    radial-gradient(ellipse 90% 34% at 50% 100%, rgba(72, 158, 245, 0.24), transparent 70%),
+                    rgba(30, 46, 64, 0.70);
+                --slot: rgba(160, 205, 255, 0.30);
+                --glass-bg: linear-gradient(180deg,
+                    rgba(46, 60, 78, 0.91),
+                    rgba(32, 45, 62, 0.85) 46%,
+                    rgba(24, 36, 52, 0.88));
+                --glass-border: rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.08) rgba(0, 0, 0, 0.20) rgba(255, 255, 255, 0.14);
+                --glass-shadow:
+                    inset 0 1px 2px rgba(255, 255, 255, 0.18);
+                --bubble-ai: rgba(40, 54, 72, 0.90);
+                --bubble-user: linear-gradient(135deg, rgba(40, 94, 150, 0.92), rgba(52, 114, 174, 0.88));
+                --bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+            }
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: transparent;
+        }
+
+        body {
+            padding: 10px;
+            color: var(--ink);
+            font: 14px/1.55 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        button,
+        textarea {
+            font: inherit;
+        }
+
+        button:focus {
+            outline: none;
+        }
+
+        button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
+        .surface {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            gap: 0;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+        }
+
+        .surface[data-history="closed"] .history {
+            display: none;
+        }
+
+        .history {
+            position: relative;
+            flex: 1 1 auto;
+            width: calc(90% - 32px);
+            align-self: center;
+            margin-bottom: -21px;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            background: var(--history-bg);
+            backdrop-filter: blur(16px) saturate(1.04);
+            -webkit-backdrop-filter: blur(16px) saturate(1.04);
+            -webkit-mask-image: linear-gradient(to top,
+                #000 0%,
+                rgba(0, 0, 0, 0.90) 32%,
+                rgba(0, 0, 0, 0.68) 62%,
+                rgba(0, 0, 0, 0.34) 86%,
+                transparent 100%);
+            mask-image: linear-gradient(to top,
+                #000 0%,
+                rgba(0, 0, 0, 0.90) 32%,
+                rgba(0, 0, 0, 0.68) 62%,
+                rgba(0, 0, 0, 0.34) 86%,
+                transparent 100%);
+            cursor: grab;
+            animation: history-in 0.28s cubic-bezier(0.2, 0.78, 0.34, 1) both;
+        }
+
+        .history.dragging {
+            cursor: grabbing;
+        }
+
+        .history.closing {
+            animation: history-out 0.18s ease-in both;
+        }
+
+        @keyframes history-in {
+            from {
+                opacity: 0;
+                transform: translateY(22px) scale(0.985);
+            }
+            to {
+                opacity: 1;
+                transform: none;
+            }
+        }
+
+        @keyframes history-out {
+            from {
+                opacity: 1;
+                transform: none;
+            }
+            to {
+                opacity: 0;
+                transform: translateY(18px) scale(0.99);
+            }
+        }
+
+        .history-scroll {
+            flex: 1 1 auto;
+            min-height: 0;
+            padding: 8px 6px 46px;
+            overflow-x: hidden;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-color: transparent transparent;
+            scrollbar-width: thin;
+        }
+
+        .history-scroll:hover {
+            scrollbar-color: rgba(86, 188, 255, 0.55) transparent;
+        }
+
+        .history-scroll::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .history-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .history-scroll::-webkit-scrollbar-thumb {
+            border-radius: 999px;
+            background: transparent;
+        }
+
+        .history-scroll:hover::-webkit-scrollbar-thumb {
+            background: var(--scroll-thumb);
+        }
+
+        .history-content {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-height: 100%;
+        }
+
+        .history-content > .row:first-child {
+            margin-top: auto;
+        }
+
+        .row {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            width: 100%;
+            min-width: 0;
+        }
+
+        .row.user {
+            justify-content: flex-end;
+        }
+
+        .avatar {
+            flex: 0 0 auto;
+            display: grid;
+            place-items: center;
+            width: 26px;
+            height: 26px;
+            margin-top: 14px;
+            border-radius: 50%;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 600;
+            box-shadow: 0 3px 8px rgba(24, 94, 168, 0.22);
+        }
+
+        .stack {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+            max-width: calc(100% - 32px);
+        }
+
+        .row.user .stack {
+            align-items: flex-end;
+            max-width: 84%;
+        }
+
+        .meta {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            padding: 0 3px;
+            color: var(--faint);
+            font-size: 10px;
+        }
+
+        .row.user .meta {
+            flex-direction: row-reverse;
+        }
+
+        .name {
+            color: var(--muted);
+            font-weight: 600;
+        }
+
+        .bubble {
+            min-width: 0;
+            max-width: 100%;
+            padding: 7px 10px;
+            border: 1px solid rgba(255, 255, 255, 0.42);
+            border-radius: 4px 12px 12px 12px;
+            background: var(--bubble-ai);
+            color: var(--ink-strong);
+            box-shadow: var(--bubble-shadow);
+            backdrop-filter: blur(8px) saturate(1.04);
+            -webkit-backdrop-filter: blur(8px) saturate(1.04);
+            user-select: text;
+            -webkit-user-select: text;
+            cursor: auto;
+        }
+
+        .row.user .bubble {
+            border-color: rgba(255, 255, 255, 0.34);
+            border-radius: 12px 4px 12px 12px;
+            background: var(--bubble-user);
+            color: #14263a;
+        }
+
+        .content {
+            font-size: 12.5px;
+            line-height: 1.55;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            word-break: normal;
+        }
+
+        .composer {
+            flex: 0 0 auto;
+            position: relative;
+            z-index: 1;
+            width: 90%;
+            align-self: center;
+        }
+
+        .composer::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 16px;
+            right: 16px;
+            z-index: 3;
+            height: 2px;
+            border-radius: 999px;
+            background: linear-gradient(90deg,
+                transparent,
+                var(--slot) 12%,
+                var(--slot) 88%,
+                transparent);
+            box-shadow: 0 0 10px rgba(104, 184, 255, 0.30);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.18s ease;
+        }
+
+        .surface[data-history="open"] .composer::before {
+            opacity: 1;
+        }
+
+        .composer-glass {
+            position: relative;
+            isolation: isolate;
+            display: flex;
+            align-items: center;
+            gap: 3px;
+            min-height: 42px;
+            padding: 3px 6px 3px 5px;
+            overflow: hidden;
+            border-style: solid;
+            border-width: 2px 1px 1px 1px;
+            border-color: var(--glass-border);
+            border-radius: 26px;
+            background-color: rgba(255, 255, 255, 0.04);
+            box-shadow: var(--glass-shadow);
+            backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
+            -webkit-backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
+            cursor: grab;
+        }
+
+        .composer-glass.dragging,
+        .composer-glass.dragging textarea {
+            cursor: grabbing;
+        }
+
+        .composer-glass::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            border-radius: inherit;
+            background: var(--glass-bg);
+            pointer-events: none;
+        }
+
+        .composer-glass::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            border-radius: inherit;
+            background-image: linear-gradient(180deg,
+                rgba(255, 255, 255, 0.34) 0%,
+                rgba(255, 255, 255, 0.04) 18%,
+                transparent 42%,
+                transparent 84%,
+                rgba(115, 181, 229, 0.05) 100%);
+            box-shadow:
+                inset 0 2px 6px rgba(255, 255, 255, 0.50),
+                inset 0 -1px 3px rgba(255, 255, 255, 0.12),
+                inset 2px 0 4px rgba(255, 255, 255, 0.16),
+                inset -2px 0 4px rgba(255, 255, 255, 0.08);
+            pointer-events: none;
+        }
+
+        .composer-glass:focus-within {
+            box-shadow:
+                inset 0 0 0 2px rgba(43, 143, 220, 0.24),
+                var(--glass-shadow);
+        }
+
+        .composer-glass.error {
+            box-shadow:
+                inset 0 0 0 2px rgba(210, 85, 96, 0.35),
+                var(--glass-shadow);
+        }
+
+        .composer-glass > * {
+            position: relative;
+            z-index: 2;
+        }
+
+        .refraction {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            overflow: hidden;
+            border-radius: inherit;
+            pointer-events: none;
+        }
+
+        .refraction span {
+            position: absolute;
+            top: 0;
+            left: 0;
+            animation-duration: 20s;
+            animation-timing-function: ease-in-out;
+            animation-iteration-count: infinite;
+        }
+
+        .refraction-blue {
+            width: 180%;
+            height: 220%;
+            background: radial-gradient(ellipse at 14% 4%, rgba(100, 180, 255, 0.22) 0%, transparent 34%);
+            animation-name: refraction-blue;
+        }
+
+        .refraction-violet {
+            width: 190%;
+            height: 220%;
+            background: radial-gradient(ellipse at 62% 100%, rgba(180, 140, 255, 0.16) 0%, transparent 36%);
+            animation-name: refraction-violet;
+        }
+
+        .refraction-rose {
+            width: 180%;
+            height: 200%;
+            background: radial-gradient(ellipse at 92% 12%, rgba(240, 150, 200, 0.13) 0%, transparent 30%);
+            animation-name: refraction-rose;
+        }
+
+        @keyframes refraction-blue {
+            0%, 100% { transform: translate(0, 0); }
+            33% { transform: translate(-25.777778%, -9.818182%); }
+            66% { transform: translate(-40.888889%, -39.272727%); }
+        }
+
+        @keyframes refraction-violet {
+            0%, 100% { transform: translate(-26.052632%, -54.545455%); }
+            33% { transform: translate(-3.789474%, -26.181818%); }
+            66% { transform: translate(-40.736842%, -6.545455%); }
+        }
+
+        @keyframes refraction-rose {
+            0%, 100% { transform: translate(-44.444444%, -5%); }
+            33% { transform: translate(-18.666667%, -44%); }
+            66% { transform: translate(-1.777778%, -17%); }
+        }
+
+        .grip {
+            flex: 0 0 auto;
+            display: grid;
+            place-items: center;
+            width: 30px;
+            height: 30px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--accent-deep);
+            cursor: grab;
+            touch-action: none;
+            transition: background 0.16s ease, transform 0.12s ease;
+        }
+
+        .grip:hover {
+            background: rgba(43, 143, 220, 0.12);
+        }
+
+        .grip:active {
+            cursor: grabbing;
+            transform: scale(0.96);
+        }
+
+        .grip-avatar {
+            display: grid;
+            place-items: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            color: #fff;
+            font-size: 11px;
+            font-weight: 600;
+            line-height: 1;
+            box-shadow: 0 2px 6px rgba(24, 94, 168, 0.28);
+            pointer-events: none;
+        }
+
+        textarea {
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 32px;
+            max-height: 32px;
+            margin: 0;
+            padding: 6px 2px;
+            overflow-y: auto;
+            border: 0;
+            border-radius: 0;
+            outline: none;
+            background: transparent;
+            color: var(--ink-strong);
+            font-size: 13px;
+            line-height: 20px;
+            resize: none;
+            scrollbar-width: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        textarea::-webkit-scrollbar {
+            width: 0;
+        }
+
+        textarea::placeholder {
+            color: var(--faint);
+        }
+
+        .round-button {
+            flex: 0 0 auto;
+            display: grid;
+            place-items: center;
+            width: 28px;
+            height: 28px;
+            margin-bottom: 0;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background: transparent;
+            color: var(--muted);
+            cursor: pointer;
+            transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+        }
+
+        .round-button svg {
+            width: 13px;
+            height: 13px;
+            pointer-events: none;
+        }
+
+        .round-button:hover:not(:disabled) {
+            background: rgba(43, 143, 220, 0.12);
+            color: var(--accent-deep);
+        }
+
+        .round-button:disabled {
+            opacity: 0.40;
+            cursor: default;
+        }
+
+        .round-button.send {
+            color: #fff;
+            background: linear-gradient(180deg, #5fb4f5, #2f86d8);
+            box-shadow: 0 2px 8px rgba(28, 112, 190, 0.32);
+        }
+
+        .round-button.send:hover:not(:disabled) {
+            color: #fff;
+            background: linear-gradient(180deg, #74c1ff, #3a93e4);
+        }
+
+        .round-button.send:disabled {
+            color: rgba(255, 255, 255, 0.80);
+            background: rgba(120, 150, 180, 0.35);
+            box-shadow: none;
+        }
+
+        .round-button.voice.recording {
+            color: #fff;
+            background: var(--danger);
+            animation: mic-pulse 1.2s ease-in-out infinite;
+        }
+
+        @keyframes mic-pulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(210, 85, 96, 0.35); }
+            50% { box-shadow: 0 0 0 7px rgba(210, 85, 96, 0); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .history,
+            .history.closing,
+            .refraction span,
+            .round-button.voice.recording {
+                animation: none;
+            }
+        }
+
+        @media (prefers-color-scheme: dark) {
+            .row.user .bubble {
+                color: #f2f7ff;
+            }
+
+            .composer-glass::after {
+                background-image: linear-gradient(180deg,
+                    rgba(255, 255, 255, 0.16) 0%,
+                    rgba(255, 255, 255, 0.02) 18%,
+                    transparent 42%,
+                    transparent 84%,
+                    rgba(115, 181, 229, 0.05) 100%);
+                box-shadow:
+                    inset 0 2px 6px rgba(255, 255, 255, 0.14),
+                    inset 0 -1px 3px rgba(0, 0, 0, 0.18);
+            }
+        }
+    </style>
+</head>
+<body>
+<div class="surface" id="surface" data-history="closed">
+    <section class="history" id="history">
+        <div class="history-scroll" id="historyScroll">
+            <div class="history-content" id="messages"></div>
+        </div>
+    </section>
+
+    <section class="composer" id="composer">
+        <div class="composer-glass" id="composerGlass">
+            <div class="refraction" aria-hidden="true">
+                <span class="refraction-rose"></span>
+                <span class="refraction-violet"></span>
+                <span class="refraction-blue"></span>
+            </div>
+            <button class="grip" id="grip" type="button" title="点击展开聊天记录，拖动移动窗口" aria-label="展开聊天记录">
+                <span class="grip-avatar" id="gripAvatar">?</span>
+            </button>
+            <textarea id="input" rows="1" placeholder="说点什么… (Enter 发送)" spellcheck="false"></textarea>
+            <button class="round-button voice" id="voice" type="button" title="按住说话" aria-label="按住说话" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="3" width="6" height="11" rx="3"/>
+                    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/>
+                    <path d="M12 18v3"/>
+                    <path d="M8.5 21h7"/>
+                </svg>
+            </button>
+            <button class="round-button send" id="send" type="button" title="发送" aria-label="发送" disabled>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 19V5"/>
+                    <path d="m6 11 6-6 6 6"/>
+                </svg>
+            </button>
+        </div>
+    </section>
+</div>
+
+<script>
+    (() => {
+        const bridge = window.alifeWindow;
+        const post = data => bridge?.postMessage(data);
+
+        const surface = document.getElementById('surface');
+        const historyElement = document.getElementById('history');
+        const historyScroll = document.getElementById('historyScroll');
+        const messagesElement = document.getElementById('messages');
+        const inputElement = document.getElementById('input');
+        const composerElement = document.getElementById('composer');
+        const composerGlass = document.getElementById('composerGlass');
+        const sendButton = document.getElementById('send');
+        const voiceButton = document.getElementById('voice');
+        const gripButton = document.getElementById('grip');
+        const gripAvatar = document.getElementById('gripAvatar');
+
+        let characterName = '';
+        let historyOpen = false;
+        let closeTimer = 0;
+        let noticeTimer = 0;
+        let lastSentText = '';
+        let voiceAvailable = null;
+        let voiceHolding = false;
+        let voicePhase = 'idle';
+        let notice = '';
+
+        function refreshPlaceholder() {
+            if (voicePhase === 'recording')
+                inputElement.placeholder = '正在聆听… 松开结束';
+            else if (voicePhase === 'processing')
+                inputElement.placeholder = '识别中…';
+            else if (notice)
+                inputElement.placeholder = notice;
+            else if (voiceAvailable === false)
+                inputElement.placeholder = '说点什么…（语音不可用）';
+            else
+                inputElement.placeholder = '说点什么… (Enter 发送)';
+        }
+
+        function showNotice(text) {
+            notice = text;
+            refreshPlaceholder();
+            composerGlass.classList.add('error');
+            clearTimeout(noticeTimer);
+            noticeTimer = setTimeout(() => {
+                notice = '';
+                composerGlass.classList.remove('error');
+                refreshPlaceholder();
+            }, 2200);
+        }
+
+        function updateSendState() {
+            sendButton.disabled = inputElement.value.trim().length === 0;
+        }
+
+        function isNearBottom() {
+            return historyScroll.scrollHeight - historyScroll.scrollTop - historyScroll.clientHeight < 56;
+        }
+
+        function avatarGradient(name) {
+            let hue = 0;
+            for (const character of name)
+                hue = (hue * 31 + character.codePointAt(0)) % 360;
+            return `linear-gradient(135deg, hsl(${hue} 68% 64%), hsl(${(hue + 24) % 360} 62% 48%))`;
+        }
+
+        function updateGripTitle() {
+            const action = historyOpen ? '点击收起聊天记录' : '点击展开聊天记录';
+            const prefix = characterName ? `${characterName} · ` : '';
+            gripButton.title = `${prefix}${action}，拖动移动窗口`;
+            gripButton.setAttribute('aria-label', action);
+        }
+
+        function applyCharacter(name) {
+            if (!name || name === characterName)
+                return;
+
+            characterName = name;
+            gripAvatar.textContent = [...characterName][0] || '?';
+            gripAvatar.style.background = avatarGradient(characterName);
+            updateGripTitle();
+        }
+
+        function render(state) {
+            applyCharacter(state.characterName);
+
+            if (state.voiceAvailable !== voiceAvailable) {
+                voiceAvailable = !!state.voiceAvailable;
+                voiceButton.disabled = !voiceAvailable;
+                voiceButton.title = voiceAvailable ? '按住说话' : '未启用听觉模型';
+                refreshPlaceholder();
+            }
+
+            const stick = isNearBottom();
+            const previousTop = historyScroll.scrollTop;
+            const messages = state.messages || [];
+
+            messagesElement.replaceChildren();
+            const fragment = document.createDocumentFragment();
+            for (const message of messages) {
+                const row = document.createElement('div');
+                row.className = `row ${message.fromUser ? 'user' : 'ai'}`;
+
+                const sender = message.sender || (message.fromUser ? '我' : characterName);
+                if (message.fromUser === false) {
+                    const avatar = document.createElement('div');
+                    avatar.className = 'avatar';
+                    avatar.textContent = [...sender][0] || '?';
+                    avatar.style.background = avatarGradient(sender);
+                    row.append(avatar);
+                }
+
+                const stack = document.createElement('div');
+                stack.className = 'stack';
+
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+                const name = document.createElement('span');
+                name.className = 'name';
+                name.textContent = sender;
+                meta.append(name);
+
+                const bubble = document.createElement('div');
+                bubble.className = 'bubble';
+                const content = document.createElement('div');
+                content.className = 'content';
+                content.textContent = message.content || (message.inputting ? '输入中…' : '');
+                bubble.append(content);
+
+                stack.append(meta, bubble);
+                row.append(stack);
+                fragment.append(row);
+            }
+            messagesElement.append(fragment);
+
+            if (stick) {
+                requestAnimationFrame(() => {
+                    historyScroll.scrollTop = historyScroll.scrollHeight;
+                });
+            } else {
+                historyScroll.scrollTop = previousTop;
+            }
+        }
+
+        function sendMessage() {
+            const text = inputElement.value.trim();
+            if (text.length === 0)
+                return;
+            lastSentText = text;
+            post({ type: 'send', text });
+        }
+
+        function insertVoiceText(text) {
+            if (!text)
+                return;
+            const start = inputElement.selectionStart ?? inputElement.value.length;
+            const end = inputElement.selectionEnd ?? inputElement.value.length;
+            inputElement.setRangeText(text, start, end, 'end');
+            updateSendState();
+            refreshPlaceholder();
+            inputElement.focus();
+        }
+
+        function setVoiceState(state, message) {
+            voicePhase = state === 'recording' || state === 'processing' ? state : 'idle';
+            const recording = voicePhase === 'recording';
+            composerGlass.classList.remove('error');
+            voiceButton.classList.toggle('recording', recording);
+            voiceButton.setAttribute('aria-pressed', recording ? 'true' : 'false');
+            refreshPlaceholder();
+
+            if (state === 'error') {
+                voiceHolding = false;
+                showNotice(message || '语音识别失败');
+            } else if (message) {
+                showNotice(message);
+            }
+        }
+
+        function collapsedHeight() {
+            return Math.ceil(composerElement.getBoundingClientRect().height + 20);
+        }
+
+        function setHistoryOpen(open) {
+            if (open === historyOpen)
+                return;
+            historyOpen = open;
+            clearTimeout(closeTimer);
+
+            if (open) {
+                surface.dataset.history = 'open';
+                historyElement.classList.remove('closing');
+                post({ type: 'toggle_history', expanded: true, height: collapsedHeight() });
+                requestAnimationFrame(() => {
+                    historyScroll.scrollTop = historyScroll.scrollHeight;
+                    inputElement.focus();
+                });
+                updateGripTitle();
+                return;
+            }
+
+            historyElement.classList.add('closing');
+            updateGripTitle();
+            closeTimer = setTimeout(() => {
+                surface.dataset.history = 'closed';
+                historyElement.classList.remove('closing');
+                post({ type: 'toggle_history', expanded: false, height: collapsedHeight() });
+                inputElement.focus();
+            }, 190);
+        }
+
+        let drag = null;
+
+        function beginDrag(event, target, onTap) {
+            if (event.pointerType === 'mouse' && event.button !== 0)
+                return;
+            if (drag)
+                return;
+            event.preventDefault();
+            drag = {
+                id: event.pointerId,
+                x: event.screenX,
+                y: event.screenY,
+                moved: false,
+                target,
+                onTap
+            };
+            target.setPointerCapture(event.pointerId);
+            target.classList.add('dragging');
+            post({ type: 'drag_start' });
+        }
+
+        function endDrag(event) {
+            if (!drag || event.pointerId !== drag.id)
+                return;
+            const current = drag;
+            drag = null;
+            current.target.classList.remove('dragging');
+            post({ type: 'drag_end' });
+            if (current.moved === false && current.onTap)
+                current.onTap();
+        }
+
+        historyElement.addEventListener('pointerdown', event => {
+            if (event.target.closest('button, .bubble'))
+                return;
+            beginDrag(event, historyElement, null);
+        });
+
+        gripButton.addEventListener('pointerdown', event => {
+            beginDrag(event, gripButton, () => setHistoryOpen(!historyOpen));
+        });
+
+        composerGlass.addEventListener('pointerdown', event => {
+            if (event.target.closest('button'))
+                return;
+            const fromTextarea = event.target === inputElement;
+            if (fromTextarea && inputElement.value.length > 0)
+                return;
+            beginDrag(event, composerGlass, fromTextarea ? () => inputElement.focus() : null);
+        });
+
+        window.addEventListener('pointermove', event => {
+            if (!drag || event.pointerId !== drag.id)
+                return;
+            const dx = Math.round(event.screenX - drag.x);
+            const dy = Math.round(event.screenY - drag.y);
+            if (drag.moved === false && Math.abs(dx) < 4 && Math.abs(dy) < 4)
+                return;
+            drag.moved = true;
+            post({ type: 'drag_move', dx, dy });
+        });
+
+        window.addEventListener('pointerup', endDrag);
+        window.addEventListener('pointercancel', endDrag);
+        historyElement.addEventListener('lostpointercapture', endDrag);
+        gripButton.addEventListener('lostpointercapture', endDrag);
+        composerGlass.addEventListener('lostpointercapture', endDrag);
+
+        bridge?.onMessage(message => {
+            if (!message)
+                return;
+            switch (message.type) {
+                case 'state':
+                    render(message);
+                    break;
+                case 'sent':
+                    if (inputElement.value.trim() === lastSentText) {
+                        inputElement.value = '';
+                        updateSendState();
+                    }
+                    lastSentText = '';
+                    inputElement.focus();
+                    break;
+                case 'send-error':
+                    lastSentText = '';
+                    showNotice(message.message || '发送失败');
+                    break;
+                case 'voice-state':
+                    setVoiceState(message.state, message.message);
+                    break;
+                case 'voice-text':
+                    insertVoiceText(message.text || '');
+                    break;
+            }
+        });
+
+        sendButton.addEventListener('click', sendMessage);
+        inputElement.addEventListener('input', updateSendState);
+        inputElement.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || event.shiftKey)
+                return;
+            if (event.isComposing || event.keyCode === 229)
+                return;
+            event.preventDefault();
+            sendMessage();
+        });
+
+        voiceButton.addEventListener('pointerdown', event => {
+            if (voiceAvailable === false || voiceHolding)
+                return;
+            if (event.pointerType === 'mouse' && event.button !== 0)
+                return;
+            event.preventDefault();
+            voiceHolding = true;
+            voiceButton.setPointerCapture(event.pointerId);
+            setVoiceState('recording');
+            post({ type: 'voice_start' });
+        });
+
+        const finishVoice = () => {
+            if (voiceHolding === false)
+                return;
+            voiceHolding = false;
+            setVoiceState('processing');
+            post({ type: 'voice_stop' });
+        };
+        voiceButton.addEventListener('pointerup', finishVoice);
+        voiceButton.addEventListener('pointercancel', finishVoice);
+        voiceButton.addEventListener('lostpointercapture', finishVoice);
+        voiceButton.addEventListener('contextmenu', event => event.preventDefault());
+
+        window.addEventListener('contextmenu', event => {
+            if (event.target.closest('textarea, .content'))
+                return;
+            event.preventDefault();
+        });
+
+        updateSendState();
+        refreshPlaceholder();
+        updateGripTitle();
+        post({ type: 'ready' });
+    })();
+</script>
+</body>
+</html>
