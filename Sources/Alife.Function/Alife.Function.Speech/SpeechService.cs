@@ -193,7 +193,7 @@ public partial class SpeechService(
     }
 
     /// <summary>初始化当前平台的音频播放器。</summary>
-    partial void InitializeAudioPlayer();
+    private partial void InitializeAudioPlayer();
 
     /// <summary>计算用于口型同步的音量包络；无法计算时返回空数组。</summary>
     private partial float[] CreateEnvelope(string filePath);

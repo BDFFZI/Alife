@@ -13,7 +13,7 @@ namespace Alife.Function.Speech;
 public partial class SpeechService
 {
     // 桌面默认走 NAudio；若外部注入了平台播放器则优先使用。
-    partial void InitializeAudioPlayer()
+    private partial void InitializeAudioPlayer()
         => audioPlayer = ChatActivity.Container.Instances.OfType<ISpeechAudioPlayer>().FirstOrDefault();
 
     private partial float[] CreateEnvelope(string filePath)
