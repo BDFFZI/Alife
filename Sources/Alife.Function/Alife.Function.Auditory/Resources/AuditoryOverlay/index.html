@@ -368,17 +368,22 @@
             if (event.target.closest('.orb')) return;
             event.preventDefault();
             dock.focus({ preventScroll: true });
-            drag = { id: event.pointerId, x: event.screenX, y: event.screenY };
+            drag = { id: event.pointerId, lastX: event.screenX, lastY: event.screenY };
             dock.setPointerCapture(event.pointerId);
             dock.classList.add('dragging');
             post({ type: 'drag_start' });
         });
         window.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id) return;
+            const stepX = Math.round(event.screenX - drag.lastX);
+            const stepY = Math.round(event.screenY - drag.lastY);
+            drag.lastX = event.screenX;
+            drag.lastY = event.screenY;
+            if (stepX === 0 && stepY === 0) return;
             post({
                 type: 'drag_move',
-                dx: Math.round(event.screenX - drag.x),
-                dy: Math.round(event.screenY - drag.y)
+                x: Math.round(window.screenX + stepX),
+                y: Math.round(window.screenY + stepY)
             });
         });
         const endDrag = event => {

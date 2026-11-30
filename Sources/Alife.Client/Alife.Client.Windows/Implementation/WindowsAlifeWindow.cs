@@ -110,11 +110,19 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
             return Task.CompletedTask;
         }
 
-        ClientSize = (bounds.Size * dpiScale).ToSize();
-        Location = new Point(
+        Size size = (bounds.Size * dpiScale).ToSize();
+        Point location = new Point(
             (int)(bounds.Location.X * dpiScale - clientOffsetPs.X),
             (int)(bounds.Location.Y * dpiScale - clientOffsetPs.Y)
         );
+        Screen targetScreen = Screen.FromRectangle(new Rectangle(location, size));
+        Rectangle screen = targetScreen.Bounds;
+        int width = Math.Clamp(size.Width, 1, screen.Width);
+        int height = Math.Clamp(size.Height, 1, screen.Height);
+        int x = Math.Clamp(location.X, screen.Left - width * 2 / 3, screen.Right - width / 3);
+        int y = Math.Clamp(location.Y, screen.Top - height * 2 / 3, screen.Bottom - height / 3);
+        ClientSize = new Size(width, height);
+        Location = new Point(x, y);
         return Task.CompletedTask;
     }
     public Task SetTopMostAsync(bool topMost)
@@ -195,6 +203,8 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
                                     const handlers = [];
                                     function postMessage(data) {
                                         try {
+                                            if (data && typeof data === 'object' && data.type === 'drag_start')
+                                                document.activeElement?.blur?.();
                                             window.chrome.webview.postMessage(
                                                 typeof data === 'string' ? data : JSON.stringify(data)
                                             );
@@ -224,6 +234,10 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
                                             window.alifeWindow._dispatch(msg);
                                         });
                                     } catch { }
+                                    document.addEventListener('pointerdown', function (event) {
+                                        if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+                                        document.activeElement?.blur?.();
+                                    }, true);
                                 })();
                                 """;
     readonly Point clientOffsetPs;

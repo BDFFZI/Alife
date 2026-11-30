@@ -74,7 +74,6 @@
         }
 
         body {
-            padding: 10px;
             color: var(--ink);
             font: 14px/1.55 "Microsoft YaHei UI", "Segoe UI", sans-serif;
             user-select: none;
@@ -113,7 +112,7 @@
         .history {
             position: relative;
             flex: 1 1 auto;
-            width: calc(90% - 32px);
+            width: calc(100% - 32px);
             align-self: center;
             margin-bottom: -21px;
             min-height: 0;
@@ -304,7 +303,7 @@
             flex: 0 0 auto;
             position: relative;
             z-index: 1;
-            width: 90%;
+            width: 100%;
             align-self: center;
         }
 
@@ -837,7 +836,7 @@
         }
 
         function collapsedHeight() {
-            return Math.ceil(composerElement.getBoundingClientRect().height + 20);
+            return Math.ceil(composerElement.getBoundingClientRect().height);
         }
 
         function setHistoryOpen(open) {
@@ -849,10 +848,16 @@
             if (open) {
                 surface.dataset.history = 'open';
                 historyElement.classList.remove('closing');
-                post({ type: 'toggle_history', expanded: true, height: collapsedHeight() });
+                post({
+                    type: 'toggle_history',
+                    expanded: true,
+                    height: collapsedHeight(),
+                    x: Math.round(window.screenX),
+                    y: Math.round(window.screenY),
+                    currentHeight: Math.round(window.innerHeight)
+                });
                 requestAnimationFrame(() => {
                     historyScroll.scrollTop = historyScroll.scrollHeight;
-                    inputElement.focus();
                 });
                 updateGripTitle();
                 return;
@@ -863,8 +868,14 @@
             closeTimer = setTimeout(() => {
                 surface.dataset.history = 'closed';
                 historyElement.classList.remove('closing');
-                post({ type: 'toggle_history', expanded: false, height: collapsedHeight() });
-                inputElement.focus();
+                post({
+                    type: 'toggle_history',
+                    expanded: false,
+                    height: collapsedHeight(),
+                    x: Math.round(window.screenX),
+                    y: Math.round(window.screenY),
+                    currentHeight: Math.round(window.innerHeight)
+                });
             }, 190);
         }
 
@@ -880,6 +891,8 @@
                 id: event.pointerId,
                 x: event.screenX,
                 y: event.screenY,
+                lastX: event.screenX,
+                lastY: event.screenY,
                 moved: false,
                 target,
                 onTap
@@ -922,12 +935,16 @@
         window.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id)
                 return;
-            const dx = Math.round(event.screenX - drag.x);
-            const dy = Math.round(event.screenY - drag.y);
-            if (drag.moved === false && Math.abs(dx) < 4 && Math.abs(dy) < 4)
+            if (drag.moved === false && Math.abs(event.screenX - drag.x) < 4 && Math.abs(event.screenY - drag.y) < 4)
                 return;
+            const stepX = Math.round(event.screenX - drag.lastX);
+            const stepY = Math.round(event.screenY - drag.lastY);
+            if (stepX === 0 && stepY === 0)
+                return;
+            drag.lastX = event.screenX;
+            drag.lastY = event.screenY;
             drag.moved = true;
-            post({ type: 'drag_move', dx, dy });
+            post({ type: 'drag_move', x: Math.round(window.screenX + stepX), y: Math.round(window.screenY + stepY) });
         });
 
         window.addEventListener('pointerup', endDrag);
@@ -949,7 +966,6 @@
                         updateSendState();
                     }
                     lastSentText = '';
-                    inputElement.focus();
                     break;
                 case 'send-error':
                     lastSentText = '';

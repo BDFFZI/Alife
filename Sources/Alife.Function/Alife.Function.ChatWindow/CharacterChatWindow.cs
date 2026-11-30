@@ -114,7 +114,6 @@ public sealed class CharacterChatWindow(
         });
 
         created.MessageReceived += OnMessageReceived;
-        created.BoundsChanged += OnBoundsChanged;
         window = created;
         readySource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lastStateJson = "";
@@ -170,18 +169,20 @@ public sealed class CharacterChatWindow(
                 int collapsedHeight = root.TryGetProperty("height", out JsonElement heightProperty)
                     ? heightProperty.GetInt32()
                     : MinCollapsedHeight;
-                _ = RunGuardedAsync(() => SetHistoryExpandedAsync(expandedProperty.GetBoolean(), collapsedHeight));
+                int historyX = root.TryGetProperty("x", out JsonElement historyXProperty) ? historyXProperty.GetInt32() : bounds.X;
+                int historyY = root.TryGetProperty("y", out JsonElement historyYProperty) ? historyYProperty.GetInt32() : bounds.Y;
+                int historyHeight = root.TryGetProperty("currentHeight", out JsonElement currentHeightProperty)
+                    ? currentHeightProperty.GetInt32()
+                    : bounds.Height;
+                _ = RunGuardedAsync(() => SetHistoryExpandedAsync(expandedProperty.GetBoolean(), collapsedHeight, historyX, historyY, historyHeight));
                 break;
             case "drag_start":
-                dragStartBounds = bounds;
                 dragging = true;
                 break;
             case "drag_move" when dragging:
-                int dx = root.TryGetProperty("dx", out JsonElement dxProperty) ? dxProperty.GetInt32() : 0;
-                int dy = root.TryGetProperty("dy", out JsonElement dyProperty) ? dyProperty.GetInt32() : 0;
-                Rectangle moved = dragStartBounds;
-                moved.X += dx;
-                moved.Y += dy;
+                int x = root.TryGetProperty("x", out JsonElement xProperty) ? xProperty.GetInt32() : 0;
+                int y = root.TryGetProperty("y", out JsonElement yProperty) ? yProperty.GetInt32() : 0;
+                Rectangle moved = new(x, y, bounds.Width, bounds.Height);
                 bounds = moved;
                 _ = SetBoundsSafeAsync(moved);
                 break;
@@ -342,17 +343,14 @@ public sealed class CharacterChatWindow(
         }
     }
 
-    void OnBoundsChanged(Rectangle actualBounds)
-    {
-        bounds = actualBounds;
-    }
-
-    async Task SetHistoryExpandedAsync(bool expanded, int collapsedHeight)
+    async Task SetHistoryExpandedAsync(bool expanded, int collapsedHeight, int windowX, int windowY, int currentHeight)
     {
         int height = expanded ? expandedHeight : Math.Clamp(collapsedHeight, MinCollapsedHeight, expandedHeight);
-        Rectangle next = bounds;
-        next.Y = Math.Max(0, bounds.Bottom - height);
-        next.Height = height;
+        Rectangle next = new(
+            windowX,
+            Math.Max(0, windowY + currentHeight - height),
+            bounds.Width,
+            height);
         bounds = next;
         await SetBoundsSafeAsync(next);
         SaveBounds();
@@ -396,7 +394,6 @@ public sealed class CharacterChatWindow(
 
         window = null;
         current.MessageReceived -= OnMessageReceived;
-        current.BoundsChanged -= OnBoundsChanged;
         try
         {
             await current.DisposeAsync();
@@ -429,7 +426,7 @@ public sealed class CharacterChatWindow(
     const string BoundsKey = "ChatWindow/CharacterChatWindowBounds";
     const int DefaultWidth = 360;
     const int DefaultHeight = 440;
-    const int MinCollapsedHeight = 74;
+    const int MinCollapsedHeight = 43;
     const int StatePushIntervalMs = 60;
     readonly SemaphoreSlim windowGate = new(1, 1);
     readonly ChatVoiceInput voice = new(resolveVoiceModel);
@@ -437,7 +434,6 @@ public sealed class CharacterChatWindow(
     TaskCompletionSource<bool>? readySource;
     CancellationTokenSource? stateLoopCancellation;
     Rectangle bounds;
-    Rectangle dragStartBounds;
     int expandedHeight;
     string lastStateJson = "";
     bool lastVoiceAvailable;

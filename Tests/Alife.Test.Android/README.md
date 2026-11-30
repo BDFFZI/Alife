@@ -1,7 +1,7 @@
 # Android window regression checks
 
 Run the evdev parser tests with `dotnet test Tests/Alife.Test.Android/Alife.Test.Android.csproj`.
-The DeskPet suite also checks DPI initialization, native bounds corrections, and cumulative gesture deltas.
+The DeskPet suite also checks DPI initialization, native bounds corrections, and absolute gesture coordinates.
 
 For device integration, build the Android client in Debug with `-p:AlifeWindowProbe=true`, install
 that APK, and run `python Tests/Alife.Test.Android/prepare-probe.py`. Push the generated page to

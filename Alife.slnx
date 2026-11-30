@@ -52,7 +52,6 @@
     <Project Path="Sources/Alife.Function/Alife.Function.MessageFilter/Alife.Function.MessageFilter.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Developer/Alife.Function.Developer.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.SystemEvent/Alife.Function.SystemEvent.csproj" />
-    <Project Path="Sources/Alife.Function/Alife.Function.VirtualWorld/Alife.Function.VirtualWorld.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/Infrastructure/">
     <Project Path="Sources/Alife.Function/Alife.Function.FunctionCaller/Alife.Function.FunctionCaller.csproj" />
@@ -61,6 +60,7 @@
   </Folder>
   <Folder Name="/Sources/Alife.Function/Instrument/">
     <Project Path="Sources/Alife.Function/Alife.Function.Browser/Alife.Function.Browser.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.ComputerUse/Alife.Function.ComputerUse.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Execution/Alife.Function.Execution.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.FileService/Alife.Function.FileService.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.ProcessService/Alife.Function.ProcessService.csproj" />
@@ -72,8 +72,8 @@
     <Project Path="Sources/Alife.Function/Alife.Function.DeskPet/Alife.Function.DeskPet.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.QChat/Alife.Function.QChat.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Speech/Alife.Function.Speech.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.VirtualWorld/Alife.Function.VirtualWorld.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Vision/Alife.Function.Vision.csproj" />
-    <Project Path="Sources/Alife.Function/Alife.Function.ComputerUse/Alife.Function.ComputerUse.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/Model/">
     <Project Path="Sources/Alife.Function/Alife.Function.AIModelUtility/Alife.Function.AIModelUtility.csproj" />

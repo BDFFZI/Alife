@@ -62,7 +62,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     }
 
     public event Action<string>? MessageReceived;
-    public event Action<Rectangle>? BoundsChanged;
     public event Action? Disposed;
     public string WindowId { get; }
     public Task Launch() => RunOnUi(Show);
@@ -150,12 +149,12 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         float dpi = AndroidDisplay.Density;
         int width = Math.Clamp((int)Math.Round(Math.Max(1, requested.Width) * dpi), 1, screen.Width);
         int height = Math.Clamp((int)Math.Round(Math.Max(1, requested.Height) * dpi), 1, screen.Height);
-        // Keep one quarter visible so a window can be moved mostly off-screen and
-        // still be recovered by dragging its visible edge.
-        double minX = -width * 0.75;
-        double maxX = screen.Width - width * 0.25;
-        double minY = -height * 0.75;
-        double maxY = screen.Height - height * 0.25;
+        // Keep one third visible in each direction so a window can be moved mostly off-screen
+        // and still be recovered by dragging its visible edge.
+        double minX = -width * 2.0 / 3;
+        double maxX = screen.Width - width / 3.0;
+        double minY = -height * 2.0 / 3;
+        double maxY = screen.Height - height / 3.0;
         int x = (int)Math.Clamp(Math.Round(requested.X * dpi), minX, maxX);
         int y = (int)Math.Clamp(Math.Round(requested.Y * dpi), minY, maxY);
         layout.Width = width;
@@ -188,8 +187,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         int width = visible && view.Width > 0 ? view.Width : layout.Width;
         int height = visible && view.Height > 0 ? view.Height : layout.Height;
         var screen = AndroidDisplay.GetSize();
-        var actual = new Rectangle((int)Math.Round(location[0] / dpi), (int)Math.Round(location[1] / dpi),
-            (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
         // getMetrics is called on WebView's Java bridge thread; never access View APIs there.
         string json = JsonSerializer.Serialize(new {
             x = location[0] / dpi, y = location[1] / dpi, width = width / dpi, height = height / dpi, density = dpi,
@@ -198,10 +195,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         Volatile.Write(ref geometryJson, json);
         if (visible && navigated)
             view.EvaluateJavascript("window.alifeWindow?._setGeometry(" + json + ");", null);
-        if (actual != publishedBounds) {
-            publishedBounds = actual;
-            BoundsChanged?.Invoke(actual);
-        }
     }
 
     void SetMouseInputRegions(Rectangle[]? regions)
@@ -442,7 +435,11 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             define(screen, 'availLeft', () => 0);
             define(screen, 'availTop', () => 0);
             window.alifeWindow = {
-                postMessage(data) { host.postMessage(typeof data === 'string' ? data : JSON.stringify(data)); },
+                postMessage(data) {
+                    if (data && typeof data === 'object' && data.type === 'drag_start')
+                        document.activeElement?.blur?.();
+                    host.postMessage(typeof data === 'string' ? data : JSON.stringify(data));
+                },
                 onMessage(handler) { handlers.push(handler); },
                 _dispatch(msg) { for (const handler of handlers) { try { handler(msg); } catch (e) { console.error(e); } } },
                 _setGeometry(value) { geometry = value; },
@@ -462,6 +459,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
                     if (!document.activeElement?.matches('input,textarea,[contenteditable]')) host.setKeyboardFocus(false);
                 }, 0);
             });
+            document.addEventListener('pointerdown', event => {
+                if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+                document.activeElement?.blur?.();
+            }, true);
         })();
         """;
 
@@ -473,7 +474,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
     Rectangle bounds;
-    Rectangle publishedBounds;
     string geometryJson = "{}";
     bool visible;
     bool navigated;
