@@ -151,6 +151,9 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         // Overlay windows have no public raise API; re-adding moves this window above the others.
         manager.RemoveViewImmediate(view);
         manager.AddView(view, layout);
+        // Re-adding builds a new ViewTreeObserver, so the input-region listener must be re-attached.
+        inputRegion.Attach();
+        ApplyMouseInputRegions();
         topWindow = this;
     }
 
@@ -328,8 +331,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             if (e?.ActionMasked == MotionEventActions.Down) touching = true;
             bool handled = base.OnTouchEvent(e);
             if (e?.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel) touching = false;
-        if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
-            Post(owner.Raise);
+            // Re-adding cancels the gesture in flight, so raise only after the touch ends,
+            // and never while an editor holds the keyboard (re-adding drops window focus).
+            if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
+                Post(owner.Raise);
             if (e != null) {
                 var position = new System.Drawing.Point((int)Math.Round(e.RawX), (int)Math.Round(e.RawY));
                 bool pressed = e.ActionMasked == MotionEventActions.Down;

@@ -27,6 +27,11 @@ sealed class AndroidInputRegion : Java.Lang.Object, IInvocationHandler
         }).GetAwaiter().GetResult();
         listenerType = Java.Lang.Class.ForName("android.view.ViewTreeObserver$OnComputeInternalInsetsListener");
         listener = Proxy.NewProxyInstance(listenerType.ClassLoader, [listenerType], this);
+        Attach();
+    }
+
+    public void Attach()
+    {
         view.ViewTreeObserver!.Class.GetMethod("addOnComputeInternalInsetsListener", listenerType)
             .Invoke(view.ViewTreeObserver, listener);
     }
