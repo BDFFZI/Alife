@@ -2,8 +2,8 @@
 @page "/welcome"
 @inject IAlifeClient AlifeClient
 
-<div class="welcome-page">
-    <div class="welcome-bubble">
+<div class="welcome-page @(currentStep == 0 ? "welcome-page-cover" : "")">
+    <div class="welcome-bubble @(currentStep == 0 ? "welcome-bubble-cover" : "")">
         <div class="bubble-header">
             @if (currentStep > 0)
             {
@@ -103,6 +103,13 @@
     overflow-y: auto;
 }
 
+.welcome-page-cover {
+    align-items: center;
+    background:
+        radial-gradient(circle at 50% 38%, var(--alife-primary-bg) 0%, transparent 62%),
+        var(--alife-bg-layout);
+}
+
 .welcome-bubble {
     width: 100%;
     max-width: 600px;
@@ -111,6 +118,23 @@
     box-shadow: 0 8px 32px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.04);
     overflow: hidden;
     animation: bubbleIn 0.4s ease-out;
+}
+
+.welcome-bubble-cover {
+    max-width: 920px;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+}
+
+.welcome-bubble-cover .bubble-header {
+    display: none;
+}
+
+.welcome-bubble-cover .bubble-body {
+    min-height: 0;
+    padding: 0;
+    justify-content: center;
 }
 
 @@keyframes bubbleIn {

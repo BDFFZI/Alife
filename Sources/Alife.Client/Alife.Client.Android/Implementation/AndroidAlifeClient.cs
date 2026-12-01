@@ -58,6 +58,9 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
     {
         return
         [
+            //客户端
+            "Alife.Function.ChatWindow",
+            "Alife.Function.TokenStatistics",
             //地基
             "Alife.Function.FunctionCaller",
             "Alife.Function.Mcp",

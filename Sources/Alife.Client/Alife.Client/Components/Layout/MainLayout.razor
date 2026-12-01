@@ -7,9 +7,12 @@
 @inject IJSRuntime JsRuntime
 
 <div class="app-shell">
-    <nav class="app-sidebar">
-        <NavMenu/>
-    </nav>
+    @if (IsOnboardingActive == false)
+    {
+        <nav class="app-sidebar">
+            <NavMenu/>
+        </nav>
+    }
 
     <section class="app-main">
         @Body
@@ -60,16 +63,25 @@
 
 @code {
 
+    bool IsOnboardingActive =>
+        AlifeConfig.GetBool("WelcomeCompleted") == false &&
+        new Uri(NavigationManager.Uri).AbsolutePath is "/" or "/welcome";
+
     protected override void OnInitialized()
     {
-        if (new Uri(NavigationManager.Uri).AbsolutePath is "/")
-        {
-            if (CharacterSystem.GetAllCharacters().Count > 0)
-            {
-                Character character = ClientDataStore.GetLastCharacter() ?? CharacterSystem.GetAllCharacters().First();
-                NavigationManager.NavigateTo($"/agent/{character.Name}");
-            }
-        }
+        NavigationManager.LocationChanged += OnLocationChanged;
+
+        if (new Uri(NavigationManager.Uri).AbsolutePath is not "/")
+            return;
+
+        if (AlifeConfig.GetBool("WelcomeCompleted") == false)
+            return;
+
+        if (CharacterSystem.GetAllCharacters().Count == 0)
+            return;
+
+        Character character = ClientDataStore.GetLastCharacter() ?? CharacterSystem.GetAllCharacters().First();
+        NavigationManager.NavigateTo($"/agent/{character.Name}");
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -81,8 +93,11 @@
     }
     public void Dispose()
     {
+        NavigationManager.LocationChanged -= OnLocationChanged;
         UITheme.ThemeChanged -= OnThemeChanged;
     }
+
+    void OnLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
 
     void OnThemeChanged() => InvokeAsync(ApplyThemeAsync);
 

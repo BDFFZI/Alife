@@ -60,7 +60,7 @@
             var first = CharacterSystem.GetAllCharacters().FirstOrDefault();
             if (first != null)
             {
-                Navigation.NavigateTo($"/agent/{first.Name}");
+                FinishOnboarding($"/agent/{first.Name}");
             }
             else
             {
@@ -68,7 +68,7 @@
                 ch.Modules = new HashSet<string>(ModuleSystem.GetAllModules()
                     .Select(ModuleSystem.GetModuleId));
                 await CharacterSystem.SaveCharacter(ch);
-                Navigation.NavigateTo($"/agent/{ch.Name}");
+                FinishOnboarding($"/agent/{ch.Name}");
             }
         }
         catch (Exception e)
@@ -80,13 +80,19 @@
     void GoToPluginMarket()
     {
         ClientNavigation.RequestNavigation(typeof(PluginMarketTab));
-        Navigation.NavigateTo("/system");
+        FinishOnboarding("/system");
     }
 
     void GoToModuleCenter()
     {
         ClientNavigation.RequestNavigation(typeof(ModuleCenterTab));
-        Navigation.NavigateTo("/system");
+        FinishOnboarding("/system");
+    }
+
+    void FinishOnboarding(string path)
+    {
+        AlifeConfig.SetBool("WelcomeCompleted", true);
+        Navigation.NavigateTo(path);
     }
 }
 

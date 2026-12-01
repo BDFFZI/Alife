@@ -12,8 +12,7 @@
         @HeaderContent
         @foreach (var item in UpgradeList)
         {
-            <div
-                style="display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--alife-border);">
+            <div style="padding: 8px 0; border-bottom: 1px solid var(--alife-border);">
                 <Checkbox @bind-Value="item.IsSelected" Disabled="@item.IsLocked">
                     <div style="flex: 1; min-width: 0;">
                         <div style="font-weight: 600; font-size: 14px;">@item.PluginPackage.Name</div>
@@ -22,6 +21,19 @@
                         </div>
                     </div>
                 </Checkbox>
+                @if (string.IsNullOrWhiteSpace(item.Note) == false)
+                {
+                    <div style="margin: 4px 0 0 24px; font-size: 12px; color: var(--alife-text-secondary);">
+                        <div class="@(item.IsNoteExpanded ? "upgrade-note" : "upgrade-note upgrade-note-folded")">@item.Note</div>
+                        @if (IsNoteLong(item.Note))
+                        {
+                            <Button Type="@ButtonType.Link" Size="@ButtonSize.Small" Style="padding: 0; height: auto;"
+                                    OnClick="@(() => item.IsNoteExpanded = !item.IsNoteExpanded)">
+                                @(item.IsNoteExpanded ? "收起" : "展开")
+                            </Button>
+                        }
+                    </div>
+                }
             </div>
         }
         @if (UpgradeList.Count == 0)
@@ -39,6 +51,20 @@
 </Modal>
 
 <ErrorWindowUI @bind-Value="@operException"/>
+
+<style>
+    .upgrade-note {
+        white-space: pre-wrap;
+        line-height: 1.6;
+    }
+
+    .upgrade-note-folded {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+        overflow: hidden;
+    }
+</style>
 
 @code {
     [Parameter] public bool Visible { get; set; }
@@ -108,6 +134,22 @@
         public string OldVersion { get; init; } = "";
         public bool IsLocked { get; init; }
         public bool IsSelected { get; set; } = true;
+        public bool IsNoteExpanded { get; set; }
+        public string? Note => PluginPackage.Releases?.GetValueOrDefault(NewVersion)?.Note;
+    }
+
+    static bool IsNoteLong(string note)
+    {
+        if (note.Length > 120)
+            return true;
+
+        int lineCount = 1;
+        foreach (char c in note)
+        {
+            if (c == '\n')
+                lineCount++;
+        }
+        return lineCount > 3;
     }
 
 }

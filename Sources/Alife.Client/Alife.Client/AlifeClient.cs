@@ -35,7 +35,12 @@ public static class AlifeClient
         }
 
         AlifeClientConfig config = provider.GetRequiredService<AlifeClientConfig>();
+        string lastClientVersion = AlifeConfig.GetString("LastClientVersion");
         await provider.InitAlife(config, progress);
+
+        //客户端版本变化后重新走新手引导
+        if (lastClientVersion != AlifeContext.AppVersion)
+            AlifeConfig.SetBool("WelcomeCompleted", false);
 
         if (config.FetchOnlineInfo)
         {

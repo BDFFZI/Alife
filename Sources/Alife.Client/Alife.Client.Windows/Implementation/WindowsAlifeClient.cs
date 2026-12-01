@@ -48,6 +48,9 @@ class WindowsAlifeClient(WindowsAlifeFoundation windowsAlifeFoundation, WindowsE
     {
         return
         [
+            //客户端
+            "Alife.Function.ChatWindow",
+            "Alife.Function.TokenStatistics",
             //地基
             "Alife.Function.FunctionCaller",
             "Alife.Function.Mcp",

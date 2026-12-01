@@ -85,7 +85,7 @@ public static class AlifeApplication
                     InvokeMarkedStaticMethodsAsync(provider, context, typeof(UninitializeOnUnloadAttribute));
             }
 
-            //当客户端大版本更新时清除所有旧插件程序集
+            //当客户端版本更新时清除所有旧插件程序集
             {
                 string lastClientVersion = AlifeConfig.GetString("LastClientVersion");
                 if (lastClientVersion != AlifeContext.AppVersion)

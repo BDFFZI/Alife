@@ -3,49 +3,15 @@
         <img src="@Assets["_content/Alife.Client/images/alife-icon.png"]" alt="Alife" style="width:100%;height:100%;object-fit:contain;"/>
     </div>
     <h2 class="cover-title">欢迎来到 Alife！</h2>
-
-    <div class="cover-body">
-        <p>
-            Alife是一款主打桌宠陪伴方向的AIAgent，目的是为了创造或逼近一个真实赛博生命的效果，它不是功能特化，不是角色扮演，而是一切为了AI的生命而搭建！
-        </p>
-        <p>
-            正因如此，它是款风格独特的 AIAgent。相比市面上的主流陪伴向 AI 产品，它在功能体验上有很大的不同：
-        </p>
-        <ul class="feature-list">
-            <li>
-                <div class="feature-name">极低词元开销</div>
-                <div class="feature-desc">人工高度优化的提示词，专门设计过的上下文管理、注入系统、调用优化，非常省钱。</div>
-            </li>
-            <li>
-                <div class="feature-name">深度自由扩展</div>
-                <div class="feature-desc">强大且模块化的全插件框架，功能自由搭配，配有专用插件开发工具和在线插件市场。
-                </div>
-            </li>
-            <li>
-                <div class="feature-name">高度信息透明</div>
-                <div class="feature-desc">明文存储数据，完全暴露上下文和AI执行过程，支持外部程序通过MCP全量控制。</div>
-            </li>
-            <li>
-                <div class="feature-name">基础功能齐全</div>
-                <div class="feature-desc">自主玩耍陪伴、多模态能力、远程通讯、设备网页操作，MCP扩展等，一样不少。</div>
-            </li>
-            <li>
-                <div class="feature-name">永久唯一会话</div>
-                <div class="feature-desc">无论何时，对话工作都是同一个AI，不会割裂。无需初始人设，可完全靠成长形成。</div>
-            </li>
-        </ul>
-        <p class="cover-hint">
-            正式开始Alife前，你需要配置一些环境内容，但你不用担心，只要一路点"下一步"即可。
-        </p>
-        <Alert Type="AlertType.Error">
-            注意！将电脑的控制权交到 AI 手上，是一件极其危险的事情。他可以帮你做事，但同样也完全有机会摧毁你的电脑!
-            谨慎为其开启功能、捏病娇人设、带入群聊等事项。如果你因此遭受了损失，本框架概不负责！请慎之又慎。
-        </Alert>
+    <div class="cover-tagline">让我们开始创造属于你的赛博生命~</div>
+    <div class="cover-version">
+        <span class="cover-version-new">New</span>
+        <span>v@(AlifeContext.AppVersion)</span>
     </div>
 
     <div class="step-nav">
-        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" OnClick="@OnNext">
-            开始教程
+        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" Class="cover-start" OnClick="@OnNext">
+            开始配置
             <Icon Type="@IconType.Outline.ArrowRight"/>
         </Button>
     </div>
@@ -62,14 +28,15 @@
 
 <style>
     .cover-logo {
-        width: 64px;
-        height: 64px;
-        border-radius: 16px;
-        background: var(--alife-primary-bg);
+        width: 120px;
+        height: 120px;
+        border-radius: 30px;
+        background: var(--alife-bg-container);
+        box-shadow: 0 16px 40px var(--alife-primary-border);
         display: flex;
         align-items: center;
         justify-content: center;
-        margin: 0 auto 16px;
+        margin: 0 auto 28px;
         overflow: hidden;
         animation: rocketFloat 3s ease-in-out infinite;
     }
@@ -84,72 +51,58 @@
     }
 
     .cover-title {
-        margin: 0 0 16px;
-        font-size: 22px;
+        margin: 0 0 8px;
+        font-size: 42px;
         font-weight: 700;
         color: var(--alife-text);
         text-align: center;
     }
 
-    .cover-body {
-        flex: 1;
-    }
-
-    .cover-body p {
-        margin: 0 0 10px;
-        font-size: 13px;
+    .cover-tagline {
+        margin: 0 0 24px;
+        text-align: center;
+        font-size: 16px;
+        letter-spacing: 2px;
         color: var(--alife-text-secondary);
-        line-height: 1.8;
     }
 
-    .feature-list {
-        margin: 4px 0 12px;
-        padding-left: 0;
-        list-style: none;
-    }
-
-    .feature-list li {
-        position: relative;
-        padding: 6px 0 6px 16px;
-    }
-
-    .feature-list li::before {
-        content: '';
-        position: absolute;
-        left: 0;
-        top: 13px;
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: var(--alife-primary);
-    }
-
-    .feature-name {
-        font-size: 12px;
+    .cover-version {
+        width: fit-content;
+        margin: 0 auto 32px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 14px;
+        border: 1px solid var(--alife-border);
+        border-radius: 999px;
+        background: var(--alife-bg-container);
+        text-align: center;
+        font-size: 14px;
         font-weight: 600;
-        color: var(--alife-text);
-        line-height: 1.7;
+        letter-spacing: 0.5px;
+        color: var(--alife-text-secondary);
     }
 
-    .feature-desc {
-        font-size: 12px;
-        color: var(--alife-text-tertiary);
-        line-height: 1.7;
+    .cover-version-new {
+        padding: 0 7px;
+        border-radius: 999px;
+        background: var(--alife-primary);
+        color: var(--alife-text-inverse);
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 16px;
+        letter-spacing: 0.5px;
     }
 
-    .cover-hint {
-        margin-top: 12px !important;
-        padding: 10px 14px;
-        background: var(--alife-primary-bg);
-        border-radius: 8px;
-        color: var(--alife-text-tertiary) !important;
-        font-size: 12px !important;
+    .cover-start {
+        min-width: 240px;
+        height: 48px;
+        font-size: 15px;
+        box-shadow: 0 10px 24px var(--alife-primary-border);
     }
 
     .step-nav {
         display: flex;
         justify-content: center;
-        margin-top: auto;
-        padding-top: 16px;
     }
 </style>
