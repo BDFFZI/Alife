@@ -1,4 +1,4 @@
-#if !ANDROID
+#if WINDOWS
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -13,7 +13,7 @@ namespace Alife.Function.Auditory;
 /// 音频解码工具：将任意音频格式（wav/mp3/amr/m4a 等）以及微信/QQ语音（SILK v3）解码为 16kHz 单声道 float 采样序列。
 /// 普通格式借助 ffmpeg（优先 python imageio-ffmpeg 捆绑二进制，其次系统 PATH）；SILK 借助 silk_v3_decoder（运行时下载）。
 /// </summary>
-public static class AudioDecoder
+public static partial class AudioDecoding
 {
     /// <summary>silk_v3_decoder.exe 固定下载源（kn007/silk-v3-decoder，MIT，支持微信/QQ语音）</summary>
     const string SilkDecoderUrl = "https://raw.githubusercontent.com/kn007/silk-v3-decoder/master/windows/silk_v3_decoder.exe";
@@ -25,14 +25,14 @@ public static class AudioDecoder
 
     static readonly byte[] SilkMagic = "#!SILK_V3"u8.ToArray();
 
-    public static float[] DecodeFileTo16kMonoFloat(string filePath)
+    public static partial float[] DecodeFileTo16KMonoFloat(string filePath)
     {
         if (File.Exists(filePath) == false)
             throw new FileNotFoundException($"音频文件不存在: {filePath}");
 
         //SILK（微信/QQ 语音）走专用解码器
         if (IsSilkFile(filePath))
-            return DecodeSilkTo16kMonoFloat(filePath);
+            return DecodeSilkTo16KMonoFloat(filePath);
 
         //其余格式走 ffmpeg
         return DecodeByFfmpeg(filePath);
@@ -64,7 +64,7 @@ public static class AudioDecoder
         }
     }
 
-    static float[] DecodeSilkTo16kMonoFloat(string filePath)
+    static float[] DecodeSilkTo16KMonoFloat(string filePath)
     {
         string decoder = EnsureSilkDecoder();
         string pcmPath = Path.Combine(Path.GetTempPath(), $"alife_silk_{Guid.NewGuid():N}.pcm");
@@ -176,7 +176,7 @@ public static class AudioDecoder
         }
     }
 
-    public static string FindFfmpeg()
+    static string FindFfmpeg()
     {
         //1. 优先使用 python imageio-ffmpeg 捆绑的 ffmpeg
         try

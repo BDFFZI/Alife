@@ -120,6 +120,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         manager.AddView(view, layout);
         visible = true;
         visibleWindows.Add(this);
+        topWindow = this;
         UpdateOverlayOpacity();
         PublishGeometry();
         // Navigation starts only after Launch: callers can subscribe to MessageReceived first.
@@ -140,7 +141,20 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         manager.RemoveView(view);
         visible = false;
         visibleWindows.Remove(this);
+        if (topWindow == this) topWindow = null;
         UpdateOverlayOpacity();
+    }
+
+    void Raise()
+    {
+        if (disposed || visible == false || topWindow == this) return;
+        // Overlay windows have no public raise API; re-adding moves this window above the others.
+        manager.RemoveViewImmediate(view);
+        manager.AddView(view, layout);
+        // Re-adding builds a new ViewTreeObserver, so the input-region listener must be re-attached.
+        inputRegion.Attach();
+        ApplyMouseInputRegions();
+        topWindow = this;
     }
 
     void SetBounds(Rectangle requested)
@@ -150,23 +164,26 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         float dpi = AndroidDisplay.Density;
         int width = Math.Clamp((int)Math.Round(Math.Max(1, requested.Width) * dpi), 1, screen.Width);
         int height = Math.Clamp((int)Math.Round(Math.Max(1, requested.Height) * dpi), 1, screen.Height);
-        // Keep one quarter visible so a window can be moved mostly off-screen and
-        // still be recovered by dragging its visible edge.
-        double minX = -width * 0.75;
-        double maxX = screen.Width - width * 0.25;
-        double minY = -height * 0.75;
-        double maxY = screen.Height - height * 0.25;
+        // Keep a third visible in each direction, but never less than a finger-sized strip.
+        double visibleWidth = Math.Min(width, Math.Max(width / 3.0, MinVisibleDip * dpi));
+        double visibleHeight = Math.Min(height, Math.Max(height / 3.0, MinVisibleDip * dpi));
+        double minX = visibleWidth - width;
+        double maxX = screen.Width - visibleWidth;
+        double minY = visibleHeight - height;
+        double maxY = screen.Height - visibleHeight;
         int x = (int)Math.Clamp(Math.Round(requested.X * dpi), minX, maxX);
         int y = (int)Math.Clamp(Math.Round(requested.Y * dpi), minY, maxY);
         layout.Width = width;
         layout.Height = height;
         layout.X = x;
         layout.Y = y;
-        bounds = new Rectangle((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
+        Rectangle applied = new((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
             (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
+        bounds = applied;
         if (visible) manager.UpdateViewLayout(view, layout);
         ApplyMouseInputRegions();
-        PublishGeometry();
+        bool wasClamped = applied != requested;
+        PublishGeometry(wasClamped ? applied : null, wasClamped);
     }
 
     internal void OnLayout()
@@ -180,7 +197,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         if (!disposed) SetBounds(bounds);
     }
 
-    void PublishGeometry()
+    void PublishGeometry(Rectangle? actualOverride = null, bool force = false)
     {
         float dpi = AndroidDisplay.Density;
         int[] location = [layout.X, layout.Y];
@@ -188,8 +205,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         int width = visible && view.Width > 0 ? view.Width : layout.Width;
         int height = visible && view.Height > 0 ? view.Height : layout.Height;
         var screen = AndroidDisplay.GetSize();
-        var actual = new Rectangle((int)Math.Round(location[0] / dpi), (int)Math.Round(location[1] / dpi),
-            (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
+        var actual = actualOverride ?? new Rectangle((int)Math.Round(location[0] / dpi),
+            (int)Math.Round(location[1] / dpi), (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
         // getMetrics is called on WebView's Java bridge thread; never access View APIs there.
         string json = JsonSerializer.Serialize(new {
             x = location[0] / dpi, y = location[1] / dpi, width = width / dpi, height = height / dpi, density = dpi,
@@ -198,8 +215,9 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         Volatile.Write(ref geometryJson, json);
         if (visible && navigated)
             view.EvaluateJavascript("window.alifeWindow?._setGeometry(" + json + ");", null);
-        if (actual != publishedBounds) {
+        if (force || publishedBounds is null || actual != publishedBounds.Value) {
             publishedBounds = actual;
+            bounds = actual;
             BoundsChanged?.Invoke(actual);
         }
     }
@@ -235,6 +253,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     void SetKeyboardFocus(bool focus)
     {
         if (disposed || keyboardFocus == focus) return;
+        if (focus) Raise();
         keyboardFocus = focus;
         layout.Flags = focus ? layout.Flags & ~WindowManagerFlags.NotFocusable
             : layout.Flags | WindowManagerFlags.NotFocusable;
@@ -312,6 +331,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             if (e?.ActionMasked == MotionEventActions.Down) touching = true;
             bool handled = base.OnTouchEvent(e);
             if (e?.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel) touching = false;
+            // Re-adding cancels the gesture in flight, so raise only after the touch ends,
+            // and never while an editor holds the keyboard (re-adding drops window focus).
+            if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
+                Post(owner.Raise);
             if (e != null) {
                 var position = new System.Drawing.Point((int)Math.Round(e.RawX), (int)Math.Round(e.RawY));
                 bool pressed = e.ActionMasked == MotionEventActions.Down;
@@ -442,7 +465,11 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             define(screen, 'availLeft', () => 0);
             define(screen, 'availTop', () => 0);
             window.alifeWindow = {
-                postMessage(data) { host.postMessage(typeof data === 'string' ? data : JSON.stringify(data)); },
+                postMessage(data) {
+                    if (data && typeof data === 'object' && data.type === 'drag_start')
+                        document.activeElement?.blur?.();
+                    host.postMessage(typeof data === 'string' ? data : JSON.stringify(data));
+                },
                 onMessage(handler) { handlers.push(handler); },
                 _dispatch(msg) { for (const handler of handlers) { try { handler(msg); } catch (e) { console.error(e); } } },
                 _setGeometry(value) { geometry = value; },
@@ -462,18 +489,24 @@ sealed class AndroidAlifeWindow : IAlifeWindow
                     if (!document.activeElement?.matches('input,textarea,[contenteditable]')) host.setKeyboardFocus(false);
                 }, 0);
             });
+            document.addEventListener('pointerdown', event => {
+                if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+                document.activeElement?.blur?.();
+            }, true);
         })();
         """;
 
     readonly AlifeWindowOptions options;
     readonly IWindowManager manager;
     readonly OverlayWebView view;
+    const int MinVisibleDip = 50;
     readonly AndroidInputRegion inputRegion;
     static readonly HashSet<AndroidAlifeWindow> visibleWindows = [];
+    static AndroidAlifeWindow? topWindow;
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
     Rectangle bounds;
-    Rectangle publishedBounds;
+    Rectangle? publishedBounds;
     string geometryJson = "{}";
     bool visible;
     bool navigated;

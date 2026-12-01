@@ -1,5 +1,5 @@
 using System;
-#if !ANDROID
+#if WINDOWS
 using NAudio.Wave;
 #endif
 
@@ -9,11 +9,11 @@ namespace Alife.Function.Auditory;
 /// 流式采样率转换器：将任意 IEEE float 交错格式（如 48kHz 双声道）实时转换为 16kHz 单声道 float。
 /// 相位累加 + 线性插值，跨块保留上一帧（<see cref="carryFrame"/>）保证块边界无缝衔接。
 /// 输入多少帧就产出多少对应输出（输出时长 = 输入时长 × 16000/源采样率），绝不补零，
-/// 因此不会像 <see cref="MediaFoundationResampler"/> 那样在输入不足时用全零填充、切断语音段。
+/// 因此不会像 MediaFoundationResampler 那样在输入不足时用全零填充、切断语音段。
 /// </summary>
 public class StreamingResampler
 {
-#if !ANDROID
+#if WINDOWS
     public StreamingResampler(WaveFormat inputFormat) : this(inputFormat.SampleRate, inputFormat.Channels) { }
 #endif
 

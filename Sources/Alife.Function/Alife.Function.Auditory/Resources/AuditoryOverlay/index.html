@@ -4,6 +4,47 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
+        :root {
+            color-scheme: light;
+            --muted: #6d8397;
+            --accent: #2b8fdc;
+            --accent-deep: #1672c0;
+            --accent-bg: rgba(43, 143, 220, 0.12);
+            --accent-border: rgba(43, 143, 220, 0.28);
+            --accent-glow: rgba(43, 143, 220, 0.16);
+            --success: #2f9e78;
+            --success-bg: rgba(47, 158, 120, 0.13);
+            --success-border: rgba(47, 158, 120, 0.28);
+            --success-glow: rgba(47, 158, 120, 0.16);
+            --warning: #b7791f;
+            --warning-bg: rgba(183, 121, 31, 0.13);
+            --warning-border: rgba(183, 121, 31, 0.28);
+            --warning-glow: rgba(183, 121, 31, 0.16);
+            --danger: #d25560;
+            --danger-bg: rgba(210, 85, 96, 0.13);
+            --danger-border: rgba(210, 85, 96, 0.28);
+            --danger-glow: rgba(210, 85, 96, 0.16);
+            --glass-bg: linear-gradient(180deg,
+                rgba(255, 255, 255, 0.90),
+                rgba(248, 252, 255, 0.86) 46%,
+                rgba(238, 247, 255, 0.88));
+            --glass-border: rgba(255, 255, 255, 0.72) rgba(255, 255, 255, 0.24) rgba(120, 170, 210, 0.16) rgba(255, 255, 255, 0.44);
+            --glass-shadow:
+                inset 0 2px 4px rgba(255, 255, 255, 0.42),
+                inset 0 -1px 2px rgba(68, 126, 176, 0.08);
+            --glass-highlight: linear-gradient(180deg,
+                rgba(255, 255, 255, 0.34) 0%,
+                rgba(255, 255, 255, 0.04) 18%,
+                transparent 42%,
+                transparent 84%,
+                rgba(115, 181, 229, 0.05) 100%);
+            --glass-inner-shadow:
+                inset 0 2px 6px rgba(255, 255, 255, 0.50),
+                inset 0 -1px 3px rgba(255, 255, 255, 0.12),
+                inset 2px 0 4px rgba(255, 255, 255, 0.16),
+                inset -2px 0 4px rgba(255, 255, 255, 0.08);
+        }
+
         * {
             box-sizing: border-box;
         }
@@ -23,39 +64,79 @@
         .dock {
             position: absolute;
             inset: 0;
+            isolation: isolate;
             padding: 6px 8px;
             display: flex;
             align-items: center;
             justify-content: center;
             gap: 5px;
+            overflow: hidden;
+            border-style: solid;
+            border-width: 2px 1px 1px 1px;
+            border-color: var(--glass-border);
             border-radius: 22px;
-            background: linear-gradient(180deg, #242831 0%, #171a20 100%);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07),
-                        inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+            background-color: rgba(255, 255, 255, 0.04);
+            box-shadow: var(--glass-shadow);
+            backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
+            -webkit-backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
             cursor: grab;
             touch-action: none;
+        }
+
+        .dock::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            border-radius: inherit;
+            background: var(--glass-bg);
+            pointer-events: none;
+        }
+
+        .dock::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+            border-radius: inherit;
+            background-image: var(--glass-highlight);
+            box-shadow: var(--glass-inner-shadow);
+            pointer-events: none;
+        }
+
+        .dock > * {
+            position: relative;
+            z-index: 2;
         }
 
         .dock.dragging {
             cursor: grabbing;
         }
 
+        .dock:focus {
+            outline: none;
+        }
+
         .grip {
-            width: 16px;
+            width: 30px;
             height: 30px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            gap: 3px;
+            display: grid;
+            place-items: center;
             pointer-events: none;
         }
 
-        .grip i {
-            width: 2px;
-            height: 2px;
+        .grip-avatar {
+            display: grid;
+            place-items: center;
+            width: 24px;
+            height: 24px;
             border-radius: 50%;
-            background: rgba(255, 255, 255, 0.24);
+            background: rgba(43, 143, 220, 0.22);
+            color: #fff;
+            font-size: 11px;
+            font-weight: 600;
+            line-height: 1;
+            box-shadow: 0 2px 6px rgba(24, 94, 168, 0.22);
         }
 
         .orb {
@@ -65,7 +146,7 @@
             border: 1px solid transparent;
             border-radius: 50%;
             background: transparent;
-            color: rgba(255, 255, 255, 0.5);
+            color: var(--muted);
             display: grid;
             place-items: center;
             cursor: pointer;
@@ -80,6 +161,11 @@
                         transform 0.1s ease;
         }
 
+        .orb:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 1px;
+        }
+
         .orb svg {
             width: 17px;
             height: 17px;
@@ -87,8 +173,8 @@
         }
 
         .orb:hover {
-            color: rgba(255, 255, 255, 0.82);
-            background: rgba(255, 255, 255, 0.06);
+            color: var(--accent-deep);
+            background: var(--accent-bg);
         }
 
         .orb.pressed {
@@ -96,32 +182,36 @@
         }
 
         .orb.active {
-            color: #7ee7c7;
-            background: rgba(126, 231, 199, 0.15);
-            border-color: rgba(126, 231, 199, 0.3);
-            box-shadow: 0 0 8px rgba(126, 231, 199, 0.16);
+            color: var(--success);
+            background: var(--success-bg);
+            border-color: var(--success-border);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35),
+                        0 0 8px var(--success-glow);
         }
 
         .orb[data-target="system"].active {
-            color: #8ecbff;
-            background: rgba(142, 203, 255, 0.15);
-            border-color: rgba(142, 203, 255, 0.3);
-            box-shadow: 0 0 8px rgba(142, 203, 255, 0.16);
+            color: var(--accent-deep);
+            background: var(--accent-bg);
+            border-color: var(--accent-border);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35),
+                        0 0 8px var(--accent-glow);
         }
 
         .orb.temporary,
         .orb.holding {
-            color: #ffc766;
-            background: rgba(255, 199, 102, 0.15);
-            border-color: rgba(255, 199, 102, 0.32);
-            box-shadow: 0 0 8px rgba(255, 199, 102, 0.16);
+            color: var(--warning);
+            background: var(--warning-bg);
+            border-color: var(--warning-border);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32),
+                        0 0 8px var(--warning-glow);
         }
 
         .orb.error {
-            color: #ff9b9b;
-            background: rgba(255, 155, 155, 0.15);
-            border-color: rgba(255, 155, 155, 0.32);
-            box-shadow: 0 0 8px rgba(255, 155, 155, 0.16);
+            color: var(--danger);
+            background: var(--danger-bg);
+            border-color: var(--danger-border);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32),
+                        0 0 8px var(--danger-glow);
         }
 
         .orb.unavailable {
@@ -130,14 +220,14 @@
         }
 
         .orb.unavailable:hover {
-            color: rgba(255, 255, 255, 0.5);
+            color: var(--muted);
             background: transparent;
         }
     </style>
 </head>
 <body>
-<div class="dock" data-drag>
-    <div class="grip" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="dock" data-drag tabindex="-1" title="拖动移动窗口">
+    <div class="grip" aria-hidden="true"><span class="grip-avatar" id="gripAvatar">?</span></div>
     <button class="orb" data-target="system" type="button" title="系统声音" aria-label="系统声音">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">
@@ -158,13 +248,34 @@
 </div>
 <script>
     (() => {
+        document.activeElement?.blur();
         const bridge = window.alifeWindow;
         const post = data => bridge?.postMessage(data);
+        const dock = document.querySelector('[data-drag]');
+        const gripAvatar = document.getElementById('gripAvatar');
         const longPressDelay = 350;
         const channels = {
             system: { available: false, active: false },
             mic: { available: false, active: false }
         };
+        let characterName = '';
+
+        function avatarGradient(name) {
+            let hue = 0;
+            for (const character of name)
+                hue = (hue * 31 + character.codePointAt(0)) % 360;
+            return `linear-gradient(135deg, hsl(${hue} 68% 64%), hsl(${(hue + 24) % 360} 62% 48%))`;
+        }
+
+        function applyCharacter(name) {
+            if (!name || name === characterName)
+                return;
+
+            characterName = name;
+            gripAvatar.textContent = [...characterName][0] || '?';
+            gripAvatar.style.background = avatarGradient(characterName);
+            dock.title = `${characterName} · 拖动移动窗口`;
+        }
 
         function setChannel(key, info) {
             const element = document.querySelector(`.orb[data-target="${key}"]`);
@@ -187,6 +298,7 @@
                 return;
             }
             if (message.type !== 'state') return;
+            applyCharacter(message.characterName);
             setChannel('system', message.system);
             setChannel('mic', message.mic);
         });
@@ -251,11 +363,11 @@
         }
 
         let drag = null;
-        const dock = document.querySelector('[data-drag]');
         dock.addEventListener('pointerdown', event => {
             if (event.pointerType === 'mouse' && event.button !== 0) return;
             if (event.target.closest('.orb')) return;
             event.preventDefault();
+            dock.focus({ preventScroll: true });
             drag = { id: event.pointerId, x: event.screenX, y: event.screenY };
             dock.setPointerCapture(event.pointerId);
             dock.classList.add('dragging');

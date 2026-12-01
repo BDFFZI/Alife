@@ -17,8 +17,12 @@ public class AlifeWindowOptions
 /// </summary>
 public interface IAlifeWindow : IAsyncDisposable
 {
-    /// <summary>实际内容区域变化（DPI 逻辑坐标），包括平台限制、旋转导致的位置/尺寸修正。</summary>
-    event Action<Rectangle>? BoundsChanged { add { } remove { } }
+    /// <summary>实际内容区域变化（DPI 逻辑坐标），包括平台限制、旋转导致的位置/尺寸修正；SetBounds 被平台修正时会汇报最终 bounds。</summary>
+    event Action<Rectangle>? BoundsChanged;
+    /// <summary>
+    /// 接受前端消息（需让前端支持用 window.alifeWindow.postMessage(obj | string) 发消息）
+    /// </summary>
+    event Action<string>? MessageReceived;
 
     Task Launch();
 
@@ -33,10 +37,6 @@ public interface IAlifeWindow : IAsyncDisposable
     /// </summary>
     Task SetInputRegionsAsync(Rectangle[]? regions) => throw new NotSupportedException();
 
-    /// <summary>
-    /// 接受前端消息（需让前端支持用 window.alifeWindow.postMessage(obj | string) 发消息）
-    /// </summary>
-    event Action<string>? MessageReceived;
     /// <summary>
     /// 向前端发送消息（需让前端支持用 window.alifeWindow.onMessage 注册消息处理器 handler(obj)）
     /// </summary>

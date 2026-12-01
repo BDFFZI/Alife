@@ -3,12 +3,16 @@
 @using AntDesign
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.JSInterop
+@using Microsoft.Extensions.Logging
 @attribute [SideBarItem]
 @implements IAsyncDisposable
 @inject ChatActivitySystem ChatActivitySystem
 @inject StorageSystem StorageSystem
 @inject IMessageService MessageService
 @inject IJSRuntime JsRuntime
+@inject IAlifeApplication AlifeApplication
+@inject PluginSystem PluginSystem
+@inject ILogger<VirtualWorldGlobalUI> Logger
 
 @* 这个组件自己就是侧栏按钮：点击在侧栏原地开合世界群聊抽屉，不占用任何宿主页面 *@
 <Tooltip Title="世界群聊" Placement="Placement.Right">
@@ -26,17 +30,25 @@
     <div class="vw-group-toolbar">
         <Flex Justify="@FlexJustify.SpaceBetween" Align="@FlexAlign.Center">
             <AntDesign.Text Type="@TextElementType.Secondary" Style="font-size: 12px;">共 @(messages.Count) 条群聊消息</AntDesign.Text>
-            <Button Icon="@IconType.Outline.Clear"
-                    Type="@ButtonType.Link"
-                    Danger
-                    OnClick="@OnClear">清空</Button>
+            <Flex Gap="@("8")" Align="@FlexAlign.Center">
+                @if (hasCharacters)
+                {
+                    <Checkbox Checked="@worldChatWindowEnabled"
+                              CheckedChanged="@OnWorldChatWindowEnabledChanged">独立窗口</Checkbox>
+                }
+                <Button Icon="@IconType.Outline.Clear"
+                        Type="@ButtonType.Link"
+                        Danger
+                        OnClick="@OnClear">清空</Button>
+            </Flex>
         </Flex>
     </div>
     <div class="vw-group-body" id="vwGroupBody">
         <div id="vwGroupMessageArea" class="vw-group-message-area">
         @if (messages.Count == 0)
         {
-            <Empty Style="margin-top: 80px" Description="@("暂无群聊消息，发送一条吧！")"/>
+            <Empty Style="margin-top: 80px"
+                   Description="@(hasCharacters ? "暂无群聊消息，发送一条吧！" : "暂无群聊消息，启用角色后即可发送消息")"/>
         }
         else
         {
@@ -57,27 +69,30 @@
         <Button Class="vw-group-jump" Icon="@IconType.Outline.Down" OnClick="@ScrollToLatestAsync">回到最新消息</Button>
     </div>
 
-    <div class="vw-group-input-bar">
-        <Flex Align="@FlexAlign.Center" Gap="@("8")" Style="margin-bottom: 8px;">
-            <AntDesign.Text Type="@TextElementType.Secondary" Style="font-size: 12px;">消息前缀:</AntDesign.Text>
-            <Input @bind-Value="GroupChatLog.MessagePrefix"
-                   BindOnInput="true"
-                   Size="@InputSize.Small"
-                   Style="flex: 1; min-width: 0;"/>
-        </Flex>
-        <Flex Gap="@("12")" Align="@FlexAlign.Center">
-            <TextArea
-                      Id="vwGroupInput"
-                      @bind-Value="inputText"
-                      BindOnInput="true"
-                      Style="flex: 1; min-width: 0;"
-                      Placeholder="@("输入消息... (Enter 发送，Shift+Enter 换行)")"
-                      Rows="3"/>
-            <Button Type="@ButtonType.Primary"
-                    Icon="@IconType.Outline.Send"
-                    OnClick="@(() => SendAsync())">群发</Button>
-        </Flex>
-    </div>
+    @if (hasCharacters)
+    {
+        <div class="vw-group-input-bar">
+            <Flex Align="@FlexAlign.Center" Gap="@("8")" Style="margin-bottom: 8px;">
+                <AntDesign.Text Type="@TextElementType.Secondary" Style="font-size: 12px;">消息前缀:</AntDesign.Text>
+                <Input @bind-Value="GroupChatLog.MessagePrefix"
+                       BindOnInput="true"
+                       Size="@InputSize.Small"
+                       Style="flex: 1; min-width: 0;"/>
+            </Flex>
+            <Flex Gap="@("12")" Align="@FlexAlign.Center">
+                <TextArea
+                          Id="vwGroupInput"
+                          @bind-Value="inputText"
+                          BindOnInput="true"
+                          Style="flex: 1; min-width: 0;"
+                          Placeholder="@("输入消息... (Enter 发送，Shift+Enter 换行)")"
+                          Rows="3"/>
+                <Button Type="@ButtonType.Primary"
+                        Icon="@IconType.Outline.Send"
+                        OnClick="@(() => SendAsync())">群发</Button>
+            </Flex>
+        </div>
+    }
 </Drawer>
 
 <style>
@@ -185,26 +200,41 @@
 @code {
     /// <summary>群聊消息区元素 id，贴底跟随与“回到最新消息”都以它为键，与宿主的对话看板各管各的滚动。</summary>
     const string streamId = "vwGroupMessageArea";
+    const string WorldChatWindowEnabledKey = "VirtualWorld/WorldChatWindowEnabled";
 
     bool visible;
     bool scrollPending;
+    bool hasCharacters;
     string inputText = "";
+    bool worldChatWindowEnabled;
     List<WorldGroupMessage> messages = [];
-    readonly List<(string Full, string Clean, DateTime Time)> ownPending = [];
     DotNetObjectReference<VirtualWorldGlobalUI>? dotNetRef;
     IJSObjectReference? chatModule;
+    WorldChatWindow? worldChatWindow;
+    bool windowInitialized;
     bool isInputBound;
 
     protected override void OnInitialized()
     {
         GroupChatLog.Initialize(StorageSystem);
         messages = GroupChatLog.GetAll();
-        VirtualWorldService.BroadcastSent += OnBroadcastSent;
+        hasCharacters = HasCharacters();
+        worldChatWindowEnabled = StorageSystem.GetObject(WorldChatWindowEnabledKey, false);
+        ChatActivitySystem.Activated += OnChatActivityChanged;
+        ChatActivitySystem.Deactivated += OnChatActivityChanged;
+        GroupChatLog.Changed += OnLogChanged;
         dotNetRef = DotNetObjectReference.Create(this);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (windowInitialized == false)
+        {
+            windowInitialized = true;
+            if (worldChatWindowEnabled)
+                await EnsureWorldChatWindowAsync();
+        }
+
         if (visible == false)
             return;
 
@@ -213,10 +243,11 @@
             .InvokeAsync<IJSObjectReference>("import", "./_content/Alife.Client/alife-chat.js").AsTask();
         await module.InvokeVoidAsync("setupStream", "vwGroupBody", streamId);
 
-        if (isInputBound == false)
+        if (hasCharacters != isInputBound)
         {
-            isInputBound = true;
-            await module.InvokeVoidAsync("setupEnter", "vwGroupInput", dotNetRef);
+            isInputBound = hasCharacters;
+            if (hasCharacters)
+                await module.InvokeVoidAsync("setupEnter", "vwGroupInput", dotNetRef);
         }
 
         if (scrollPending == false)
@@ -243,55 +274,41 @@
     void OnClear()
     {
         GroupChatLog.Clear();
-        lock (ownPending)
-            ownPending.Clear();
-        messages = GroupChatLog.GetAll();
-        StateHasChanged();
     }
 
-    void OnBroadcastSent(string broadcastText)
+    void OnLogChanged()
     {
         _ = InvokeAsync(() => {
-            string sender = "";
-            string content = broadcastText;
-            bool fromUser = false;
-            lock (ownPending)
-            {
-                int index = ownPending.FindIndex(entry => entry.Full == broadcastText && (DateTime.Now - entry.Time).TotalSeconds < 10);
-                if (index >= 0)
-                {
-                    (sender, _) = ParseBroadcastText(broadcastText);
-                    content = ownPending[index].Clean;
-                    fromUser = true;
-                    ownPending.RemoveAt(index);
-                }
-                else
-                {
-                    (sender, content) = ParseBroadcastText(broadcastText);
-                }
-                ownPending.RemoveAll(entry => (DateTime.Now - entry.Time).TotalSeconds >= 10);
-            }
-            GroupChatLog.Add(sender, content, fromUser);
             messages = GroupChatLog.GetAll();
             StateHasChanged();
         });
     }
 
+    void OnChatActivityChanged(ChatActivity chatActivity)
+    {
+        _ = InvokeAsync(async () => {
+            bool value = HasCharacters();
+            if (value == hasCharacters)
+                return;
+
+            hasCharacters = value;
+            StateHasChanged();
+
+            if (value)
+            {
+                if (worldChatWindowEnabled)
+                    await ShowWorldChatWindowAsync();
+                return;
+            }
+
+            await CloseWorldChatWindowAsync();
+        });
+    }
+
+    bool HasCharacters() => VirtualWorldService.GetReceivers(ChatActivitySystem).Length > 0;
+
     /// <summary>聊天行为模块在抽屉第一次打开时导入，能触发发送与回底的界面都在那之后才存在。</summary>
     IJSObjectReference ChatModule => chatModule ?? throw new InvalidOperationException("聊天行为模块尚未加载");
-
-    static (string Sender, string Content) ParseBroadcastText(string broadcastText)
-    {
-        const string head = "[来自";
-        const string tail = "的广播消息]";
-        if (broadcastText.StartsWith(head))
-        {
-            int end = broadcastText.IndexOf(tail, head.Length, StringComparison.Ordinal);
-            if (end > head.Length)
-                return (broadcastText.Substring(head.Length, end - head.Length), broadcastText.Substring(end + tail.Length));
-        }
-        return ("", broadcastText);
-    }
 
     [JSInvokable]
     public Task OnEnterAsync(string domInputText) => SendAsync(domInputText);
@@ -302,41 +319,105 @@
         if (text.Length == 0)
             return;
 
-        Character[] targets = ChatActivitySystem.GetAllChatActivities()
-            .Select(activity => activity.Character)
-            .Where(character => character.Modules.Contains(ModuleSystem.GetModuleId(typeof(VirtualWorldService))))
-            .ToArray();
-        if (targets.Length == 0)
+        try
         {
-            await MessageService.WarningAsync("当前没有其他在线角色接收群发消息");
+            VirtualWorldService.SendFromUser(text, ChatActivitySystem);
+        }
+        catch (Exception e)
+        {
+            inputText = text;
+            await InvokeAsync(StateHasChanged);
+            await MessageService.WarningAsync(e.Message);
             return;
         }
 
         // 确认发得出去才清空：模型与 DOM 一起清，不重建输入框组件
         inputText = "";
         await ChatModule.InvokeVoidAsync("clearInput", "vwGroupInput");
-
-        string fullText = GroupChatLog.MessagePrefix + text;
-        lock (ownPending)
-            ownPending.Add((fullText, text, DateTime.Now));
-        try
-        {
-            VirtualWorldService.BroadcastMessage(fullText, targets, ChatActivitySystem);
-        }
-        catch (Exception e)
-        {
-            await MessageService.ErrorAsync($"发送失败：{e.Message}");
-        }
-
-        await InvokeAsync(StateHasChanged);
     }
 
     Task ScrollToLatestAsync() => ChatModule.InvokeVoidAsync("scrollToLatest", streamId).AsTask();
+
+    async Task EnsureWorldChatWindowAsync()
+    {
+        if (hasCharacters == false)
+            return;
+
+        try
+        {
+            worldChatWindow = new WorldChatWindow(
+                ChatActivitySystem,
+                AlifeApplication,
+                PluginSystem,
+                StorageSystem,
+                () => VirtualWorldService.ResolveVoiceModel(ChatActivitySystem),
+                Logger);
+            await worldChatWindow.ShowAsync();
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "创建世界群聊窗口失败。");
+            worldChatWindow = null;
+        }
+    }
+
+    async Task ShowWorldChatWindowAsync()
+    {
+        if (hasCharacters == false)
+            return;
+
+        if (worldChatWindow == null)
+        {
+            windowInitialized = true;
+            await EnsureWorldChatWindowAsync();
+            return;
+        }
+
+        try
+        {
+            await worldChatWindow.ShowAsync();
+        }
+        catch (Exception e)
+        {
+            Logger.LogError(e, "打开世界群聊窗口失败。");
+        }
+    }
+
+    async Task OnWorldChatWindowEnabledChanged(bool enabled)
+    {
+        if (worldChatWindowEnabled == enabled)
+            return;
+
+        worldChatWindowEnabled = enabled;
+        StorageSystem.SetObject(WorldChatWindowEnabledKey, enabled);
+
+        if (enabled)
+        {
+            await ShowWorldChatWindowAsync();
+            return;
+        }
+
+        await CloseWorldChatWindowAsync();
+    }
+
+    async Task CloseWorldChatWindowAsync()
+    {
+        if (worldChatWindow == null)
+            return;
+
+        await worldChatWindow.DisposeAsync();
+        worldChatWindow = null;
+    }
+
     public async ValueTask DisposeAsync()
     {
-        VirtualWorldService.BroadcastSent -= OnBroadcastSent;
+        ChatActivitySystem.Activated -= OnChatActivityChanged;
+        ChatActivitySystem.Deactivated -= OnChatActivityChanged;
+        GroupChatLog.Changed -= OnLogChanged;
         dotNetRef?.Dispose();
         dotNetRef = null;
+
+        await CloseWorldChatWindowAsync();
 
         if (chatModule != null)
             await chatModule.DisposeAsync();

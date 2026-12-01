@@ -107,7 +107,7 @@ public sealed class AudioMatchDetector : IDisposable
         if (!File.Exists(filePath))
             throw new FileNotFoundException("参考音频文件不存在", filePath);
 
-        float[] audio = AudioDecoder.DecodeFileTo16kMonoFloat(filePath);
+        float[] audio = AudioDecoding.DecodeFileTo16KMonoFloat(filePath);
         if (audio.Length == 0)
             throw new InvalidOperationException("参考音频文件解码后为空");
 

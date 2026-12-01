@@ -38,7 +38,6 @@ public sealed class WindowProbeActivity : Activity
                 windows.Add(window);
                 actualBounds[name] = bounds;
                 window.MessageReceived += json => HandleMessage(window, name, json);
-                window.BoundsChanged += actual => { actualBounds[name] = actual; File.WriteAllText(Path.Combine(root, name + "-bounds.json"), JsonSerializer.Serialize(actual)); };
                 await window.Launch();
             }
             StartForegroundService(new Intent(this, typeof(KeepAliveService)));
@@ -54,19 +53,23 @@ public sealed class WindowProbeActivity : Activity
             switch (action.GetString()) {
                 case "drag_start": case "resize_start": gestureBounds[name] = actualBounds[name]; break;
                 case "drag_move":
-                    var moved = gestureBounds[name];
-                    moved.Offset(data.GetProperty("dx").GetInt32(), data.GetProperty("dy").GetInt32());
+                    Rectangle moved = new(data.GetProperty("x").GetInt32(), data.GetProperty("y").GetInt32(),
+                        gestureBounds[name].Width, gestureBounds[name].Height);
+                    actualBounds[name] = moved;
                     await window.SetBoundsAsync(moved); break;
                 case "resize_delta":
                     var resized = gestureBounds[name];
                     resized.Width = Math.Max(150, resized.Width + data.GetProperty("dx").GetInt32());
                     resized.Height = Math.Max(150, resized.Height + data.GetProperty("dy").GetInt32());
+                    actualBounds[name] = resized;
                     await window.SetBoundsAsync(resized); break;
                 case "bounds":
-                    await window.SetBoundsAsync(new Rectangle(data.GetProperty("x").GetInt32(), data.GetProperty("y").GetInt32(),
-                        data.GetProperty("width").GetInt32(), data.GetProperty("height").GetInt32()));
+                    Rectangle requested = new(data.GetProperty("x").GetInt32(), data.GetProperty("y").GetInt32(),
+                        data.GetProperty("width").GetInt32(), data.GetProperty("height").GetInt32());
+                    actualBounds[name] = requested;
+                    await window.SetBoundsAsync(requested);
                     break;
-                case "ignore": await window.SetMouseInputRegionsAsync(data.GetProperty("value").GetBoolean() ? [] : null); break;
+                case "ignore": await window.SetInputRegionsAsync(data.GetProperty("value").GetBoolean() ? [] : null); break;
                 case "hide": await window.HideAsync(); break;
                 case "show": await window.ShowAsync(); break;
                 case "raise": await window.SetTopMostAsync(true); break;

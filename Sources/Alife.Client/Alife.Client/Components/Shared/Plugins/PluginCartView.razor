@@ -145,7 +145,7 @@
 
         try
         {
-            await PluginSystem.UninstallPlugins(toUninstall);
+            await Task.Run(() => PluginSystem.UninstallPlugins(toUninstall));
             _ = NotificationService.Success(new NotificationConfig { Message = $"成功卸载 {toUninstall.Count} 个插件" });
             CartItems.Clear();
             await CartItemsChanged.InvokeAsync(CartItems);
@@ -155,9 +155,11 @@
         {
             operException = ex;
         }
-
-        isOperating = false;
-        StateHasChanged();
+        finally
+        {
+            isOperating = false;
+            StateHasChanged();
+        }
     }
 
 }

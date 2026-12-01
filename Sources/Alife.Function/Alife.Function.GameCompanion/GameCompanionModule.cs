@@ -29,7 +29,7 @@ public class GameCompanionModule(
     PluginSystem pluginSystem,
     MessageFilterService messageFilterService,
     IAlifeApplication alifeApplication,
-    IAudioRecognizerProvider? audioRecognizerProvider = null) :
+    IAuditoryModel? auditoryModel = null) :
     ChatBehaviour,
     IConfigurable<GameCompanionConfig>
 {
@@ -225,8 +225,8 @@ public class GameCompanionModule(
         // 确保进程按物理像素感知 DPI，使 Win32 坐标与 WGC 捕获一致
         ScreenFrame.EnsureProcessDpiAware();
 
-        // 语音识别器由语音采样器内部经共享池创建/复用/回收，这里只需注入提供者
-        VoiceDetectorPool.Initialize(audioRecognizerProvider);
+        // 语音识别器由语音采样器内部经共享池创建/复用/回收，这里只需注入模型
+        VoiceDetectorPool.Initialize(auditoryModel);
 
         // 扫描所有插件程序集，自动注册带 [Collector] 特性的采样器
         CollectorRegistry.Initialize(pluginSystem.PluginContext);

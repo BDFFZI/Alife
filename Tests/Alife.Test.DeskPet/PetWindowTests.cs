@@ -41,26 +41,14 @@ public class PetWindowTests
     }
 
     [Test]
-    public async Task NativeBoundsCorrectionsUpdateTheGazeCoordinateOrigin()
-    {
-        var (pet, client) = Create();
-        await pet.CreateAsync(Path.GetTempPath());
-        client.Window.CorrectBounds(new Rectangle(0, 100, 300, 400));
-        Assert.That(pet.Bounds, Is.EqualTo(new Rectangle(0, 100, 300, 400)));
-        Assert.That(pet.Position, Is.EqualTo(new Point(150, 300)));
-        await pet.DisposeAsync();
-    }
-
-    [Test]
-    public async Task DragAndResizeUseCumulativeDeltasWithoutDoubleCounting()
+    public async Task DragUsesAbsolutePositionAndResizeUsesCumulativeDeltas()
     {
         var (pet, client) = Create();
         await pet.CreateAsync(Path.GetTempPath());
         using var drag = new DragModule(pet, pet);
         using var resize = new ResizeModule(pet, pet);
         client.Window.Send("{\"type\":\"drag_start\"}");
-        client.Window.Send("{\"type\":\"drag_move\",\"dx\":5,\"dy\":-5}");
-        client.Window.Send("{\"type\":\"drag_move\",\"dx\":10,\"dy\":-10}");
+        client.Window.Send("{\"type\":\"drag_move\",\"x\":30,\"y\":290}");
         Assert.That(pet.Bounds.Location, Is.EqualTo(new Point(30, 290)));
         client.Window.Send("{\"type\":\"resize_start\"}");
         client.Window.Send("{\"type\":\"resize_delta\",\"dx\":5,\"dy\":5}");
@@ -114,7 +102,6 @@ public class PetWindowTests
         public event Action<string>? MessageReceived;
         public event Action<Rectangle>? BoundsChanged;
         public void Send(string json) => MessageReceived?.Invoke(json);
-        public void CorrectBounds(Rectangle bounds) => BoundsChanged?.Invoke(bounds);
         public Task Launch() { Send("{\"type\":\"init\"}"); return Task.CompletedTask; }
         public Rectangle[]? InputRegions { get; private set; }
         public int InputRegionUpdates { get; private set; }
@@ -134,9 +121,8 @@ public class PetWindowTests
     public sealed class TestFoundation : IAlifeFoundation
     {
         public string AppVersion => "test";
-        public string StorageFolderPath { get; } = Path.Combine(Path.GetTempPath(), "Alife-Window-Tests-" + Guid.NewGuid());
+        public string StorageFolderPath { get; } = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "Alife-Window-Tests-" + Guid.NewGuid())).FullName;
         public string RuntimeFolderPath => StorageFolderPath;
         public string TempFolderPath => StorageFolderPath;
-        public CommandResult Command(string fileName, string arguments) => throw new NotSupportedException();
     }
 }

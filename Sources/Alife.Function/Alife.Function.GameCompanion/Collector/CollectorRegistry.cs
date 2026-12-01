@@ -22,7 +22,7 @@ public static class CollectorRegistry
         string Ui);
 
     static readonly Dictionary<string, Descriptor> ByTypeName = new();
-    static readonly Dictionary<string, HashSet<string>> pluginTypeNames = new();
+    static readonly Dictionary<string, HashSet<string>> PluginTypeNames = new();
     static PluginContext? pluginContext;
 
     /// <summary>初始化采样器注册器：扫描已有插件并订阅加载/卸载事件。</summary>
@@ -45,14 +45,14 @@ public static class CollectorRegistry
 
     static Task OnPluginUnloadedAsync(string pluginId, PluginLoadContext loadContext)
     {
-        if (pluginTypeNames.TryGetValue(pluginId, out HashSet<string>? typeNames))
+        if (PluginTypeNames.TryGetValue(pluginId, out HashSet<string>? typeNames))
         {
             lock (ByTypeName)
             {
                 foreach (string typeName in typeNames)
                     ByTypeName.Remove(typeName);
             }
-            pluginTypeNames.Remove(pluginId);
+            PluginTypeNames.Remove(pluginId);
         }
         return Task.CompletedTask;
     }
@@ -86,7 +86,7 @@ public static class CollectorRegistry
         {
             lock (ByTypeName)
             {
-                pluginTypeNames[pluginId] = discovered;
+                PluginTypeNames[pluginId] = discovered;
             }
         }
     }

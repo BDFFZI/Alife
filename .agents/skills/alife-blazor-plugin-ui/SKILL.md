@@ -1,13 +1,13 @@
 ---
 name: alife-blazor-plugin-ui
-description: 在 Alife 项目中开发或调试插件前端界面（Blazor Hybrid + AntDesign）时使用：编写或修改 *UI.razor / 模块界面、插件热重载、WebView2 远程调试、Razor 事件不生效、布局错乱、界面数字对不上。正文即完整指南，动手前先读 §1–§3，交付前按 §8 清单核查。
+description: 在 Alife 项目中开发或调试插件前端界面（Blazor Hybrid + AntDesign + 插件 HTML/WebView 窗口）时使用：编写或修改 *UI.razor / 模块界面 / 悬浮窗页面、插件热重载、WebView2 远程调试、触摸拖拽、Razor 事件不生效、布局错乱、界面数字对不上。正文即完整指南，动手前先读 §1–§3，交付前按 §8 清单核查。
 ---
 
-# Blazor 插件 UI 开发与调试指南
+# Alife 插件 UI 开发与调试指南
 
-> 面向：要在 Alife 里写插件界面（Blazor Hybrid + AntDesign）的同学。
-> 这份文档只讲**通用的方法与坑**，不绑定具体功能。例子取自 Token 统计面板的实现过程。
-> 最后更新：2026-10-29
+> 面向：要在 Alife 里写插件界面（Blazor Hybrid + AntDesign，以及插件自己的 HTML/WebView 悬浮窗）的同学。
+> 这份文档只讲**通用的方法与坑**，不绑定具体功能。例子取自 Token 统计面板和悬浮窗拖拽的实现过程。
+> 最后更新：2026-12-01
 
 ---
 
@@ -224,6 +224,26 @@ $ws.ConnectAsync([Uri]$page.webSocketDebuggerUrl, [System.Threading.Cancellation
 | 中间加粗的分隔线"像拖拽手柄" | 视觉语义误导 | 用两端渐隐的细线：`height:1px` + 水平渐变 |
 | 黑夜模式下某一块还是白底/灰字 | 写死了 `#fff`、`rgba(0,0,0,.45)` 这类字面色 | 颜色只写 `alife-theme.css` 的 `--alife-*` 令牌；SVG `stroke`、图表系列色等不吃 CSS 变量的场景才允许字面色 |
 
+### 5.1 可拖拽 WebView 窗口：先区分"拖窗口"和"滚内容"
+
+Android WebView 会把触摸手势分给页面滚动。拖拽区域没有明确声明 `touch-action` 时，浏览器可能在 `pointerdown` 后接管手势并发 `pointercancel`，表现为"能开始拖，但拖快了突然断".
+
+| 现象 | 原因 | 修法 |
+|---|---|---|
+| 同一个窗口只有某个按钮能拖，其他区域会断触 | 只有那个按钮写了 `touch-action: none` | 每个真正可拖的触摸目标都要显式 `touch-action: none` |
+| 输入框慢慢拖可以，拖快就断 | 外层设了 `none`，但 `textarea`/滚动容器自己仍可能接管手势 | 给实际触摸到的 `textarea` 也设 `touch-action: none`；不要只保护外层 |
+| 聊天记录区域慢慢滑会拖窗口，快速滑只是滚动 | 滚动区域同时绑了窗口拖拽 `pointerdown` | 滚动区域不要绑拖拽；只保留独立拖动把手/输入栏 |
+| 拖到屏幕边缘后再反向拖有死区 | 平台 clamp 了实际 bounds，但拖拽仍在用旧的起始 bounds 和累计偏移 | 平台应在 clamp 时汇报最终 applied bounds；缓存和拖拽起点必须用它同步 |
+
+规则：
+
+- 拖拽只放在明确的拖动区：标题栏、把手、输入栏等。`overflow: auto` 的日志/历史区只负责滚动，不加窗口拖拽监听。
+- 不要只给父容器加 `touch-action`。如果触摸目标本身是 `textarea`、输入控件或可滚动元素，它也要显式处理。
+- 拖拽区可用 `cursor: grab`；滚动区不要用这个视觉提示，否则用户会误以为它能拖窗口。
+- 拖拽统一用 `pointerdown → pointermove → pointerup`，并在按下元素上 `setPointerCapture`；`pointercancel` 必须结束拖拽状态。
+- Android 上优先使用从按下点累计的 `dx/dy` + C# 保存的起始 bounds，不要把 `window.screenX/screenY` 当成可靠的真实坐标。
+- 程序写入输入框（语音识别、快捷短语等）不要顺手 `focus()`；自动聚焦会弹键盘、抢走当前交互。只有用户主动点击输入框时才聚焦。
+
 **宿主给插件的契约**（除了这些不要依赖宿主内部结构）：
 
 - 配色令牌 `--alife-*`：背景 `--alife-bg-layout/-container/-subtle`、文字 `--alife-text/-secondary/-tertiary`、语义 `--alife-primary/-success/-warning/-error`（各有 `-bg`、`-border` 配套）、圆角 `--alife-radius`。
@@ -330,6 +350,10 @@ $ws.ConnectAsync([Uri]$page.webSocketDebuggerUrl, [System.Threading.Cancellation
 [ ] 窗口最大化 / 缩窄各看一次（max-width、换行）
 [ ] 空状态、单条数据、超长文本各试一次
 [ ] 所有筛选控件在 0 条数据时仍可用
+[ ] Android 触摸：每个预期拖动区都分别慢拖、快拖一次，没有中途 `pointercancel`
+[ ] 滚动区域只滚动，不移动窗口；拖动把手/输入栏能移动窗口
+[ ] 拖到屏幕边缘后松开，再次拖拽可以立即反向移动，没有死区
+[ ] 语音/快捷文本写入输入框时不会自动聚焦、弹键盘或抢走当前交互
 [ ] 页面上的数字能互相解释（总额 = 各分类之和）
 [ ] 拿真实数据（不只造的数据）跑一遍守恒校验：每个维度都要覆盖整条消息
 [ ] 分组/分类按"框架自己的语法"来分（如 `时间`、`源(...)` 是框架加的前缀），不要硬编码名字清单

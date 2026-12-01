@@ -30,20 +30,20 @@
                         }
                     </Flex>
                     <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        关闭后不再监听麦克风。
+                        关闭后不再识别和发送；麦克风音频流仍会提供给其他订阅模块。
                     </Text>
                 </Flex>
 
                 <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
                     <Text Strong>麦克风按键说话</Text>
                     <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        控制麦克风识别：选择一个按键，只有按住按键时才监听麦克风；留空则麦克风始终监听。
+                        控制麦克风识别：选择一个按键，只有按住按键时才识别并发送；留空则不自动识别，由上方开关或悬浮窗控制。音频流本身由声音采集器共享。
                     </Text>
                     <Flex Direction="FlexDirection.Horizontal" Align="@FlexAlign.Center" Gap="@("8")">
                         <Select TItemValue="string" TItem="string"
                                 Style="width: 200px;"
                                 @bind-Value="Configuration.PushToTalkKey"
-                                Placeholder="麦克风始终监听（不设置）"
+                                Placeholder="不使用按键说话"
                                 AllowClear>
                             @foreach (var key in pushToTalkKeys)
                             {
@@ -133,7 +133,7 @@
                 <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
                     <Text Strong>控制悬浮窗</Text>
                     <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        悬浮窗随本模块显示；扬声器按钮控制系统声音，麦克风按钮控制麦克风。按下立即开始，单击切换开关，长按临时说话、松手关闭。位置异常时可重置。
+                        悬浮窗随本模块显示；扬声器按钮控制系统声音识别，麦克风按钮控制麦克风识别。按下立即开始，单击切换开关，长按临时说话、松手关闭。位置异常时可重置。
                     </Text>
                     <div>
                         <Button OnClick="@ResetOverlayWindow">重置悬浮窗位置</Button>
@@ -209,11 +209,11 @@
         {
             if (enabled)
             {
-                await Module.StartRecordingAsync();
+                await Module.StartMicrophoneRecognition();
             }
             else
             {
-                Module.StopRecording();
+                Module.StopMicrophoneRecognition();
             }
         }
         catch (Exception ex)

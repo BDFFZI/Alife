@@ -1,0 +1,19 @@
+@namespace Alife.Function.ChatWindow
+@using Alife.Framework
+@using AntDesign
+@inherits ChatInputTool
+@attribute [ChatInputTool(Order = 10)]
+@inject IAlifeApplication AlifeApplication
+
+<Tooltip Title="上传文件">
+    <Button Icon="@IconType.Outline.Upload" OnClick="@OnClickAsync"/>
+</Tooltip>
+
+@code {
+    async Task OnClickAsync()
+    {
+        string? path = await AlifeApplication.SelectFileAsync();
+        if (string.IsNullOrWhiteSpace(path) == false)
+            await AppendText(path);
+    }
+}

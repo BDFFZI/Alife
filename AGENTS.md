@@ -26,8 +26,8 @@ Sources/
     Alife.Client               Blazor 共享 UI 库（AntDesign；Components/Pages 下 `*Page`，界面组件 `*UI`）
     Alife.Client.Windows       Windows 宿主：WinForms + WebView2 + Blazor Hybrid
     Alife.Client.Android       Android 宿主（含 .Shizuku）
-  Alife.Function/              功能插件，一个目录一个插件：`[Module]` 模块类 + 可选 `*UI.razor`，manifest.json 声明版本与环境依赖
-Demos/                         各功能独立示例工程
+  Alife.Function/              功能插件，一个目录一个插件：`[Module]` 模块类 + 可选 `*UI.razor`；纯共享库插件可以没有 `[Module]`（如 `AIModelUtility`），manifest.json 声明版本与环境依赖
+Demos/                         各功能独立示例工程（不依赖完整客户端即可运行）
 Tests/                         单元测试
 Publish/                       发布脚本（client-windows / client-android / plugins + Inno 模板），产物默认输出 Desktop\Shared\Alife\Outputs
 Directory.Build.props          全局设置：net10.0、Nullable enable
@@ -45,6 +45,10 @@ Alife.Function.*（插件）
 - 插件之间允许直接项目引用，现有公共底座插件：`FunctionCaller`、`MessageFilter`、`Speech`、`Vision`、`AIModelUtility` 等；任何插件不得引用宿主与 `Alife.Client`。
 - 运行链路：宿主 `Program` 组装 DI 容器 → `ModuleSystem` 发现并注册 `[Module]` 类 → 模块界面依据 `ModuleAttribute`（`editorUI` / `globalUI`）渲染；宿主界面自身的菜单是插拔式的，`UIAttributeSystem` 统计所有 `UIAttribute`（`SideBarItemAttribute` 侧栏按钮 / `SystemMenuAttribute` 系统管理菜单 / `CharacterMenuAttribute` 角色工作区菜单）并按开关交给宿主页面用 `DynamicComponent` 渲染。菜单的身份一律是组件类型本身（`UIAttribute.IdentityOf`），特性只带显示与排序字段：`SystemMenu` / `CharacterMenu` 是「声明 + 内容组件」一对（宿主画菜单、组件是内容），`SideBarItem` 只有排序，按钮长相与点击行为全写在组件里（不继承任何基类）。三者的 `Order` 语义一致：越大越靠上，默认 0 落在最下面，所以客户端自带界面一律 ≥ 10、插件插队用中间值，插件不写 `Order` 就自动排在末尾。
 - 插件可用的扩展点只有三类：`[Module]`（功能注入点，由 `ModuleSystem` 按加载上下文注册/卸载）、`[InitializeOnLoad]` / `[UninitializeOnUnload]`（成对的公开静态生命周期函数，进程级挂接与摘除，见 §9）、`UIAttribute` 派生特性（声明一个可插拔界面）。除此之外不要为插件开新的入口。
+- `Resources/` 只放随插件分发、运行必需的文件；缓存、`bin` / `obj`、临时产物和备份不进源码或资源目录，需要留档交给 git。
+- 资源文件和类型目录用英文、名称能自解释，类型目录用复数，同一目录保持同一种语言；资源变多时先按模块、再按类型分目录，多个模块共用的资源放共同父级，不要复制多份。
+- 第三方依赖优先用 NuGet / `manifest.json` 声明，不把 DLL 随手丢进源码目录。
+- 核心逻辑尽量能单独验证：优先放进 `Demos/` 或 `Tests/`，不要只能靠手工点整个应用确认。
 - 开发插件前端（Blazor UI）前先完整阅读 `.agents/skills/alife-blazor-plugin-ui/SKILL.md`。
 - 发布新版本前先完整阅读 `.agents/skills/alife-publish/SKILL.md`。
 
@@ -74,6 +78,7 @@ else if (mode == GuideMode.Free) { ... }
 
 - 依赖必须是单向的、有明显层次隔离的。一个分支不允许影响另一个分支。
 - 最小知识原则：只依赖你直接需要的东西，不要顺着调用链去拿别人的内部状态。
+- 模块按函数设计：输入依赖、对外服务、内部实现三段分开；调用方只通过输入和输出接线，不读模块内部状态。
 - 判断标准：如果一个功能无法在十分钟内单独迁移或删除，它的依赖关系就是错的。
 
 ### 分层（MVP / DDD 的 .NET 落地）
@@ -105,14 +110,16 @@ else if (mode == GuideMode.Free) { ... }
 以下写法是在给项目挖坑，不是健壮性：
 
 - **无意义的判空**：内部函数的参数由调用链保证非空时，不要写 `if (x == null) return;`。项目已全局启用 `Nullable`，可空性直接写在类型里（`T` 非空、`T?` 可空），装配契约用 `required` / `notnull`；`[NotNull]` 只用于类型表达不了的场景，而不是运行时兜底。参数不对劲就应该报错，而不是静默返回。
+- **掩盖错误的兜底**：不要用自动创建、默认值、重试或 `try-catch` 把本应暴露的编程错误（空依赖、重复实例、非法状态、缺失配置）压下去。只有真实场景会发生时才写分支，否则让异常直接抛出来。
 - **吞异常的 try-catch**：不要捕获异常后什么都不做，也不要只 `ex.Message` 丢失堆栈。要么不捕获，让异常自然上抛；要么在真正需要恢复的地方处理，并完整保留异常对象。
 - **无意义的日志**：`Log("准备开始游戏")` 这类流水日志只消耗性能、淹没真正的错误。日志只在确有诊断需求时写，且要能被定位。
 - **无意义的注释**：不要用注释把成员名翻译一遍，不要给每个属性写 `<summary>`。注释只解释用法、约束和特殊情况。
 - **复制粘贴式编码**：出现整段复制粘贴时先封装。
 - **流式输出的逐块渲染**：模型回调是 per-chunk 的（每秒上百次），在回调里直接 `StateHasChanged` 会让整个消息列表、AntDesign 子组件和整段流式文本每秒重排上百次（实测峰值 234 次/秒 DOM 更新、单帧 237ms）。渲染要合并到固定节拍（如 60ms，只在内容还在变时持续刷新），或者只重渲染真正变化的那一条消息。
 - **流式文本的字符串拼接**：`text += chunk` 每来一块都要复制整串（O(n²)，长思考会直接把临时串推进 LOH）。累积用 `StringBuilder`，对外仍暴露 `string` 属性，交给 Blazor 按值比对跳过未变化的节点。
-- **顺手多写**：不要顺手加未要求的参数、未使用的配置项、未接入的分支、未使用的 using 与字段。
-- **花里胡哨的“高级”写法**：不使用项目未采用的框架、模式、第三方库；不为展示技巧而写复杂代码。
+- **在回调里做重活**：采集、网络、模型回调只做拷贝和入队，解析、渲染、写盘交给独立任务；不要在回调里同步等待或调用会阻塞的 `Stop` / `Dispose`。
+- **顺手多写**：不要顺手加未要求的参数、未使用的配置项、未接入的分支、未使用的 using 与字段；IDE 标灰的成员就是负债。
+- **花里胡哨的“高级”写法**：不为展示技巧而写复杂代码，不引入项目未采用的框架、模式或第三方库；非核心功能优先用成熟依赖，不重复造轮子，但只为当前需求引入。
 
 ## 4. 结构规范
 
@@ -137,8 +144,8 @@ public class Door
     public Task OpenAsync() { ... }
     public Task CloseAsync() { ... }
 
-    private State currentState;
-    private Func<bool> openCondition;
+    State currentState;
+    Func<bool> openCondition;
 }
 ```
 
@@ -147,10 +154,13 @@ public class Door
 ## 5. 命名规范
 
 - 统一英文命名，不用汉语拼音；把驼峰拆开后必须能在翻译软件中得到正确的中文意思。
-- 私有成员用驼峰命名法；非私有成员用帕斯卡命名法。
+- 普通实例字段用驼峰命名法；非私有成员用帕斯卡命名法。
+- 常量与 `static readonly` 成员属于类型级共享状态，一律用帕斯卡命名法（`MaxRetryCount`、`SilkMagic`），不因访问级别而改用驼峰。
 - 名字怕短不怕长，不要缩写；事实标准缩写（`Db`、`Id`、`Html`）除外，缩写时首字母大写、其余小写。禁止 `A`、`B`、`Ab` 这类无法解读的名字。
 - 不用下划线，不用匈牙利命名法（不需要在名字里写类型）。
-- 无意义名称禁止出现；名称必须能自注释。
+- 无意义名称禁止出现；名称必须能自注释。循环下标 `i` / `j`、坐标 `x` / `y` 这类约定俗成的短名除外。
+- 静态类表示一项功能，名称使用功能名词（动名词），不要用执行者或工具名词。例如 `AudioRecording`、`AudioDecoding`，不要写 `AudioRecorder`、`AudioDecoder`。
+- UpperCamelCase 标识符（类型、方法、属性等）中的数字单位也按单词拆分，参考 Rider 的 `Methods` 规则：写 `DecodeFileTo16KMonoFloat`，不要写 `DecodeFileTo16kMonoFloat`；注释和界面文案仍按标准单位写 `16kHz`。
 
 | 类型 | 规则 | 示例 |
 | --- | --- | --- |
@@ -175,14 +185,18 @@ public class Door
 ## 6. 实现规范
 
 - 非常量字段不允许公开，用属性代替（属性可以验证操作、控制写入时机）。
-- 依赖通过构造函数显式声明（本项目使用 `Microsoft.Extensions.DependencyInjection` 与主构造函数），不要在方法内部临时抓取依赖。
-- 初始化集中在构造函数或明确的初始化入口，不要散落在各处。存在顺序依赖时，用容器注册顺序或显式的初始化调用把顺序写清楚。
+- 依赖通过构造函数显式声明（本项目使用 `Microsoft.Extensions.DependencyInjection` 与主构造函数），由容器注入；不要在方法内部临时 `GetService` / `new` 一个已注册的服务兜底。
+- 初始化集中在构造函数或明确的初始化入口，不要散落在各处：构造函数只做依赖装配和轻量初始化，后台任务、I/O 和可能失败的外部调用放到显式启动入口。存在顺序依赖时，用容器注册顺序或显式的初始化调用把顺序写清楚。
+- 需要长期运行的任务（采集、监听、轮询）成对提供启动与停止入口，由调用方决定何时开始；不要构造即永久运行。
+- 自己创建的可释放资源用 `using` / `await using` 确定性回收；需要跨方法持有时实现 `IDisposable` / `IAsyncDisposable`，不靠终结器，`Dispose` 可重复调用。
 - 能用 `await` / `async` 就不要用回调、事件、`ContinueWith` 拼异步；统一实现方式。
+- 不要用 `.Result` / `.Wait()` / `.GetAwaiter().GetResult()` 把异步压成同步；调用链一路 `async`，只有进程入口等确实无法异步的地方才允许阻塞。
 - 不要新增无用的抽象（多余的接口、基类、包装类）与控制反转仪式。
 
 ## 7. 可读性规范
 
 - 省略默认修饰符（`private` 等），减少阅读量：写 `int value;` 而不是 `private int value;`。
+- 所有 partial 方法都必须显式写出访问修饰符（包括 `void` partial），不要依赖默认 `private`；共享声明与各平台实现保持一致。
 - 区分“取反”和“判否”：判否写显式的比较 `if (isDoorOpened == false)`，取反逻辑才用 `!`（`bool isDoorClosing = !isDoorOpened;`）。不要用 `!` 表达判否。
 - 不用 `var`；显式写出类型信息。目标类型明确的场合用 `List<int> b = new();` 这类语法糖。
 - `if` 多层嵌套改为级联布局，提前 return，让各分支相互独立。
@@ -209,6 +223,7 @@ if (c == false) return;
 ## 8. 其他原则
 
 - 标准的目的是提高可读性与可维护性，不是面子工程。规则不适用时说明理由，不要为了“符合规范”增加无意义的形式。
+- 先读懂再改：动手前先看现有实现和调用链，不整段重写；不要用兜底把报错压下去，找到根因再改。
 - 及时修改代码。需求会变、结构会变，发现违反原则就立刻调整，不要偷懒；做好隔离后，再大的改动也只会烧在一个模块内。
 - 没有框架是最好的框架。不要提前设计全局框架，先接到需求、实现功能、按需复用与调整。
 - 不写 Demo 版代码，不做“以后要重构”的临时实现。
@@ -229,6 +244,7 @@ Get-ChildItem Sources\Alife.Function -Recurse -Filter *.csproj |
 ```
 
 - 生成后在「系统管理 → 插件环境」点「重新编译所有插件」（等价 `ClearAllPluginDll` + `SyncPluginEnvironment`）。
+- 插件由插件系统按目标平台编译，平台实现直接用 `#if WINDOWS` / `#if ANDROID` 区分，不要写 `#if !ANDROID` 之类的反向兜底。
 - 合格线：`alife.log` 里「模块编译失败」「加载 xxx 插件失败」计数为 0。环境正常之后再去看功能，否则任何界面缺失都说明不了问题。
 - Release 不做上面的目录过滤，插件目录里留构建产物会被重复加载：别把 `bin`、`obj` 留在插件目录。
 - **改完插件源码，光 `dotnet build` 不够**：应用把插件编到 `Runtime\CompiledPlugins\<插件>.dll` 并优先加载它，只有客户端大版本变化或点「重新编译所有插件」才会清空。跳过这步的典型症状是 razor 改了、界面行为还是旧的（实测踩过：世界群聊侧栏入口仍在跑改造前的脚本）。重启前删掉 `CompiledPlugins\*.dll` 或点那个按钮，别拿旧 DLL 下结论。
@@ -258,7 +274,7 @@ while ((Get-Date) -lt $deadline) {
 - 窗口最小化或被遮挡时 CDP 会一直挂着，此时改用 GDI：先 `ShowWindow(SW_MAXIMIZE)` + `SetWindowPos(HWND_TOPMOST)`，再 `Graphics.CopyFromScreen` 抓窗口矩形，抓完还原 `HWND_NOTOPMOST`。抓图进程必须先 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，否则 `GetWindowRect` 拿到的是缩放后的虚拟坐标，只能截到窗口左上角一块。窗口句柄用 `Get-Process` 的 `MainWindowHandle`，`FindWindow` 按标题匹配不到。
 - 截图产物别放在应用的 Temp 目录下，应用启动会把它整个清空（`InitAlifeFoundation` 递归删除 `TempFolderPath`）。
 - 截图只读 DOM，不要为了取干净的图去改运行中页面的样式（例如 `style.display='none'` 藏掉装饰元素）：改动会留在用户正看着的那个窗口里，看起来就像功能坏了。
-- 路径：日志 `C:\Users\13309\Temp\alife.log`（进程独占写，自己读时要用 `FileShare.ReadWrite`）；`config.json` 在宿主基目录（`dotnet run` 时是 `bin\Debug\...`，发布产物在 `Outputs\...`），`UIAttribute:` 前缀的键就是界面开关状态，验证完复原。
+- 路径：日志在应用的 `TempFolderPath\alife.log`（本机 `dotnet run` 实测为 `C:\Users\13309\Desktop\Alife\Temp\alife.log`；进程独占写，自己读时要用 `FileShare.ReadWrite`）；`config.json` 在宿主基目录（`dotnet run` 时是 `bin\Debug\...`，发布产物在 `Outputs\...`），`UIAttribute:` 前缀的键就是界面开关状态，验证完复原。
 
 ### 9.3 MCP：程序化控制客户端
 

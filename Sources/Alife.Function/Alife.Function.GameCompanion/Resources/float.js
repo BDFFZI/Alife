@@ -2,6 +2,7 @@
 const api = window.companion;
 const ball = document.getElementById('ball');
 const panel = document.getElementById('panel');
+const panelHead = document.getElementById('panel-head');
 const titleEl = document.getElementById('float-title');
 const valuesEl = document.getElementById('float-values');
 const dotEl = document.getElementById('ball-dot');
@@ -88,8 +89,10 @@ async function init() {
   api.onConfigSaved(() => refreshCollectors());
   // 球：JS 拖动移动窗口，轻点展开（原生 drag 会显示方形背景，故用 JS）
   setupDrag(ball, expand);
-  // 面板头：原生 -webkit-app-region: drag 拖动；标题点击收起（与球同位置，两下收展）
-  titleEl.addEventListener('click', collapse);
+  // 面板头：JS 拖动移动窗口，轻点标题收起（与球同位置，两下收展）
+  setupDrag(panelHead, (target) => {
+    if (target.closest('.panel-title')) collapse();
+  });
 
   await loadGames();
   btnStart.addEventListener('click', startGame);
@@ -226,12 +229,14 @@ function refreshRunningState() {
 function setupDrag(el, clickAction) {
   let dragging = false;
   let moved = false;
+  let downTarget = null;
   let baseX = 0, baseY = 0, sx = 0, sy = 0;
 
   el.addEventListener('mousedown', async (e) => {
     if (e.target.closest('button, input, select')) return;
     dragging = true;
     moved = false;
+    downTarget = e.target;
     sx = e.screenX;
     sy = e.screenY;
     e.preventDefault();
@@ -259,7 +264,7 @@ function setupDrag(el, clickAction) {
     if (!dragging) return;
     const wasClick = !moved;
     dragging = false;
-    if (wasClick && clickAction) clickAction();
+    if (wasClick && clickAction) clickAction(downTarget);
   });
 }
 

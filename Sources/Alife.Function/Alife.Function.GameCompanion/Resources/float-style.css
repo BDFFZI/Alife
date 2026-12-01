@@ -7,7 +7,6 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
   position: absolute; left: 0; top: 0;
   width: 44px; height: 44px; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #4096ff, #1677ff 70%, #0958d9);
-  box-shadow: 0 2px 10px rgba(0,0,0,.4);
   display: flex; align-items: center; justify-content: center;
   cursor: grab; z-index: 20;
 }
@@ -48,7 +47,7 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
 .panel-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.08);
-  -webkit-app-region: drag;
+  cursor: grab;
 }
 .panel-head:active { cursor: grabbing; }
 .panel-title {
@@ -56,7 +55,6 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 4px;
-  -webkit-app-region: no-drag;
 }
 .panel-title:hover { background: rgba(255,255,255,.12); }
 .fstatus {
@@ -130,7 +128,6 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
 .panel-control button {
   padding: 6px 10px; border: none; border-radius: 6px;
   background: #1677ff; color: #fff; cursor: pointer; font-size: 12px;
-  -webkit-app-region: no-drag;
   white-space: nowrap;
 }
 .panel-control button:hover { background: #4096ff; }

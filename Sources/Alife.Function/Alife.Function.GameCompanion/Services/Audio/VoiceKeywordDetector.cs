@@ -12,6 +12,7 @@ namespace Alife.Function.GameCompanion;
 public sealed class VoiceKeywordDetector : IDisposable
 {
     readonly AudioService audioService;
+    readonly IAuditoryModel? auditoryModel;
     readonly IAudioRecognizer? recognizer;
     readonly object gate = new();
     readonly HashSet<string> keywords = new(StringComparer.OrdinalIgnoreCase);
@@ -20,15 +21,16 @@ public sealed class VoiceKeywordDetector : IDisposable
     /// <summary>语音识别模型是否可用。不可用时语音采样器不会被创建。</summary>
     public bool IsAvailable => recognizer != null;
 
-    public VoiceKeywordDetector(AudioService audioService, IAudioRecognizerProvider? provider)
+    public VoiceKeywordDetector(AudioService audioService, IAuditoryModel? auditoryModel)
     {
         this.audioService = audioService;
+        this.auditoryModel = auditoryModel;
 
-        if (provider != null)
+        if (auditoryModel != null)
         {
             try
             {
-                recognizer = provider.CreateAudioRecognizer();
+                recognizer = auditoryModel.CreateAudioRecognizer();
                 recognizer.Recognized += OnRecognized;
             }
             catch (Exception ex)
@@ -174,7 +176,7 @@ public sealed class VoiceKeywordDetector : IDisposable
         if (recognizer != null)
         {
             recognizer.Recognized -= OnRecognized;
-            recognizer.Dispose();
+            auditoryModel!.DestroyAudioRecognizer(recognizer);
         }
     }
 }

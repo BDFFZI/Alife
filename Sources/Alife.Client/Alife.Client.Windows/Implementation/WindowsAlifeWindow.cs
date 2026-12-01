@@ -12,16 +12,23 @@ sealed partial class WindowsAlifeWindow
 {
     const int GWL_EXSTYLE = -20;
     const int WS_EX_TRANSPARENT = 0x20;
+    const int SWP_NOSIZE = 0x0001;
+    const int SWP_NOMOVE = 0x0002;
+    const int SWP_NOACTIVATE = 0x0010;
+    static readonly nint HwndTopMost = -1;
 
     [DllImport("user32.dll")]
     static extern int GetWindowLong(nint hWnd, int nIndex);
     [DllImport("user32.dll")]
     static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
+    [DllImport("user32.dll")]
+    static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 }
 
 sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
 {
     public event Action<string>? MessageReceived;
+    public event Action<Rectangle>? BoundsChanged;
 
     public async Task Launch()
     {
@@ -104,11 +111,29 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
             return Task.CompletedTask;
         }
 
-        ClientSize = (bounds.Size * dpiScale).ToSize();
-        Location = new Point(
+        Rectangle? previousPublished = publishedBounds;
+        Size size = (bounds.Size * dpiScale).ToSize();
+        Point location = new Point(
             (int)(bounds.Location.X * dpiScale - clientOffsetPs.X),
             (int)(bounds.Location.Y * dpiScale - clientOffsetPs.Y)
         );
+        Screen targetScreen = Screen.FromRectangle(new Rectangle(location, size));
+        Rectangle screen = targetScreen.Bounds;
+        int width = Math.Clamp(size.Width, 1, screen.Width);
+        int height = Math.Clamp(size.Height, 1, screen.Height);
+        // Keep a third visible in each direction, but never less than a finger-sized strip.
+        int visibleWidth = Math.Min(width, Math.Max(width / 3, (int)Math.Round(MinVisibleDip * dpiScale)));
+        int visibleHeight = Math.Min(height, Math.Max(height / 3, (int)Math.Round(MinVisibleDip * dpiScale)));
+        int x = Math.Clamp(location.X, screen.Left + visibleWidth - width, screen.Right - visibleWidth);
+        int y = Math.Clamp(location.Y, screen.Top + visibleHeight - height, screen.Bottom - visibleHeight);
+        ClientSize = new Size(width, height);
+        Location = new Point(x, y);
+        Rectangle? applied = GetActualBounds();
+        if (applied is { } actual) {
+            bool wasClamped = actual != bounds;
+            bool actualUnchanged = previousPublished == actual;
+            PublishBounds(wasClamped && actualUnchanged);
+        }
         return Task.CompletedTask;
     }
     public Task SetTopMostAsync(bool topMost)
@@ -189,6 +214,8 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
                                     const handlers = [];
                                     function postMessage(data) {
                                         try {
+                                            if (data && typeof data === 'object' && data.type === 'drag_start')
+                                                document.activeElement?.blur?.();
                                             window.chrome.webview.postMessage(
                                                 typeof data === 'string' ? data : JSON.stringify(data)
                                             );
@@ -218,8 +245,13 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
                                             window.alifeWindow._dispatch(msg);
                                         });
                                     } catch { }
+                                    document.addEventListener('pointerdown', function (event) {
+                                        if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+                                        document.activeElement?.blur?.();
+                                    }, true);
                                 })();
                                 """;
+    const int MinVisibleDip = 50;
     readonly Point clientOffsetPs;
 
     public WindowsAlifeWindow(AlifeWindowOptions options)
@@ -278,9 +310,61 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         return ValueTask.CompletedTask;
     }
 
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (TopMost)
+            SetWindowPos(Handle, HwndTopMost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+
+    protected override void OnMove(EventArgs e)
+    {
+        base.OnMove(e);
+        PublishBounds();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        PublishBounds();
+    }
+
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        PublishBounds();
+    }
+
+    void PublishBounds(bool force = false)
+    {
+        Rectangle? actual = GetActualBounds();
+        if (actual is not { } actualBounds)
+            return;
+        if (force == false && publishedBounds is not null && actualBounds == publishedBounds.Value)
+            return;
+
+        publishedBounds = actualBounds;
+        BoundsChanged?.Invoke(actualBounds);
+    }
+
+    Rectangle? GetActualBounds()
+    {
+        if (IsHandleCreated == false || IsDisposed)
+            return null;
+
+        Rectangle client = RectangleToScreen(ClientRectangle);
+        return new Rectangle(
+            (int)Math.Round(client.X / dpiScale),
+            (int)Math.Round(client.Y / dpiScale),
+            (int)Math.Round(client.Width / dpiScale),
+            (int)Math.Round(client.Height / dpiScale));
+    }
+
     void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         string? message = e.TryGetWebMessageAsString();
         MessageReceived?.Invoke(message ?? e.WebMessageAsJson);
     }
+
+    Rectangle? publishedBounds;
 }

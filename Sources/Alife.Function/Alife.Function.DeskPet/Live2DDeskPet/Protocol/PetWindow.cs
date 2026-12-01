@@ -143,7 +143,6 @@ public sealed class PetWindow(IAlifeApplication alifeApplication, StorageSystem 
     }
     void OnBoundsChanged(Rectangle actualBounds)
     {
-        // Android clamps restored/off-screen windows and reflows them on rotation.
         bounds = actualBounds;
         position = new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
         dpi = alifeApplication.GetDpiScale();

@@ -19,7 +19,7 @@ public sealed class AuditoryOverlayWindow(
     ILogger logger) : IAsyncDisposable
 {
     const string PluginId = "Alife.Function.Auditory";
-    const int OverlayWidth = 108;
+    const int OverlayWidth = 122;
     const int OverlayHeight = 44;
 
     public async Task ResetWindowAsync()
@@ -34,6 +34,7 @@ public sealed class AuditoryOverlayWindow(
 
     public async Task CreateAsync(Character character, CancellationToken cancellationToken)
     {
+        characterName = character.Name;
         boundsKey = $"{character.StorageKey}/AuditoryOverlay/WindowBounds";
         try
         {
@@ -188,8 +189,7 @@ public sealed class AuditoryOverlayWindow(
             await micGate.WaitAsync();
             try
             {
-                if (auditoryService.IsRunning == false)
-                    await auditoryService.StartRecordingAsync();
+                await auditoryService.StartMicrophoneRecognition();
             }
             finally
             {
@@ -221,7 +221,7 @@ public sealed class AuditoryOverlayWindow(
             try
             {
                 if (auditoryService.IsRunning)
-                    auditoryService.StopRecording();
+                    auditoryService.StopMicrophoneRecognition();
             }
             finally
             {
@@ -258,6 +258,7 @@ public sealed class AuditoryOverlayWindow(
 
         string json = JsonSerializer.Serialize(new {
             type = "state",
+            characterName,
             system = new {
                 available = true,
                 active = auditoryService.IsListeningActive,
@@ -370,6 +371,7 @@ public sealed class AuditoryOverlayWindow(
         return target is "system" or "mic";
     }
 
+    string characterName = "";
     string boundsKey = "";
     bool disposed;
 

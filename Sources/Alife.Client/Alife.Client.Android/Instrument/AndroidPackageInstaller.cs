@@ -6,7 +6,7 @@ namespace Alife.Client.Android;
 /// <summary>调用系统安装器安装 APK。</summary>
 static class AndroidPackageInstaller
 {
-    public static void Install(string apkPath)
+    public static async Task InstallAsync(string apkPath)
     {
         ArgumentException.ThrowIfNullOrEmpty(apkPath);
         if (File.Exists(apkPath) == false)
@@ -17,9 +17,9 @@ static class AndroidPackageInstaller
         {
             Intent settings = new(Settings.ActionManageUnknownAppSources,
                 global::Android.Net.Uri.Parse("package:" + context.PackageName));
-            settings.AddFlags(ActivityFlags.NewTask);
-            context.StartActivity(settings);
-            throw new InvalidOperationException("请允许 Alife 安装未知来源的应用，然后重试更新。");
+            await AndroidActivityResultBroker.RequestAsync(settings);
+            if (context.PackageManager?.CanRequestPackageInstalls() == false)
+                throw new InvalidOperationException("请允许 Alife 安装未知来源的应用，然后重试更新。");
         }
 
         global::Android.Net.Uri uri = AndroidX.Core.Content.FileProvider.GetUriForFile(

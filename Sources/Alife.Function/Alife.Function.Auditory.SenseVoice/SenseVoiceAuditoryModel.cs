@@ -1,4 +1,3 @@
-using System;
 using System.IO;
 using System.Threading.Tasks;
 using SherpaOnnx;
@@ -14,8 +13,7 @@ namespace Alife.Function.Auditory.SenseVoice;
 public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
     ChatBehaviour,
     IConfigurable<SenseVoiceAuditoryModelConfig>,
-    IAuditoryModel,
-    IAudioRecognizerProvider
+    IAuditoryModel
 {
     public static bool ModelsExists
     {
@@ -31,22 +29,22 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
 
     public SenseVoiceAuditoryModelConfig Configuration { get; set; } = null!;
 
-    public event Action<string>? Recognized { add => realtimeRecognizer.Recognized += value; remove => realtimeRecognizer.Recognized -= value; }
-    public void AcceptWaveform(float[] samples, int length) => realtimeRecognizer.AcceptWaveform(samples, length);
-    public void Flush() => realtimeRecognizer.Flush();
-
     public IAudioRecognizer CreateAudioRecognizer() => new SenseVoiceAudioRecognizer(recognizer, vadConfig);
+    public void DestroyAudioRecognizer(IAudioRecognizer audioRecognizer)
+    {
+        ((SenseVoiceAudioRecognizer)audioRecognizer).Dispose();
+    }
 
     const string SenseVoiceId = "pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue";
     const string VadId = "pengzhendong/silero-vad";
     OfflineRecognizer recognizer = null!;
     VadModelConfig vadConfig = new();
-    SenseVoiceAudioRecognizer realtimeRecognizer = null!;
 
     protected override async Task OnAwake()
     {
         await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "tokens.txt", DestroyCancellationToken);
-        string modelFile = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "model.int8.onnx", DestroyCancellationToken);
+        string modelFile =
+            await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "model.int8.onnx", DestroyCancellationToken);
         string senseVoicePath = Path.GetDirectoryName(modelFile)!;
         string vadModelPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, VadId, "silero_vad.onnx", DestroyCancellationToken);
 
@@ -65,14 +63,10 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
         vadConfig.SileroVad.MinSilenceDuration = Configuration.VadMinSilenceDuration;
         vadConfig.SileroVad.MinSpeechDuration = Configuration.VadMinSpeechDuration;
         vadConfig.SampleRate = 16000;
-
-        realtimeRecognizer = new SenseVoiceAudioRecognizer(recognizer, vadConfig);
     }
     protected override Task OnDestroy()
     {
-        realtimeRecognizer.Dispose();
         recognizer.Dispose();
         return Task.CompletedTask;
     }
 }
-

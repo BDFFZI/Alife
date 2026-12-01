@@ -1,4 +1,6 @@
 {
-  "Version": "1.0.0",
-  "Dependencies": {}
+  "Version": "1.1.0",
+  "Dependencies": {
+    "Alife.Function.Auditory": ""
+  }
 }
