@@ -23,6 +23,7 @@
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="Tests/Alife.Test.Browser/Alife.Test.Browser.csproj" />
+    <Project Path="Tests/Alife.Test.ComputerUse/Alife.Test.ComputerUse.csproj" />
     <Project Path="Tests/Alife.Test.DeskPet/Alife.Test.DeskPet.csproj" />
     <Project Path="Tests/Alife.Test.FileService/Alife.Test.FileService.csproj" />
     <Project Path="Tests/Alife.Test.Framework/Alife.Test.Framework.csproj" />

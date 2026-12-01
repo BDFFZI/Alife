@@ -14,7 +14,8 @@ public partial class Interactor<T>
     }
     public static string GetMessageTag()
     {
-        return $"[源({typeof(T).Name})]";
+        string abbreviation = string.Concat(typeof(T).Name.Where(char.IsUpper));
+        return $"[源({abbreviation})]";
     }
 }
 
