@@ -91,20 +91,36 @@ static class ShizukuBridge
     }
 
     /// <summary>请求 Shizuku 授权；已授权时立即返回 true。</summary>
-    public static Task<bool> RequestPermissionAsync()
+    public static async Task<bool> RequestPermissionAsync()
     {
         if (HasPermission)
-            return Task.FromResult(true);
+            return true;
         if (IsAvailable == false)
-            return Task.FromResult(false);
-        if (permissionTask != null)
-            return permissionTask.Task;
+            return false;
+        TaskCompletionSource<bool>? existingTask = permissionTask;
+        if (existingTask != null)
+            return await existingTask.Task;
 
-        permissionTask = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<bool> task = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        permissionTask = task;
         permissionListener = new PermissionListener();
         ShizukuApi.AddRequestPermissionResultListener(permissionListener);
         MainThread.BeginInvokeOnMainThread(() => ShizukuApi.RequestPermission(PermissionRequestCode));
-        return permissionTask.Task;
+
+        // Shizuku 有时不回调授权结果；权限已实际授予时也应继续启动。
+        DateTime deadline = DateTime.UtcNow.AddMinutes(2);
+        while (task.Task.IsCompleted == false && DateTime.UtcNow < deadline)
+        {
+            if (HasPermission)
+            {
+                CompletePermissionRequest(true);
+                break;
+            }
+            await Task.WhenAny(task.Task, Task.Delay(200));
+        }
+        if (task.Task.IsCompleted == false)
+            CompletePermissionRequest(false);
+        return await task.Task;
     }
 
     /// <summary>以 Shizuku 的 shell 身份执行命令，并返回合并后的输出。</summary>
@@ -187,17 +203,24 @@ static class ShizukuBridge
     static TaskCompletionSource<bool>? permissionTask;
     static PermissionListener? permissionListener;
 
+    static void CompletePermissionRequest(bool granted)
+    {
+        if (permissionListener != null)
+            ShizukuApi.RemoveRequestPermissionResultListener(permissionListener);
+        permissionListener = null;
+
+        TaskCompletionSource<bool>? task = permissionTask;
+        permissionTask = null;
+        task?.TrySetResult(granted);
+    }
+
     sealed class PermissionListener : Java.Lang.Object, ShizukuApi.IOnRequestPermissionResultListener
     {
         public void OnRequestPermissionResult(int requestCode, int grantResult)
         {
             if (requestCode != PermissionRequestCode)
                 return;
-            ShizukuApi.RemoveRequestPermissionResultListener(this);
-            permissionListener = null;
-            TaskCompletionSource<bool>? task = permissionTask;
-            permissionTask = null;
-            task?.TrySetResult(grantResult == (int)Permission.Granted);
+            CompletePermissionRequest(grantResult == (int)Permission.Granted);
         }
     }
 
