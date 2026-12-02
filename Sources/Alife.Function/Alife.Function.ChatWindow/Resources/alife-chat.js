@@ -175,7 +175,6 @@
         const end = atEnd ? position : area.selectionEnd;
         const value = atEnd && position > 0 && !area.value.endsWith("\n") ? "\n" + text : text;
         area.setRangeText(value, start, end, "end");
-        area.focus();
         area.dispatchEvent(new Event("input", { bubbles: true }));
     }
 
@@ -199,7 +198,11 @@
         if (!area) return;
 
         clearValue(area);
-        area.focus();
+    }
+
+    function readInput(elementId) {
+        const area = document.getElementById(elementId);
+        return area ? area.value : "";
     }
 
     function setupSplitter(splitterId, streamId, minStream, minInput) {
@@ -243,6 +246,7 @@
         insertAtCursor,
         appendLine,
         clearInput,
+        readInput,
         setupSplitter,
     };
 })();

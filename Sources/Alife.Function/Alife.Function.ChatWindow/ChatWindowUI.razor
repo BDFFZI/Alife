@@ -117,12 +117,14 @@
             </div>
 
             <div class="chat-input-actions">
-                @foreach (UIRegistration tool in inputTools)
-                {
-                    <DynamicComponent Type="@tool.ComponentType"
-                                      Parameters="@InputToolParameters()"
-                                      @key="tool.ComponentType"/>
-                }
+                <div class="chat-input-tools">
+                    @foreach (UIRegistration tool in inputTools)
+                    {
+                        <DynamicComponent Type="@tool.ComponentType"
+                                          Parameters="@InputToolParameters()"
+                                          @key="tool.ComponentType"/>
+                    }
+                </div>
                 <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.Send" OnClick="@OnSendClickAsync">发送</Button>
             </div>
         </div>
@@ -353,7 +355,15 @@
     .chat-input-actions {
         flex: 0 0 auto;
         display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+    }
+
+    .chat-input-tools {
+        display: flex;
         align-items: center;
+        justify-content: flex-end;
         gap: 8px;
     }
 
@@ -705,7 +715,12 @@
     }
     Task AppendTextAsync(string text) =>
         JsRuntime.InvokeVoidAsync("__alifeChat.appendLine", "chatInput", text).AsTask();
-    async Task OnSendClickAsync() => await SendAsync(inputText);
+    async Task OnSendClickAsync()
+    {
+        // 上传、语音等输入工具只往 DOM 里追加文本，绑定字段要等 keyup 才更新，按钮直接用 DOM 现值。
+        string domInputText = await JsRuntime.InvokeAsync<string>("__alifeChat.readInput", "chatInput");
+        await SendAsync(domInputText);
+    }
     Task ScrollToLatestAsync() => JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId).AsTask();
     async Task SendAsync(string rawInputText)
     {

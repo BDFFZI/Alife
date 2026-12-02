@@ -152,7 +152,7 @@ public partial class VirtualWorldService(
             .Where(character => character != Character)
             .ToArray();
 
-        BroadcastMessage($"[来自{Character.Name}的广播消息]{context.FullContent}", targets, chatActivitySystem);
+        BroadcastMessage($"[来自{Character.Name}的广播]{context.FullContent}", targets, chatActivitySystem);
     }
 
     [XmlFunction(FunctionMode.Content)]
@@ -180,7 +180,7 @@ public partial class VirtualWorldService(
 
             if (targetActivity != null)
             {
-                targetActivity.ChatBot.Poke($"[来自{Character.Name}的消息]{context.FullContent.Trim()}{Configuration.CallMessageAddition}");
+                targetActivity.ChatBot.Poke($"[来自{Character.Name}的私聊]{context.FullContent.Trim()}{Configuration.CallMessageAddition}");
             }
             else
             {

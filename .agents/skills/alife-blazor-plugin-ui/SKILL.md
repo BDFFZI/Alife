@@ -248,7 +248,7 @@ Android WebView 会把触摸手势分给页面滚动。拖拽区域没有明确�
 
 - 配色令牌 `--alife-*`：背景 `--alife-bg-layout/-container/-subtle`、文字 `--alife-text/-secondary/-tertiary`、语义 `--alife-primary/-success/-warning/-error`（各有 `-bg`、`-border` 配套）、圆角 `--alife-radius`。
 - 侧栏按钮：声明 `[SideBarItem]` 就行，身份就是组件类型本身；宿主只按 `Order` 排序、按开关过滤，然后把组件渲染进侧栏，不喂任何参数、也没有基类——图标、提示文字、点击行为全部写在组件自己身上（元素用 `.alife-rail-item` 拿样式，`Tooltip` 自己套）。点开后是导航还是覆盖层，由组件自己决定。`Order` 越大越靠上，默认 0 落在最下面，所以插件不写就是排末尾，想插队才写中间值。
-- 共用浏览器模块 `./_content/Alife.Client/alife-chat.js`：贴底跟随（`setupStream` / `scrollToLatest`，按消息区 id 多实例并存）、回车与输入法（`setupEnter`）、粘贴与拖拽（`setupPaste`）、消息区高度拖拽（`setupSplitter`）。自己再写一遍这些行为就是重复造轮子。
+- 聊天行为脚本随插件自己的 `Resources/alife-chat.js` 分发（读取后 `eval` 注入，参考 ChatWindow / VirtualWorld），不依赖客户端 wwwroot：贴底跟随（`setupStream` / `scrollToLatest`，按消息区 id 多实例并存）、回车与输入法（`setupEnter`）、粘贴与拖拽（`setupPaste`）、消息区高度拖拽（`setupSplitter`）。
 
 **分区线的推荐写法**（试过虚线/中间加粗/椭圆裁切，最后选这个）：
 

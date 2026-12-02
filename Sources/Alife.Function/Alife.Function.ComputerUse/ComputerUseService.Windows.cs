@@ -33,6 +33,7 @@ public partial class ComputerUseService
     public partial async Task MouseClick(
         int x, int y, MouseButton button, int holdMilliseconds, int clickCount, CancellationToken cancellationToken)
     {
+        RequirePreciseObservationRegion();
         if (button is not (MouseButton.Left or MouseButton.Right or MouseButton.Middle))
             throw new ArgumentOutOfRangeException(nameof(button), "点击按钮必须是 Left、Right 或 Middle");
         if (clickCount < 1)
@@ -42,7 +43,9 @@ public partial class ComputerUseService
         Point point = RequireScreenPoint(screenSize, x, y, "点击坐标");
         int hold = Math.Clamp(holdMilliseconds, 0, 30000);
         await AcquireInputAsync(cancellationToken);
-        await ActivateWindowAtAsync(point, cancellationToken);
+        nint foreground = GetForegroundWindow();
+        string foregroundName = GetWindowTitle(foreground);
+        WindowHit? hit = await ActivateWindowAtAsync(point, cancellationToken);
         HashSet<nint> windows = CaptureVisibleWindows();
         for (int index = 0; index < clickCount; index++)
         {
@@ -52,7 +55,8 @@ public partial class ComputerUseService
                 await Task.Delay(80, cancellationToken);
         }
 
-        await ReportActionAsync(point, null, $"已完成 {clickCount} 次点击。", windows);
+        string warning = DescribeClickTarget(hit, foregroundName, GetWindowTitle(GetForegroundWindow()));
+        await ReportActionAsync(point, null, $"已完成 {clickCount} 次点击。{warning}", windows);
     }
 
     public partial async Task TypeText(string text, CancellationToken cancellationToken)
@@ -71,6 +75,7 @@ public partial class ComputerUseService
         int fromX, int fromY, int toX, int toY,
         MouseButton holdButton, int holdMilliseconds, CancellationToken cancellationToken)
     {
+        RequirePreciseObservationRegion();
         if (holdButton is not (MouseButton.None or MouseButton.Left or MouseButton.Right or MouseButton.Middle))
             throw new ArgumentOutOfRangeException(nameof(holdButton));
 
@@ -79,24 +84,34 @@ public partial class ComputerUseService
         Point start = RequireScreenPoint(screenSize, fromX, fromY, "移动起点");
         Point end = RequireScreenPoint(screenSize, toX, toY, "移动终点");
         await AcquireInputAsync(cancellationToken);
+        string focusBeforeName = GetWindowTitle(GetForegroundWindow());
         HashSet<nint> windows = CaptureVisibleWindows();
         if (holdButton == MouseButton.None)
         {
             EnsureUserHandsOff();
             MoveCursor(start.X, start.Y);
             await MovePathAsync(start.X, start.Y, end.X, end.Y, duration, cancellationToken);
-            await ReportActionAsync(null, null, "已完成鼠标移动。", windows);
+            await ReportActionAsync(
+                null,
+                null,
+                "已完成鼠标移动。" + DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow())),
+                windows);
             return;
         }
 
         EnsureUserHandsOff();
         await DragAsync(start.X, start.Y, end.X, end.Y, holdButton, duration, cancellationToken);
-        await ReportActionAsync(start, end, "已完成拖拽。", windows);
+        await ReportActionAsync(
+            start,
+            end,
+            "已完成拖拽。" + DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow())),
+            windows);
     }
 
     public partial async Task MouseScroll(
         int x, int y, int down, int right, CancellationToken cancellationToken)
     {
+        RequirePreciseObservationRegion();
         Size screenSize = alifeApplication.GetScreenSize();
         Point point = RequireScreenPoint(screenSize, x, y, "滚动位置");
         await AcquireInputAsync(cancellationToken);
@@ -114,6 +129,7 @@ public partial class ComputerUseService
             throw new ArgumentException("按键不能为空", nameof(keys));
 
         await AcquireInputAsync(cancellationToken);
+        string focusBeforeName = GetWindowTitle(GetForegroundWindow());
         HashSet<nint> windows = CaptureVisibleWindows();
         int hold = Math.Clamp(holdMilliseconds, MinKeyHoldMilliseconds, 30000);
         foreach (string sequence in keys.Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -121,7 +137,8 @@ public partial class ComputerUseService
             EnsureUserHandsOff();
             await SendChordAsync(sequence, hold, cancellationToken);
         }
-        string caption = holdMilliseconds == 0 ? $"已按下 {keys}。" : $"已按住 {keys} {hold} 毫秒后松开。";
+        string caption = (holdMilliseconds == 0 ? $"已按下 {keys}。" : $"已按住 {keys} {hold} 毫秒后松开。") +
+                         DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow()));
         await ReportActionAsync(null, null, caption, windows);
     }
 
@@ -240,7 +257,6 @@ public partial class ComputerUseService
 
     sealed record PendingReport(Point? Marker, Point? EndMarker, Rectangle? Region, HashSet<nint> Windows);
 
-    Rectangle? lastViewRegion;
     static uint lastOwnInputTick;
     static Point placedCursor;
     static bool hasPlacedCursor;
@@ -350,6 +366,35 @@ public partial class ComputerUseService
         return windows;
     }
 
+    static string GetWindowTitle(nint handle)
+    {
+        int length = GetWindowTextLengthW(handle);
+        if (length == 0)
+            return $"0x{handle:X}";
+        StringBuilder title = new(length + 1);
+        GetWindowTextW(handle, title, title.Capacity);
+        return title.ToString();
+    }
+
+    static Rectangle GetWindowRectangle(nint handle)
+    {
+        if (GetWindowRect(handle, out Rect rect) == false)
+            return Rectangle.Empty;
+        return Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom);
+    }
+
+    static double GetWindowOpacity(nint handle)
+    {
+        const int GwlExStyle = -20;
+        const uint WsExLayered = 0x00080000;
+        const uint LwaAlpha = 0x00000002;
+        if (((uint)GetWindowLong(handle, GwlExStyle) & WsExLayered) == 0)
+            return 1;
+        if (GetLayeredWindowAttributes(handle, out _, out byte alpha, out uint flags) == false)
+            return 1;
+        return (flags & LwaAlpha) != 0 ? alpha / 255.0 : 1;
+    }
+
     static Point RequireScreenPoint(Size screen, int x, int y, string label)
     {
         if (x < 0 || y < 0 || x >= screen.Width || y >= screen.Height)
@@ -366,17 +411,25 @@ public partial class ComputerUseService
         hasPlacedCursor = true;
     }
 
-    static async Task ActivateWindowAtAsync(Point point, CancellationToken cancellationToken)
+    static async Task<WindowHit?> ActivateWindowAtAsync(Point point, CancellationToken cancellationToken)
     {
         nint window = WindowFromPoint(new NativePoint { X = point.X, Y = point.Y });
         if (window == 0)
-            return;
+            return null;
         nint root = GetAncestor(window, GaRoot);
-        if (root == 0 || root == GetForegroundWindow())
-            return;
+        if (root == 0)
+            root = window;
+        WindowHit hit = new(
+            GetWindowTitle(root),
+            GetWindowRectangle(root),
+            GetWindowOpacity(root),
+            root == GetForegroundWindow());
+        if (hit.IsForeground)
+            return hit;
         SetForegroundWindow(root);
         BringWindowToTop(root);
         await Task.Delay(WindowActivateMilliseconds, cancellationToken);
+        return hit;
     }
 
     static async Task ClickAsync(int x, int y, MouseButton button, int holdMilliseconds, CancellationToken cancellationToken)
@@ -777,6 +830,12 @@ public partial class ComputerUseService
 
     [DllImport("user32.dll")]
     static extern bool GetWindowRect(nint handle, out Rect rect);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    static extern int GetWindowLong(nint handle, int index);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool GetLayeredWindowAttributes(nint handle, out uint colorKey, out byte alpha, out uint flags);
 
     [DllImport("user32.dll")]
     static extern nint GetForegroundWindow();

@@ -1,4 +1,5 @@
 @namespace Alife.Function.VirtualWorld
+@using System.IO
 @using Alife.Framework
 @using AntDesign
 @using Microsoft.AspNetCore.Components.Web
@@ -209,7 +210,7 @@
     bool worldChatWindowEnabled;
     List<WorldGroupMessage> messages = [];
     DotNetObjectReference<VirtualWorldGlobalUI>? dotNetRef;
-    IJSObjectReference? chatModule;
+    bool isChatScriptReady;
     WorldChatWindow? worldChatWindow;
     bool windowInitialized;
     bool isInputBound;
@@ -228,6 +229,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        await EnsureChatScriptAsync();
+
         if (windowInitialized == false)
         {
             windowInitialized = true;
@@ -238,23 +241,21 @@
         if (visible == false)
             return;
 
-        // 抽屉内容首次打开才进 DOM，贴底跟随与回车发送都交给共用的聊天行为模块
-        IJSObjectReference module = chatModule ??= await JsRuntime
-            .InvokeAsync<IJSObjectReference>("import", "./_content/Alife.Client/alife-chat.js").AsTask();
-        await module.InvokeVoidAsync("setupStream", "vwGroupBody", streamId);
+        // 抽屉内容首次打开才进 DOM，贴底跟随与回车发送都交给插件自带的聊天行为脚本
+        await JsRuntime.InvokeVoidAsync("__alifeChat.setupStream", "vwGroupBody", streamId);
 
         if (hasCharacters != isInputBound)
         {
             isInputBound = hasCharacters;
             if (hasCharacters)
-                await module.InvokeVoidAsync("setupEnter", "vwGroupInput", dotNetRef);
+                await JsRuntime.InvokeVoidAsync("__alifeChat.setupEnter", "vwGroupInput", dotNetRef);
         }
 
         if (scrollPending == false)
             return;
 
         scrollPending = false;
-        await module.InvokeVoidAsync("scrollToLatest", streamId);
+        await JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId);
     }
 
     void ToggleDrawer()
@@ -307,9 +308,6 @@
 
     bool HasCharacters() => VirtualWorldService.GetReceivers(ChatActivitySystem).Length > 0;
 
-    /// <summary>聊天行为模块在抽屉第一次打开时导入，能触发发送与回底的界面都在那之后才存在。</summary>
-    IJSObjectReference ChatModule => chatModule ?? throw new InvalidOperationException("聊天行为模块尚未加载");
-
     [JSInvokable]
     public Task OnEnterAsync(string domInputText) => SendAsync(domInputText);
 
@@ -333,10 +331,24 @@
 
         // 确认发得出去才清空：模型与 DOM 一起清，不重建输入框组件
         inputText = "";
-        await ChatModule.InvokeVoidAsync("clearInput", "vwGroupInput");
+        await JsRuntime.InvokeVoidAsync("__alifeChat.clearInput", "vwGroupInput");
     }
 
-    Task ScrollToLatestAsync() => ChatModule.InvokeVoidAsync("scrollToLatest", streamId).AsTask();
+    Task ScrollToLatestAsync() => JsRuntime.InvokeVoidAsync("__alifeChat.scrollToLatest", streamId).AsTask();
+
+    /// <summary>聊天行为随插件分发，读取后注入页面；重复加载会保留已有消息流状态。</summary>
+    async Task EnsureChatScriptAsync()
+    {
+        if (isChatScriptReady)
+            return;
+
+        string pluginId = PluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(VirtualWorldGlobalUI))
+            ?? throw new InvalidOperationException("无法确定世界群聊所属插件");
+        string scriptPath = Path.Combine(PluginSystem.PluginContext.GetPluginDirectoryPath(pluginId), "Resources", "alife-chat.js");
+        string script = await File.ReadAllTextAsync(scriptPath);
+        await JsRuntime.InvokeVoidAsync("eval", script);
+        isChatScriptReady = true;
+    }
 
     async Task EnsureWorldChatWindowAsync()
     {
@@ -418,8 +430,5 @@
         dotNetRef = null;
 
         await CloseWorldChatWindowAsync();
-
-        if (chatModule != null)
-            await chatModule.DisposeAsync();
     }
 }

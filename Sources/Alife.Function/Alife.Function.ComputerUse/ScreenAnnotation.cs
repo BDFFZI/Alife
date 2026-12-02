@@ -10,7 +10,7 @@ namespace Alife.Function.ComputerUse;
 static class ScreenAnnotation
 {
     const int MaxImageWidth = 1280;
-    const int MaxImageHeight = 800;
+    const int MaxImageHeight = 1280;
 
     static readonly PointF[] CursorShape = [
         new(0, 0),

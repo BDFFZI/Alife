@@ -290,7 +290,7 @@ while ((Get-Date) -lt $deadline) {
 - 随插件打包的运行资源统一放在插件的 `Resources/` 下，例如启动脚本、桥接 JAR 和安装说明。打包后检查实际 ZIP 是否包含这些文件。
 - 插件通过构造函数注入 `PluginSystem`，用 `pluginSystem.PluginContext.GetPluginDirectoryPath(pluginId)` 获取实际安装目录，再拼接 `Resources` 和文件名。
 
-- 宿主与插件共用的浏览器脚本放在 `Alife.Client\wwwroot`（`alife-theme.css` / `alife-theme.js` / `alife-chat.js`），插件按固定 URL 取用：`import("./_content/Alife.Client/alife-chat.js")`。这只是运行时地址，插件不引用 `Alife.Client` 工程，分层不破。
+- 宿主自身的浏览器脚本放在 `Alife.Client\wwwroot`（`alife-theme.css` / `alife-theme.js`），由宿主 `index.html` 直接引用。聊天行为脚本（`alife-chat.js`）属于插件功能，随各插件自己的 `Resources` 分发并用 `eval` 注入，不要放进客户端。
 - **不要给 `Alife.Application` 加 `wwwroot`**：把它改成 Razor SDK 之后，凡是引用它的 `Microsoft.NET.Sdk.Razor` 插件工程都会在 `DiscoverPrecompressedAssets` 上抛「An item with the same key has already been added」，构建直接失败（同一份资源被聚合了两遍，清 obj、关压缩都躲不开）。
 
 ### 9.5 前端主题

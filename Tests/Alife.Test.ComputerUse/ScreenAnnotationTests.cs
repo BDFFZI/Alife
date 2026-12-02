@@ -43,6 +43,12 @@ public class ScreenAnnotationTests
     }
 
     [Test]
+    public void FitSizeCapsLongEdgeOnPortraitScreens()
+    {
+        Assert.That(ScreenAnnotation.FitSize(new Rectangle(0, 0, 1080, 1920)), Is.EqualTo(new Size(720, 1280)));
+    }
+
+    [Test]
     public void ScaleOfMatchesRenderedImageWidth()
     {
         Assert.That(ScreenAnnotation.ScaleOf(new Rectangle(0, 0, 1600, 1000)), Is.EqualTo(0.8).Within(0.0001));
