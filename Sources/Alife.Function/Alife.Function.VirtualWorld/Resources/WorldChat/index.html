@@ -142,8 +142,12 @@
                 rgba(0, 0, 0, 0.68) 62%,
                 rgba(0, 0, 0, 0.34) 86%,
                 transparent 100%);
-            cursor: default;
+            cursor: grab;
             animation: history-in 0.28s cubic-bezier(0.2, 0.78, 0.34, 1) both;
+        }
+
+        .history.dragging {
+            cursor: grabbing;
         }
 
         .history.closing {
@@ -925,6 +929,19 @@
             beginDrag(event, composerGlass, fromTextarea ? () => inputElement.focus() : null);
         });
 
+        // 历史区只有文字气泡负责滚动，其余位置按下即拖动整个悬浮窗。
+        historyElement.addEventListener('pointerdown', event => {
+            if (event.target.closest('.bubble'))
+                return;
+            beginDrag(event, historyElement, null);
+        });
+
+        historyElement.addEventListener('touchstart', event => {
+            if (event.target.closest('.bubble'))
+                return;
+            event.preventDefault();
+        }, { passive: false });
+
         window.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id)
                 return;
@@ -940,6 +957,7 @@
         window.addEventListener('pointercancel', endDrag);
         gripButton.addEventListener('lostpointercapture', endDrag);
         composerGlass.addEventListener('lostpointercapture', endDrag);
+        historyElement.addEventListener('lostpointercapture', endDrag);
 
         bridge?.onMessage(message => {
             if (!message)
