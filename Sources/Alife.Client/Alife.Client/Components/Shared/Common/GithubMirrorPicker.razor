@@ -126,7 +126,7 @@
 
         async Task TestDomainAsync(string domain)
         {
-            GithubMirrorProbe.Result result = await probe.RunAsync(domain, token);
+            GithubMirrorProbe.Result result = await Task.Run(() => probe.RunAsync(domain, token), token);
             token.ThrowIfCancellationRequested();
             results[domain] = result;
             completed++;

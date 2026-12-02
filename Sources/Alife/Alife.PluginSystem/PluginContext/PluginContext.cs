@@ -44,7 +44,16 @@ public class PluginContext(
 
         SyncPluginManifests();
         if (reloadEnvironment)
-            await SyncEnvironment();
+        {
+            try
+            {
+                await SyncEnvironment();
+            }
+            catch (Exception e)
+            {
+                AlifeLog.LogError(new Exception("环境同步失败，部分插件可能存在异常。", e));
+            }
+        }
         await SyncPlugin();
 
         PluginEnvironmentSynced?.Invoke(report);
