@@ -299,6 +299,36 @@
             word-break: normal;
         }
 
+        .content.thinking {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+            min-width: 200px;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+        }
+
+        .thinking-preview {
+            position: relative;
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 1.55em;
+            overflow: hidden;
+        }
+
+        .thinking-preview > span {
+            position: absolute;
+            right: 0;
+            top: 0;
+            color: var(--faint);
+        }
+
+        .thinking-elapsed {
+            flex: 0 0 auto;
+            color: var(--faint);
+        }
+
         .composer {
             flex: 0 0 auto;
             position: relative;
@@ -683,6 +713,7 @@
         let voiceHolding = false;
         let voicePhase = 'idle';
         let notice = '';
+        const thinkingStarts = new Map();
 
         function refreshPlaceholder() {
             if (voicePhase === 'recording')
@@ -757,7 +788,17 @@
 
             messagesElement.replaceChildren();
             const fragment = document.createDocumentFragment();
-            for (const message of messages) {
+            for (const [index, message] of messages.entries()) {
+                // 用倒序位置做键：列表只会在尾部追加、从头部裁剪，已有消息的键不会变。
+                const messageKey = messages.length - 1 - index;
+                if (message.fromUser === false && message.inputting && !message.content) {
+                    if (thinkingStarts.has(messageKey) === false)
+                        thinkingStarts.set(messageKey, Date.now());
+                } else {
+                    thinkingStarts.delete(messageKey);
+                }
+                const thinkingStart = thinkingStarts.get(messageKey) ?? 0;
+
                 const row = document.createElement('div');
                 row.className = `row ${message.fromUser ? 'user' : 'ai'}`;
 
@@ -782,9 +823,28 @@
 
                 const bubble = document.createElement('div');
                 bubble.className = 'bubble';
+
                 const content = document.createElement('div');
                 content.className = 'content';
-                content.textContent = message.content || (message.inputting ? '输入中…' : '');
+                if (message.content) {
+                    content.textContent = message.content;
+                } else if (message.inputting) {
+                    content.classList.add('thinking');
+                    if (message.reasoning) {
+                        const preview = document.createElement('span');
+                        preview.className = 'thinking-preview';
+                        const text = document.createElement('span');
+                        text.textContent = message.reasoning;
+                        preview.append(text);
+                        content.append(preview);
+                    } else {
+                        content.textContent = '思考中… ';
+                    }
+                    const elapsed = document.createElement('span');
+                    elapsed.className = 'thinking-elapsed';
+                    elapsed.dataset.start = String(thinkingStart || Date.now());
+                    content.append(elapsed);
+                }
                 bubble.append(content);
 
                 stack.append(meta, bubble);
@@ -792,6 +852,10 @@
                 fragment.append(row);
             }
             messagesElement.append(fragment);
+
+            for (const key of thinkingStarts.keys())
+                if (key >= messages.length)
+                    thinkingStarts.delete(key);
 
             if (stick) {
                 requestAnimationFrame(() => {
@@ -809,6 +873,15 @@
             lastSentText = text;
             post({ type: 'send', text });
         }
+
+        function updateThinkingElapsed() {
+            for (const elapsed of document.querySelectorAll('.thinking-elapsed')) {
+                const started = Number(elapsed.dataset.start);
+                if (started)
+                    elapsed.textContent = `${Math.max(0, Math.floor((Date.now() - started) / 1000))}s`;
+            }
+        }
+        setInterval(updateThinkingElapsed, 1000);
 
         function insertVoiceText(text) {
             if (!text)

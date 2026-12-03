@@ -250,11 +250,22 @@ public sealed class CharacterChatWindow(
         lock (messages)
         {
             snapshot = messages
-                .Select(message => (object)new {
-                    sender = message.IsUser ? "我" : characterName,
-                    content = message.Content,
-                    fromUser = message.IsUser,
-                    inputting = message.IsInputting,
+                .Select(message => {
+                    string? reasoning = null;
+                    if (message.IsInputting && message.Content.Length == 0)
+                    {
+                        reasoning = message.Reasoning;
+                        if (reasoning.Length > ReasoningPreviewLength)
+                            reasoning = reasoning[^ReasoningPreviewLength..];
+                    }
+
+                    return (object)new {
+                        sender = message.IsUser ? "我" : characterName,
+                        content = message.Content,
+                        reasoning,
+                        fromUser = message.IsUser,
+                        inputting = message.IsInputting,
+                    };
                 })
                 .ToArray();
         }
@@ -438,6 +449,7 @@ public sealed class CharacterChatWindow(
     const int DefaultHeight = 440;
     const int MinCollapsedHeight = 43;
     const int StatePushIntervalMs = 60;
+    const int ReasoningPreviewLength = 160;
     readonly SemaphoreSlim windowGate = new(1, 1);
     readonly ChatVoiceInput voice = new(resolveVoiceModel);
     IAlifeWindow? window;
