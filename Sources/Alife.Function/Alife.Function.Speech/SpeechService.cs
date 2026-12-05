@@ -20,7 +20,7 @@ public partial class SpeechService(
     ChatBehaviour,
     ISpeechService
 {
-    public event Action<SpeechAudioContext>? AudioStarted;
+    public event Action<SpeechContext>? AudioStarted;
     public event Action? AudioStopped;
 
     public bool IsSpeaking => playAudioTask is { IsCompleted: false };
@@ -59,7 +59,6 @@ public partial class SpeechService(
     ISpeechAudioPlayer? audioPlayer;
     Task<string?> audioSynthesizingTask = Task.FromResult<string?>(null);
     Task playAudioTask = Task.CompletedTask;
-    const int AudioWindowMs = 40;
 
     protected override Task OnAwake()
     {
@@ -156,18 +155,16 @@ public partial class SpeechService(
     }
 
     /// <summary>
-    /// 平台播放器通道：包络仍在插件侧计算，播放交给客户端注入的实现（如 Android MediaPlayer）。
+    /// 平台播放器通道：PCM 与包络在插件侧解码，播放交给客户端注入的实现（如 Android MediaPlayer）。
     /// </summary>
     async Task PlayWithPlatformPlayerAsync(string filePath, CancellationToken cancellationToken)
     {
-        float[] envelope = CreateEnvelope(filePath);
+        float[] pcm = await Task.Run(() => LoadAudio(filePath), cancellationToken);
 
         try
         {
-            AudioStarted?.Invoke(new SpeechAudioContext {
-                Envelope = envelope,
-                WindowMs = AudioWindowMs,
-                StartUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            AudioStarted?.Invoke(new SpeechContext {
+                Pcm = pcm
             });
         }
         catch (Exception e)
@@ -195,8 +192,8 @@ public partial class SpeechService(
     /// <summary>初始化当前平台的音频播放器。</summary>
     private partial void InitializeAudioPlayer();
 
-    /// <summary>计算用于口型同步的音量包络；无法计算时返回空数组。</summary>
-    private partial float[] CreateEnvelope(string filePath);
+    /// <summary>解码待播放音频为 16kHz 单声道 PCM。</summary>
+    private partial float[] LoadAudio(string filePath);
 
     /// <summary>使用插件自带的缓冲播放器播放音频。</summary>
     private partial Task PlayBufferedAudioAsync(string filePath, CancellationToken cancellationToken);
