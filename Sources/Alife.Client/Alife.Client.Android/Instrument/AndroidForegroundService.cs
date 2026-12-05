@@ -22,26 +22,42 @@ static class AndroidForegroundService
         lock (gate)
             pendingStarts.Add(requestId, completion);
 
+        ForegroundService types = 0;
+        if (microphone && OperatingSystem.IsAndroidVersionAtLeast(30))
+            types |= ForegroundService.TypeMicrophone;
+        if (mediaProjection && OperatingSystem.IsAndroidVersionAtLeast(29))
+            types |= ForegroundService.TypeMediaProjection;
+
+        lock (gate)
+        {
+            activeRequests.Add(requestId, types);
+        }
+
         try
         {
-            ForegroundService types = 0;
-            if (microphone && OperatingSystem.IsAndroidVersionAtLeast(30))
-                types |= ForegroundService.TypeMicrophone;
-            if (mediaProjection && OperatingSystem.IsAndroidVersionAtLeast(29))
-                types |= ForegroundService.TypeMediaProjection;
-
             await MainThread.InvokeOnMainThreadAsync(() => {
+                ForegroundService combinedTypes;
+                lock (gate)
+                {
+                    combinedTypes = 0;
+                    foreach (ForegroundService active in activeRequests.Values)
+                        combinedTypes |= active;
+                }
                 Intent intent = new(global::Android.App.Application.Context, typeof(AndroidForegroundServiceHost));
                 intent.PutExtra(RequestIdKey, requestId);
                 intent.PutExtra(TitleKey, title);
-                intent.PutExtra(TypesKey, (int)types);
+                intent.PutExtra(TypesKey, (int)combinedTypes);
                 global::Android.App.Application.Context.StartForegroundService(intent);
             });
 
             AndroidForegroundServiceHost service = await completion.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
-            lock (gate)
-                activeRequests.Add(requestId);
             return new Lease(requestId);
+        }
+        catch
+        {
+            lock (gate)
+                activeRequests.Remove(requestId);
+            throw;
         }
         finally
         {
@@ -105,7 +121,7 @@ static class AndroidForegroundService
 
     static readonly object gate = new();
     static readonly Dictionary<int, TaskCompletionSource<AndroidForegroundServiceHost>> pendingStarts = [];
-    static readonly HashSet<int> activeRequests = [];
+    static readonly Dictionary<int, ForegroundService> activeRequests = [];
     static AndroidForegroundServiceHost? instance;
     static int nextRequestId;
 }
