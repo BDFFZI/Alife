@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace Alife.Function.TokenStatistics;
 
@@ -101,8 +102,18 @@ public sealed class TokenStatisticsService(
     /// <summary>某个标签/函数在这条消息里的字节数和占比（占比 = 自身字节 ÷ 该侧总字节）。</summary>
     public sealed record WeightedName(string Name, double Weight, int Bytes);
 
-/// <summary>某一天的命中率表现（给"优化目标"找依据用）。</summary>
-public sealed record HitRateTarget(double Rate, DateTime Day, int SampleCount);
+    /// <summary>某一天的命中率表现（给"优化目标"找依据用）。</summary>
+    public sealed record HitRateTarget(double Rate, DateTime Day, int SampleCount);
+
+    /// <summary>后台加载进度：阶段文案 + 0~1 的完成比例。</summary>
+    public sealed record LoadProgress(string Stage, double Fraction);
+
+    /// <summary>一次完整加载的结果；Views 覆盖当前区间与同长度对比区间。</summary>
+    public sealed record LoadResult(
+        IReadOnlyList<RecordView> Views,
+        IReadOnlyList<string> KnownNames,
+        IReadOnlyList<string> ParameterizedBaseNames,
+        HitRateTarget? HitRateTarget);
 
     /// <summary>没有可用标签/函数时的归类名，代表"这段内容就是纯文本"。</summary>
     public const string NoDominantName = "生文本";
@@ -118,33 +129,84 @@ public sealed record HitRateTarget(double Rate, DateTime Day, int SampleCount);
     public IReadOnlyList<RecordView> QueryRecords(DateTimeOffset from, DateTimeOffset to, TagFilter filter)
     {
         IReadOnlyList<ChatRecord> records = recordStore.ReadRange(from, to);
-        PriceProfile profile = PriceProfile;
+        List<RecordView> views = new(records.Count);
+        foreach (ChatRecord record in records)
+        {
+            IReadOnlyList<MarkupHit> tags = MarkupParser.ParseUserTags(record.UserMessage);
+            IReadOnlyList<MarkupHit> funcs = MarkupParser.ParseAiFunctions(record.AiMessage);
+            views.Add(CreateView(record, tags, funcs, filter));
+        }
+        return views;
+    }
 
-        return records
-            .OrderBy(record => record.Time)
-            .Select(record => {
-                UnitPrices prices = profile.PricesAt(record.Time.DateTime, calendar);
-                int missTokens = Math.Max(0, record.InputTotal - record.InputCached);
-                double missCost = missTokens / 1_000_000d * prices.InputMissPerM;
-                double hitCost = record.InputCached / 1_000_000d * prices.InputHitPerM;
-                double outputCost = record.OutputTotal / 1_000_000d * prices.OutputPerM;
+    /// <summary>
+    /// 一次读取当前区间、对比区间与命中率回看区间；viewFrom 是当前区间与对比区间的共同起点。
+    /// 所有区间共用同一批记录和标签解析结果，避免为筛选面板、基线、目标值重复读盘。
+    /// </summary>
+    public LoadResult LoadReport(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        DateTimeOffset viewFrom,
+        DateTimeOffset targetFrom,
+        TagFilter filter,
+        int targetMinSamples,
+        CancellationToken cancellationToken,
+        IProgress<LoadProgress>? progress = null)
+    {
+        DateTimeOffset readFrom = viewFrom < targetFrom ? viewFrom : targetFrom;
+        IProgress<double>? readProgress = progress is null
+            ? null
+            : new Progress<double>(fraction => progress.Report(new LoadProgress("读取记录", fraction * 0.55)));
+        IReadOnlyList<ChatRecord> records = recordStore.ReadRange(readFrom, to, cancellationToken, readProgress);
 
+        List<RecordView> views = new(records.Count);
+        List<ChatRecord> targetRecords = new();
+        HashSet<string> knownNames = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> parameterizedNames = new(StringComparer.OrdinalIgnoreCase);
+        bool hasThinking = false;
+
+        progress?.Report(new LoadProgress("解析标签与函数", 0.55));
+        for (int i = 0; i < records.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            ChatRecord record = records[i];
+            if (record.Time >= viewFrom && record.Time < to)
+            {
                 IReadOnlyList<MarkupHit> tags = MarkupParser.ParseUserTags(record.UserMessage);
                 IReadOnlyList<MarkupHit> funcs = MarkupParser.ParseAiFunctions(record.AiMessage);
+                views.Add(CreateView(record, tags, funcs, filter));
 
-                return new RecordView(
-                    record,
-                    BuildWeights(tags, filter, MarkupParser.Utf8Bytes(record.UserMessage)),
-                    BuildAiWeights(funcs, filter, record.AiMessage, record.AiThinking),
-                    hitCost + missCost,
-                    outputCost,
-                    missCost,
-                    hitCost,
-                    record.InputTotal > 0 ? (double)record.InputCached / record.InputTotal : 0,
-                    [.. tags.Select(hit => hit.Name).Distinct(StringComparer.OrdinalIgnoreCase)],
-                    [.. funcs.Select(hit => hit.Name).Distinct(StringComparer.OrdinalIgnoreCase)]);
-            })
-            .ToList();
+                if (record.Time >= from)
+                {
+                    AddNames(tags, filter, knownNames, parameterizedNames);
+                    AddNames(funcs, filter, knownNames, parameterizedNames);
+                    if (string.IsNullOrWhiteSpace(record.AiThinking) == false)
+                        hasThinking = true;
+                }
+            }
+
+            if (record.Time >= targetFrom && record.Time < from)
+                targetRecords.Add(record);
+
+            if (i % 64 == 0 || i + 1 == records.Count)
+            {
+                double fraction = records.Count == 0 ? 0.95 : 0.55 + 0.4 * (i + 1) / records.Count;
+                progress?.Report(new LoadProgress("解析标签与函数", fraction));
+            }
+        }
+
+        if (hasThinking)
+            knownNames.Add(ThinkingName);
+
+        progress?.Report(new LoadProgress("汇总命中率", 0.97));
+        HitRateTarget? hitRateTarget = FindBestDailyHitRate(targetRecords, targetMinSamples);
+        progress?.Report(new LoadProgress("完成", 1));
+
+        return new LoadResult(
+            views,
+            [.. knownNames.OrderBy(name => name, StringComparer.Ordinal)],
+            [.. parameterizedNames.OrderBy(name => name, StringComparer.Ordinal)],
+            hitRateTarget);
     }
 
     /// <summary>
@@ -235,11 +297,16 @@ public sealed record HitRateTarget(double Rate, DateTime Day, int SampleCount);
     public HitRateTarget? BestDailyHitRate(DateTimeOffset from, DateTimeOffset to, int minSamples)
     {
         IReadOnlyList<ChatRecord> records = recordStore.ReadRange(from, to);
+        return FindBestDailyHitRate(records, minSamples);
+    }
+
+    static HitRateTarget? FindBestDailyHitRate(IReadOnlyList<ChatRecord> records, int minSamples)
+    {
         if (records.Count == 0)
             return null;
 
         HitRateTarget? best = null;
-        foreach (var day in records.GroupBy(record => record.Time.Date))
+        foreach (IGrouping<DateTime, ChatRecord> day in records.GroupBy(record => record.Time.Date))
         {
             if (day.Count() < minSamples)
                 continue;
@@ -255,6 +322,45 @@ public sealed record HitRateTarget(double Rate, DateTime Day, int SampleCount);
         }
 
         return best;
+    }
+
+    RecordView CreateView(
+        ChatRecord record,
+        IReadOnlyList<MarkupHit> tags,
+        IReadOnlyList<MarkupHit> funcs,
+        TagFilter filter)
+    {
+        UnitPrices prices = PriceProfile.PricesAt(record.Time.DateTime, calendar);
+        int missTokens = Math.Max(0, record.InputTotal - record.InputCached);
+        double missCost = missTokens / 1_000_000d * prices.InputMissPerM;
+        double hitCost = record.InputCached / 1_000_000d * prices.InputHitPerM;
+        double outputCost = record.OutputTotal / 1_000_000d * prices.OutputPerM;
+
+        return new RecordView(
+            record,
+            BuildWeights(tags, filter, MarkupParser.Utf8Bytes(record.UserMessage)),
+            BuildAiWeights(funcs, filter, record.AiMessage, record.AiThinking),
+            hitCost + missCost,
+            outputCost,
+            missCost,
+            hitCost,
+            record.InputTotal > 0 ? (double)record.InputCached / record.InputTotal : 0,
+            [.. tags.Select(hit => hit.Name).Distinct(StringComparer.OrdinalIgnoreCase)],
+            [.. funcs.Select(hit => hit.Name).Distinct(StringComparer.OrdinalIgnoreCase)]);
+    }
+
+    static void AddNames(
+        IReadOnlyList<MarkupHit> hits,
+        TagFilter filter,
+        HashSet<string> knownNames,
+        HashSet<string> parameterizedNames)
+    {
+        foreach (MarkupHit hit in hits)
+        {
+            knownNames.Add(filter.Normalize(hit.Name));
+            if (hit.Name.IndexOfAny(['(', '（']) >= 0)
+                parameterizedNames.Add(TagFilter.BaseNameOf(hit.Name));
+        }
     }
 
     /// <summary>范围汇总。</summary>
@@ -365,49 +471,6 @@ public sealed record HitRateTarget(double Rate, DateTime Day, int SampleCount);
                 slice.Sum(view => view.OutputCost)));
         }
         return buckets;
-    }
-
-    /// <summary>当前范围内已知的全部标签/函数名（去重），供过滤面板使用。</summary>
-    public IReadOnlyList<string> KnownNames(DateTimeOffset from, DateTimeOffset to, TagFilter filter)
-    {
-        IReadOnlyList<ChatRecord> records = recordStore.ReadRange(from, to);
-
-        // 从消息原文重新解析，而不是读记录里存下来的 UserTags/AiFunctions——
-        // 那两个字段是"写入当时"按旧规则解析的，解析规则一收紧就会和排行对不上。
-        List<string> names = [.. records
-            .SelectMany(record => MarkupParser.ParseUserTags(record.UserMessage)
-                .Concat(MarkupParser.ParseAiFunctions(record.AiMessage)))
-            .Select(hit => filter.Normalize(hit.Name))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(name => name, StringComparer.Ordinal)];
-
-        // 思考是一段独立的输出侧内容，也让它在排除面板里可开关
-        if (records.Any(record => string.IsNullOrWhiteSpace(record.AiThinking) == false)
-            && names.Contains(ThinkingName, StringComparer.OrdinalIgnoreCase) == false)
-        {
-            names.Add(ThinkingName);
-            names.Sort(StringComparer.Ordinal);
-        }
-
-        return names;
-    }
-
-    /// <summary>
-    /// 范围内"带参数出现"的基础名（如 时间、源、记忆存档），供界面配置"忽略参数"。
-    /// 只列真正带过参数的名字，没参数的标签不需要这个开关。
-    /// </summary>
-    public IReadOnlyList<string> ParameterizedBaseNames(DateTimeOffset from, DateTimeOffset to)
-    {
-        IReadOnlyList<ChatRecord> records = recordStore.ReadRange(from, to);
-
-        return [.. records
-            .SelectMany(record => MarkupParser.ParseUserTags(record.UserMessage)
-                .Concat(MarkupParser.ParseAiFunctions(record.AiMessage)))
-            .Select(hit => hit.Name)
-            .Where(name => name.IndexOfAny(['(', '（']) >= 0)
-            .Select(TagFilter.BaseNameOf)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(name => name, StringComparer.Ordinal)];
     }
 
     /// <summary>按标签聚合排行：只分摊输入侧 token / 费用。</summary>

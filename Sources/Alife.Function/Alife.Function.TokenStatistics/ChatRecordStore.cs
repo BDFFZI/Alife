@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 
 namespace Alife.Function.TokenStatistics;
 
@@ -41,20 +42,46 @@ public sealed class ChatRecordStore
     }
 
     /// <summary>读取时间范围内的所有记录（按时间升序）。范围按北京时间的日期边界解释。</summary>
-    public IReadOnlyList<ChatRecord> ReadRange(DateTimeOffset from, DateTimeOffset to)
+    public IReadOnlyList<ChatRecord> ReadRange(
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken cancellationToken = default,
+        IProgress<double>? progress = null)
     {
         List<ChatRecord> result = new();
-        foreach (string file in MonthFilesBetween(from, to))
+        List<string> files = [.. MonthFilesBetween(from, to)];
+        long totalBytes = files.Sum(file => new FileInfo(file).Length);
+        long completedBytes = 0;
+        int lastPercent = -1;
+
+        foreach (string file in files)
         {
-            foreach (string line in File.ReadLines(file))
+            long fileBytes = new FileInfo(file).Length;
+            using FileStream stream = new(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using StreamReader reader = new(stream);
+            while (reader.ReadLine() is { } line)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (string.IsNullOrWhiteSpace(line))
                     continue;
                 ChatRecord? record = JsonSerializer.Deserialize<ChatRecord>(line, JsonOptions);
                 if (record != null && record.Time >= from && record.Time < to)
                     result.Add(record);
+
+                int percent = totalBytes == 0
+                    ? 100
+                    : (int)((completedBytes + Math.Min(stream.Position, fileBytes)) * 100 / totalBytes);
+                if (percent == lastPercent)
+                    continue;
+                lastPercent = percent;
+                progress?.Report(percent / 100d);
             }
+
+            completedBytes += fileBytes;
+            progress?.Report(totalBytes == 0 ? 1 : (double)completedBytes / totalBytes);
         }
+
+        progress?.Report(1);
         return result.OrderBy(record => record.Time).ToList();
     }
 
