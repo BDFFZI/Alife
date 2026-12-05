@@ -1,8 +1,15 @@
 {
-  "Version": "5.0.1",
+  "Version": "5.1.0",
   "Environments": {
     "pip": {
       "modelscope": "<=1.37.1"
+    }
+  },
+  "Windows": {
+    "Environments": {
+      "pip": {
+        "imageio-ffmpeg": ""
+      }
     }
   }
 }
