@@ -65,6 +65,7 @@ public sealed class CharacterChatWindow(
                 messageSubscribed = false;
             }
 
+            voice.Recognized -= OnVoiceRecognized;
             await voice.DisposeAsync();
 
             await DisposeWindowAsync();
@@ -216,22 +217,53 @@ public sealed class CharacterChatWindow(
 
     async Task StartVoiceAsync()
     {
-        await voice.StartAsync();
+        voiceRecognized = false;
+        voice.Recognized -= OnVoiceRecognized;
+        voice.Recognized += OnVoiceRecognized;
+        try
+        {
+            await voice.StartAsync();
+        }
+        catch
+        {
+            voice.Recognized -= OnVoiceRecognized;
+            throw;
+        }
+
         await PostAsync(new { type = "voice-state", state = "recording" });
     }
 
     async Task StopVoiceAsync()
     {
         await PostAsync(new { type = "voice-state", state = "processing" });
-        string text = await voice.StopAsync();
-        if (string.IsNullOrWhiteSpace(text))
+        string text = "";
+        try
         {
-            await PostAsync(new { type = "voice-state", state = "idle", message = "没有识别到语音" });
-            return;
+            text = await voice.StopAsync();
+        }
+        finally
+        {
+            voice.Recognized -= OnVoiceRecognized;
         }
 
-        await PostAsync(new { type = "voice-text", text });
+        if (voiceRecognized == false)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                await PostAsync(new { type = "voice-state", state = "idle", message = "没有识别到语音" });
+                return;
+            }
+
+            await PostAsync(new { type = "voice-text", text });
+        }
+
         await PostAsync(new { type = "voice-state", state = "idle" });
+    }
+
+    void OnVoiceRecognized(string text)
+    {
+        voiceRecognized = true;
+        _ = RunGuardedAsync(() => PostAsync(new { type = "voice-text", text }), isVoice: true);
     }
 
     void OnMessageChanged(string name)
@@ -452,6 +484,7 @@ public sealed class CharacterChatWindow(
     const int ReasoningPreviewLength = 160;
     readonly SemaphoreSlim windowGate = new(1, 1);
     readonly ChatVoiceInput voice = new(resolveVoiceModel);
+    volatile bool voiceRecognized;
     IAlifeWindow? window;
     TaskCompletionSource<bool>? readySource;
     CancellationTokenSource? stateLoopCancellation;

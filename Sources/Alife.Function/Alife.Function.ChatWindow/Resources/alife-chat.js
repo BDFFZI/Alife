@@ -188,6 +188,15 @@
         if (area) editValue(area, text, true);
     }
 
+    function appendText(elementId, text) {
+        const area = document.getElementById(elementId);
+        if (!area) return;
+
+        area.setRangeText(text, area.value.length, area.value.length, "end");
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+        area.scrollTop = area.scrollHeight;
+    }
+
     function clearValue(area) {
         area.value = "";
         area.dispatchEvent(new Event("input", { bubbles: true }));
@@ -203,6 +212,67 @@
     function readInput(elementId) {
         const area = document.getElementById(elementId);
         return area ? area.value : "";
+    }
+
+    function setupVoice(button, dotNetRef) {
+        if (!button || button.dataset.chatVoiceBound === "true") return;
+
+        button.dataset.chatVoiceBound = "true";
+        const holdThreshold = 350;
+        let pointerId = null;
+        let pressedAt = 0;
+        let wasRecording = false;
+        let recording = false;
+        let version = 0;
+
+        function start() {
+            const current = ++version;
+            recording = true;
+            dotNetRef.invokeMethodAsync("StartVoiceAsync").then(started => {
+                if (current === version && started === false)
+                    recording = false;
+            });
+        }
+
+        function stop() {
+            if (recording === false) return;
+
+            recording = false;
+            version++;
+            dotNetRef.invokeMethodAsync("StopVoiceAsync");
+        }
+
+        button.addEventListener("pointerdown", event => {
+            if (pointerId !== null) return;
+            if (event.pointerType === "mouse" && event.button !== 0) return;
+
+            event.preventDefault();
+            pointerId = event.pointerId;
+            pressedAt = performance.now();
+            wasRecording = recording;
+            button.setPointerCapture(event.pointerId);
+            if (wasRecording === false) start();
+        });
+
+        function finish(event, cancelled) {
+            if (pointerId === null || event.pointerId !== pointerId) return;
+
+            const pressedFor = performance.now() - pressedAt;
+            const was = wasRecording;
+            pointerId = null;
+            wasRecording = false;
+            if (recording === false) return;
+            // 点按开始后松手继续保持识别；再次点按（按下时已在录音）或按住超过阈值，松手结束。
+            if (cancelled === false && was === false && pressedFor < holdThreshold)
+                return;
+
+            stop();
+        }
+
+        button.addEventListener("pointerup", event => finish(event, false));
+        button.addEventListener("pointercancel", event => finish(event, true));
+        button.addEventListener("lostpointercapture", event => finish(event, true));
+        button.addEventListener("contextmenu", event => event.preventDefault());
     }
 
     function setupSplitter(splitterId, streamId, minStream, minInput) {
@@ -245,8 +315,10 @@
         setupPaste,
         insertAtCursor,
         appendLine,
+        appendText,
         clearInput,
         readInput,
+        setupVoice,
         setupSplitter,
     };
 })();
