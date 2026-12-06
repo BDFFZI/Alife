@@ -17,11 +17,11 @@ namespace Alife.Framework;
 public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
 {
     public string EnvironmentName => "nuget";
-    public async Task InstallEnvironment(IEnumerable<KeyValuePair<string, string>> environment)
+    public async Task InstallEnvironment(IEnumerable<KeyValuePair<string, string>> environment, IProgress<string>? progress = null)
     {
         DependencyResolver resolver = new();
         resolver.AddDependencies(environment);
-        await ResolvePackages(resolver);
+        await ResolvePackages(resolver, progress);
         await LoadResolvedEnvironment();
     }
     public async Task LoadResolvedEnvironment()
@@ -69,7 +69,7 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
         Directory.CreateDirectory(packagesResolverOutput);
     }
 
-    async Task ResolvePackages(DependencyResolver resolver)
+    async Task ResolvePackages(DependencyResolver resolver, IProgress<string>? progress)
     {
         Directory.CreateDirectory(packagesResolverOutput);
         string objDirectory = Path.Combine(packagesResolverOutput, "obj");
@@ -116,7 +116,7 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
 
         ISettings settings = Settings.LoadDefaultSettings(packagesResolverOutput);
         SourceCacheContext cache = new();
-        ILogger logger = NullLogger.Instance;
+        ILogger logger = new ProgressLogger(progress);
         RestoreCommandProviders providers = new RestoreCommandProvidersCache().GetOrCreate(
             spec.RestoreMetadata.PackagesPath,
             [],
@@ -269,5 +269,28 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
         runtimeDlls = newRuntimeDlls;
         unmanagedDirectories = newUnmanagedDirectories;
         return true;
+    }
+
+    sealed class ProgressLogger(IProgress<string>? progress) : LoggerBase
+    {
+        public override void Log(LogLevel level, string data)
+        {
+            if (level >= LogLevel.Information)
+                progress?.Report(data);
+        }
+
+        public override Task LogAsync(LogLevel level, string data)
+        {
+            Log(level, data);
+            return Task.CompletedTask;
+        }
+
+        public override void Log(ILogMessage message) => Log(message.Level, message.Message);
+
+        public override Task LogAsync(ILogMessage message)
+        {
+            Log(message);
+            return Task.CompletedTask;
+        }
     }
 }

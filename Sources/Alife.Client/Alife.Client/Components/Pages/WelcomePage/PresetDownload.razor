@@ -14,12 +14,9 @@
     <Alert ShowIcon="true" Type="AlertType.Info" Style="margin: 12px;"
            Message="插件安装时，会涉及大量python环境配置，时间非常久，注意观察任务管理器中的python程序波动，来确认安装是否正常进行。"></Alert>
 
-    @if (installProgress != null)
+    @if (installProgress is { } progress)
     {
-        <div class="progress-tip">
-            <Icon Type="loading"/>
-            <span>@installProgress.Value.Name</span>
-        </div>
+        <InstallProgressUI Percent="@InstallPercent" Message="@progress.Stage" IsRunning="true"/>
     }
     else if (installDone)
     {
@@ -83,11 +80,20 @@
 
     readonly List<PluginPackage> availablePlugins = new();
     readonly HashSet<string> selectedIds = new();
-    (int Current, int Total, string Name)? installProgress;
+    (int Current, int Total, string Stage)? installProgress;
     Exception? operException;
     bool installDone;
     int installedCount;
 
+    int InstallPercent
+    {
+        get
+        {
+            if (installProgress is not { Total: > 0 } state)
+                return 0;
+            return Math.Min(99, state.Current * 99 / state.Total);
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -141,12 +147,20 @@
 
         if (toInstall.Count == 0) return;
 
-        installProgress = (0, toInstall.Count, "安装中...");
+        installProgress = (0, toInstall.Count, "正在准备安装…");
         StateHasChanged();
 
+        IProgress<string> stageProgress = new Progress<string>(stage =>
+        {
+            if (installProgress is { } state)
+                installProgress = (state.Current, state.Total, stage);
+            _ = InvokeAsync(StateHasChanged);
+        });
+
+        PluginSystem.PluginMarket.PluginInstalled += OnPluginInstalled;
         try
         {
-            await Task.Run(() => PluginSystem.InstallPlugins(toInstall));
+            await Task.Run(() => PluginSystem.InstallPlugins(toInstall, stageProgress));
 
             installedCount = toInstall.Count;
             installDone = true;
@@ -158,8 +172,22 @@
             installProgress = null;
             operException = ex;
         }
+        finally
+        {
+            PluginSystem.PluginMarket.PluginInstalled -= OnPluginInstalled;
+        }
 
         StateHasChanged();
+    }
+
+    void OnPluginInstalled(PluginPackage package, string version)
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (installProgress is { } state)
+                installProgress = (state.Current + 1, state.Total, $"已安装插件：{package.Name}");
+            StateHasChanged();
+        });
     }
 
     async Task OnSkip()
@@ -218,19 +246,6 @@
         font-size: 13px;
         color: var(--alife-success);
         font-weight: 500;
-    }
-
-    .progress-tip {
-        margin-bottom: 12px;
-        padding: 8px 12px;
-        background: var(--alife-primary-bg);
-        border: 1px solid var(--alife-primary-border);
-        border-radius: 8px;
-        font-size: 12px;
-        color: var(--alife-primary);
-        display: flex;
-        align-items: center;
-        gap: 6px;
     }
 
     .step-nav {

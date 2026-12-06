@@ -13,5 +13,6 @@ public interface IEnvironmentInstaller
     ///     空字符串 : 等于 >=0.0.0（无限制）
     /// </summary>
     /// <param name="environment"></param>
-    public Task InstallEnvironment(IEnumerable<KeyValuePair<string, string>> environment);
+    /// <param name="progress">安装过程中的状态行，用于向界面显示当前进度</param>
+    public Task InstallEnvironment(IEnumerable<KeyValuePair<string, string>> environment, IProgress<string>? progress = null);
 }

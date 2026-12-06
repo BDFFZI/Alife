@@ -15,11 +15,11 @@ static class WindowsCommand
         public string StandardError { get; init; }
     }
 
-    public static CommandResult Run(string fileName, string arguments)
+    public static CommandResult Run(string fileName, string arguments, Action<string>? onOutputLine = null)
     {
         ProcessStartInfo psi = new() {
             FileName = "cmd.exe",
-            Arguments = $"/c chcp 65001 > nul && {fileName} {arguments}",
+            Arguments = $"/c chcp 65001 > nul && \"{fileName}\" {arguments}",
             CreateNoWindow = true,
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -36,10 +36,14 @@ static class WindowsCommand
         process.OutputDataReceived += (_, e) => {
             Console.WriteLine(e.Data);
             stdoutBuilder.AppendLine(e.Data);
+            if (string.IsNullOrWhiteSpace(e.Data) == false)
+                onOutputLine?.Invoke(e.Data);
         };
         process.ErrorDataReceived += (_, e) => {
             Console.WriteLine(e.Data);
             stderrBuilder.AppendLine(e.Data);
+            if (string.IsNullOrWhiteSpace(e.Data) == false)
+                onOutputLine?.Invoke(e.Data);
         };
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();

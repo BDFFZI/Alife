@@ -18,14 +18,9 @@
         }
     </div>
 
-    @if (isInstallingEnv && !string.IsNullOrEmpty(envProgressMsg))
+    @if (!string.IsNullOrEmpty(envProgressMsg))
     {
-        <div class="progress-tip">
-            <Icon Type="loading"/>@envProgressMsg</div>
-    }
-    else if (!string.IsNullOrEmpty(envProgressMsg))
-    {
-        <div class="progress-tip">@envProgressMsg</div>
+        <InstallProgressUI Percent="@envPercent" Message="@envProgressMsg" IsRunning="@isInstallingEnv"/>
     }
 
     <div class="step-actions">
@@ -62,6 +57,7 @@
     [Parameter] public EventCallback OnNextStep { get; set; }
 
     bool isEnvRefreshing, isInstallingEnv;
+    int envPercent;
     IReadOnlyList<EnvironmentItem> environmentItems = [];
     string envProgressMsg = "";
     Exception? installException;
@@ -117,7 +113,9 @@
 
     async Task InstallEnvironments(IEnumerable<EnvironmentItem> items)
     {
+        EnvironmentItem[] itemList = items.ToArray();
         isInstallingEnv = true;
+        envPercent = 0;
         envProgressMsg = "";
         installException = null;
         StateHasChanged();
@@ -130,12 +128,21 @@
             });
             await Task.Run(async () =>
             {
-                foreach (var item in items)
-                    await AlifeClient.InstallEnvironmentAsync(item.Id, p);
+                for (int index = 0; index < itemList.Length; index++)
+                {
+                    int percent = index * 100 / itemList.Length;
+                    await InvokeAsync(() =>
+                    {
+                        envPercent = percent;
+                        StateHasChanged();
+                    });
+                    await AlifeClient.InstallEnvironmentAsync(itemList[index].Id, p);
+                }
             });
+            envPercent = 100;
             p.Report("验证环境");
             await RefreshEnvironment();
-            envProgressMsg = items.All(item => environmentItems.Any(current => current.Id == item.Id && current.IsReady))
+            envProgressMsg = itemList.All(item => environmentItems.Any(current => current.Id == item.Id && current.IsReady))
                 ? "环境配置完成！" : "环境尚未就绪，请检查安装结果。";
         }
         catch (Exception ex)
@@ -256,19 +263,6 @@
         overflow: hidden;
         text-overflow: ellipsis;
         max-width: 160px;
-    }
-
-    .progress-tip {
-        margin-bottom: 12px;
-        padding: 8px 12px;
-        background: var(--alife-primary-bg);
-        border: 1px solid var(--alife-primary-border);
-        border-radius: 8px;
-        font-size: 12px;
-        color: var(--alife-primary);
-        display: flex;
-        align-items: center;
-        gap: 6px;
     }
 
     .step-actions {

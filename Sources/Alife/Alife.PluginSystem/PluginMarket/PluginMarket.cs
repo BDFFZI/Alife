@@ -48,7 +48,7 @@ public class PluginMarket
         PluginPackageSynced?.Invoke();
     }
 
-    public async Task InstallPlugins(IEnumerable<KeyValuePair<PluginPackage, string>> plugins)
+    public async Task InstallPlugins(IEnumerable<KeyValuePair<PluginPackage, string>> plugins, IProgress<string>? progress = null)
     {
         DependencyResolver dependencyResolver = new();
         List<KeyValuePair<PluginPackage, string>> pluginPlan = plugins.ToList();
@@ -56,6 +56,7 @@ public class PluginMarket
         {
             (PluginPackage plugin, string version) = pluginPlan[0];
             //安装插件文件
+            progress?.Report($"正在下载插件：{plugin.Name}");
             await pluginInstaller.InstallPlugin(plugin, version);
             PluginInstalled?.Invoke(plugin, version);
             //检测依赖插件

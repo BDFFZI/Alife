@@ -11,7 +11,7 @@
     <p class="step-desc">接入 OpenAI 兼容协议的大语言模型，也可以先跳过，之后在“OpenAI语言模型”模块中配置</p>
 
     <Alert ShowIcon="true" Type="AlertType.Info" Style="margin: 12px;"
-           Message="LLM一般要钱，本地的又太蠢。但网上依然有很多免费鸡蛋可以领，比如 https://platform.agnes-ai.cn 就有提供免费模型。你只需要注册账号，然后复制粘贴你的 API 密钥即可。但该模型限速有甲，陪伴效果很差，有条件的最好换掉。推荐尝试使用 magpie 之类的工具搞反代额度，或者你也可以尝试市场中的本地语言模型。"></Alert>
+           Message="LLM一般要钱，本地的又太蠢。但网上依然有很多免费鸡蛋可以领，比如 https://platform.agnes-ai.cn 就有提供免费模型。但该模型限速有甲，陪伴效果很差，有条件的最好换掉。推荐尝试使用 magpie 之类的工具搞反代额度，或者你也可以尝试市场中的本地语言模型。"></Alert>
 
     <Form TModel="LlmConfigModel" Model="@llmConfig" Layout="@FormLayout.Vertical" Size="@FormSize.Small">
         <FormItem Label="API Base URL（端点）">

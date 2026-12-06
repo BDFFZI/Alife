@@ -248,6 +248,7 @@ Get-ChildItem Sources\Alife.Function -Recurse -Filter *.csproj |
 - 合格线：`alife.log` 里「模块编译失败」「加载 xxx 插件失败」计数为 0。环境正常之后再去看功能，否则任何界面缺失都说明不了问题。
 - Release 不做上面的目录过滤，插件目录里留构建产物会被重复加载：别把 `bin`、`obj` 留在插件目录。
 - **改完插件源码，光 `dotnet build` 不够**：应用把插件编到 `Runtime\CompiledPlugins\<插件>.dll` 并优先加载它，只有客户端大版本变化或点「重新编译所有插件」才会清空。跳过这步的典型症状是 razor 改了、界面行为还是旧的（实测踩过：世界群聊侧栏入口仍在跑改造前的脚本）。重启前删掉 `CompiledPlugins\*.dll` 或点那个按钮，别拿旧 DLL 下结论。
+- 插件清单新增 NuGet 依赖后，若启动配置里的「确保环境」是关闭的，运行时编译会因缺少新引用报 `CS0246`。到「插件环境 → 同步环境」（MCP 的 `reload_plugin_environment`）重新解算一次即可；通过插件市场安装/更新时该步骤会自动执行。
 
 ### 9.2 启动与驱动界面
 

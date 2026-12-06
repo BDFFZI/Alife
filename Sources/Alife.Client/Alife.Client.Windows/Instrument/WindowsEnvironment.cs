@@ -1,4 +1,6 @@
 using System.Collections;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
 using Alife.Foundation;
 
 namespace Alife.Client;
@@ -10,6 +12,7 @@ class WindowsEnvironment(IAlifeFoundation alifeFoundation)
 {
     public bool IsVCRedistReady { get; private set; }
     public bool IsPythonReady { get; private set; }
+    public bool IsPipReady { get; private set; }
     public bool IsCudaReady { get; private set; }
 
     public IReadOnlyList<EnvironmentItem> GetEnvironmentItems()
@@ -18,12 +21,14 @@ class WindowsEnvironment(IAlifeFoundation alifeFoundation)
         return [
             new("vcredist", "VC++ 运行库", IsVCRedistReady, true),
             new("python", "Python 3.12", IsPythonReady, true),
+            new("pip", "pip", IsPipReady, true),
             new("cuda", "CUDA (需 NVIDIA 显卡支持)", IsCudaReady, false),
         ];
     }
     public Task InstallEnvironmentAsync(string id, IProgress<string>? progress = null) => id switch {
         "vcredist" => InstallVCppRedistAsync(progress),
         "python" => InstallPythonAsync(progress),
+        "pip" => InstallPipAsync(progress),
         "cuda" => Task.Run(() => InstallCuda(progress)),
         _ => throw new ArgumentException("Unknown environment item.", nameof(id)),
     };
@@ -40,53 +45,34 @@ class WindowsEnvironment(IAlifeFoundation alifeFoundation)
             IsVCRedistReady = File.Exists(path);
         }
 
-        //检查python
+        //检查python和pip
         {
-            string? pythonDir = FindPythonDir();
-            if (pythonDir != null)
+            string? pythonDirectory = FindPythonDirectory();
+            if (pythonDirectory == null)
             {
-                string path = Environment.GetEnvironmentVariable("PATH") ?? "";
-                Environment.SetEnvironmentVariable("PATH", $"{pythonDir}{Path.PathSeparator}{path}");
-                IsPythonReady = true;
+                IsPythonReady = false;
+                IsPipReady = false;
             }
             else
             {
-                IsPythonReady = false;
-            }
+                string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+                Environment.SetEnvironmentVariable("PATH", $"{pythonDirectory}{Path.PathSeparator}{path}");
+                IsPythonReady = true;
 
-            string? FindPythonDir()
-            {
-                //优先使用 Runtime 中的沙盒 python
-                string runtimePy = Path.Combine(alifeFoundation.RuntimeFolderPath, "Python312");
-                if (File.Exists(Path.Combine(runtimePy, "python.exe")))
-                    return runtimePy;
-
-                //否则尝试使用环境中的 Python
-                string? paths = Environment.GetEnvironmentVariable("Path");
-                if (paths != null)
-                {
-                    foreach (var path in paths.Split(";"))
-                    {
-                        if (path.Contains("WindowsApps"))
-                            continue; //避开微软的假python
-                        if (File.Exists(Path.Combine(path, "python.exe")))
-                            return path;
-                    }
-                }
-
-                return null;
+                string pythonExecutable = Path.Combine(pythonDirectory, "python.exe");
+                IsPipReady = WindowsCommand.Run(pythonExecutable, "-m pip --version").ExitCode == 0;
             }
         }
 
         //检查cuda
         {
-            if (IsPythonReady == false)
+            if (IsPythonReady == false || IsPipReady == false)
             {
                 IsCudaReady = false;
             }
             else
             {
-                string output = WindowsCommand.Run("python", "-c \"import torch; print(torch.version.cuda or 'none')\"").StandardOutput;
+                string output = WindowsCommand.Run(GetPythonExecutable(), "-c \"import torch; print(torch.version.cuda or 'none')\"").StandardOutput;
                 IsCudaReady = output.Contains("12.");
             }
         }
@@ -123,34 +109,114 @@ class WindowsEnvironment(IAlifeFoundation alifeFoundation)
             await File.WriteAllTextAsync(pthFile, content);
         }
 
-        string pyExe = Path.Combine(pyDir, "python.exe");
+        progress?.Report("Python 3.12 安装完成");
+    }
+    public async Task InstallPipAsync(IProgress<string>? progress = null)
+    {
+        string pythonDirectory = FindPythonDirectory() ?? throw new InvalidOperationException("请先安装 Python");
+        string pyExe = Path.Combine(pythonDirectory, "python.exe");
 
         progress?.Report("正在安装 pip...");
-        string getPyUrl = "https://bootstrap.pypa.io/get-pip.py";
-        string getPyPath = Path.Combine(AlifePath.TempFolderPath, "get-pip.py");
-        await AlifeUtility.DownloadFileAsync(getPyUrl, getPyPath);
-        WindowsCommand.Run(pyExe, $"\"{getPyPath}\" --no-warn-script-location");
+        string pipWheelPath = Path.Combine(AlifePath.TempFolderPath, "pip.whl");
+        await AlifeUtility.DownloadFileAsync(await GetPipWheelUrlAsync(), pipWheelPath);
+
+        //嵌入版 Python 没有 ensurepip，直接把 pip 解压进 site-packages，只用 `python -m pip` 调用
+        string sitePackages = Path.Combine(pythonDirectory, "Lib", "site-packages");
+        Directory.CreateDirectory(sitePackages);
+        if (Directory.Exists(Path.Combine(sitePackages, "pip")))
+            Directory.Delete(Path.Combine(sitePackages, "pip"), true);
+        foreach (string distInfo in Directory.GetDirectories(sitePackages, "pip-*.dist-info"))
+            Directory.Delete(distInfo, true);
+        await ZipFile.ExtractToDirectoryAsync(pipWheelPath, sitePackages, overwriteFiles: true);
+        File.Delete(pipWheelPath);
+
+        WindowsCommand.CommandResult verifyResult = WindowsCommand.Run(pyExe, "-m pip --version");
+        if (verifyResult.ExitCode != 0)
+            throw new InvalidOperationException($"pip 验证失败（退出码 {verifyResult.ExitCode}）：\n{verifyResult.StandardError}");
 
         progress?.Report("正在安装 setuptools / wheel...");
+        WindowsCommand.CommandResult installResult = WindowsCommand.Run(pyExe,
+            "-m pip install setuptools wheel --quiet --no-warn-script-location --disable-pip-version-check");
+        if (installResult.ExitCode != 0)
+            throw new InvalidOperationException($"setuptools / wheel 安装失败（退出码 {installResult.ExitCode}）：\n{installResult.StandardError}");
 
-        WindowsCommand.Run(pyExe, "-m pip install --upgrade pip setuptools wheel --quiet --no-warn-script-location");
-
-        progress?.Report("Python 3.12 安装完成");
+        progress?.Report("pip 安装完成");
     }
     public void InstallCuda(IProgress<string>? progress = null)
     {
         if (IsPythonReady == false)
             throw new InvalidOperationException("请先安装 Python");
+        if (IsPipReady == false)
+            throw new InvalidOperationException("请先安装 pip");
 
         progress?.Report("正在卸载已有 torch...");
-        WindowsCommand.Run("python.exe", "-m pip uninstall torch torchvision -y");
+        WindowsCommand.Run(GetPythonExecutable(), "-m pip uninstall torch torchvision -y");
 
         progress?.Report("正在安装 PyTorch 2.10.0 + CUDA 12.8（可能需要较长时间）...");
         string pytorchIndex = AlifeMirror.TransformUrl("--index-url https://download.pytorch.org/whl/cu128");
         string pipInstall = $"install torch==2.10.0+cu128 torchvision==0.25.0+cu128 {pytorchIndex}";
-        WindowsCommand.Run("python.exe", $"-m pip {pipInstall}");
+        WindowsCommand.Run(GetPythonExecutable(), $"-m pip {pipInstall}", line => progress?.Report(line));
 
         progress?.Report("CUDA 安装完成");
+    }
+
+    string GetPythonExecutable()
+    {
+        string? pythonDirectory = FindPythonDirectory();
+        if (pythonDirectory == null)
+            throw new InvalidOperationException("请先安装 Python");
+        return Path.Combine(pythonDirectory, "python.exe");
+    }
+
+    /// <summary>
+    /// 官方 get-pip.py 的下载地址国内经常超时，改为从当前配置的 PyPI 索引取最新的纯 Python pip wheel，
+    /// 索引默认是新手流程里配置的阿里云镜像。
+    /// </summary>
+    async Task<string> GetPipWheelUrlAsync()
+    {
+        string indexUrl = AlifeMirror.MirrorEnvironmentVariables.TryGetValue("PIP_INDEX_URL", out string? configuredIndexUrl)
+            ? configuredIndexUrl
+            : "https://pypi.org/simple/";
+        string pageUrl = $"{indexUrl.TrimEnd('/')}/pip/";
+
+        string html = await AlifeUtility.FetchStringAsync(pageUrl);
+        Version latestVersion = new(0, 0);
+        string? latestUrl = null;
+        foreach (Match match in Regex.Matches(html, "href=\"(?<path>[^\"]+/pip-(?<version>\\d+(\\.\\d+)*)-py3-none-any\\.whl)[^\"]*\""))
+        {
+            Version version = Version.Parse(match.Groups["version"].Value);
+            if (version <= latestVersion)
+                continue;
+            latestVersion = version;
+            latestUrl = new Uri(new Uri(pageUrl), match.Groups["path"].Value).AbsoluteUri;
+        }
+
+        if (latestUrl == null)
+            throw new InvalidOperationException($"未在 {pageUrl} 找到可用的 pip 安装包");
+        return latestUrl;
+    }
+
+    string? FindPythonDirectory()
+    {
+        //优先使用 Runtime 中的沙盒 python
+        string runtimePy = Path.Combine(alifeFoundation.RuntimeFolderPath, "Python312");
+        if (File.Exists(Path.Combine(runtimePy, "python.exe")))
+            return runtimePy;
+
+        //否则尝试使用环境中的 Python
+        string? paths = Environment.GetEnvironmentVariable("Path");
+        if (paths != null)
+        {
+            foreach (string path in paths.Split(";"))
+            {
+                if (path.Contains("WindowsApps"))
+                    continue; //避开微软的假python
+                if (File.Exists(Path.Combine(path, "python.exe")))
+                    return path;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

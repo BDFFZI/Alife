@@ -6,7 +6,7 @@ namespace Alife.Client.Android;
 
 sealed class AndroidPipEnvironmentInstaller(IAlifeFoundation foundation) : PipEnvironmentInstaller
 {
-    protected override async Task InstallRequirements(IList<KeyValuePair<string, string>> items)
+    protected override async Task InstallRequirements(IList<KeyValuePair<string, string>> items, IProgress<string>? progress)
     {
         if (items.Count == 0)
             return;
@@ -26,6 +26,7 @@ sealed class AndroidPipEnvironmentInstaller(IAlifeFoundation foundation) : PipEn
         string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(requirements));
         string requirementsPath = Path.Combine(ShizukuBridge.PythonRoot, "PipPackages.txt").Replace('\\', '/');
 
+        progress?.Report($"正在安装 Python 依赖：{string.Join("、", items.Select(package => package.Key))}");
         ShizukuShellResult writeResult = await ShizukuBridge.ExecuteAsync(
             $"echo '{encoded}' | base64 -d > '{requirementsPath}'");
         if (writeResult.ExitCode != 0)
