@@ -27,6 +27,10 @@ public static partial class AudioRecording
     public static Task EnsureMicrophoneAvailableAsync(CancellationToken cancellationToken = default)
         => MicrophoneStream.EnsureAvailableAsync(cancellationToken);
 
+    internal static partial void SetPlaybackReference(float[] pcm);
+
+    internal static partial void ClearPlaybackReference();
+
     sealed partial class AudioStream
     {
         public AudioStream(RecordingSource source)
@@ -175,7 +179,7 @@ public static partial class AudioRecording
         /// <summary>开始录音。</summary>
         /// <param name="cancellationToken">取消启动（主要供 Android 权限流程使用）。</param>
         private partial Task StartAsync(CancellationToken cancellationToken = default);
-        private partial void Stop();
+        internal partial void Stop();
     }
 
     static readonly AudioStream SystemStream = new(RecordingSource.System);

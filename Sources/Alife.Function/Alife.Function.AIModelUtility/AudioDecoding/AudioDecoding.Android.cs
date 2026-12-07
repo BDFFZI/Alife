@@ -7,7 +7,7 @@ using Android.Media;
 using Java.Nio;
 using Stream = System.IO.Stream;
 
-namespace Alife.Function.Auditory;
+namespace Alife.Function.AIModelUtility;
 
 public static partial class AudioDecoding
 {
@@ -20,10 +20,10 @@ public static partial class AudioDecoding
         using (FileStream file = File.OpenRead(filePath))
         using (BinaryReader binary = new(file))
         {
-            if (file.Length >= 12 && new string(binary.ReadChars(4)) == "RIFF")
+            if (file.Length >= 12 && ReadFourCc(binary) == "RIFF")
             {
                 binary.ReadInt32();
-                if (new string(binary.ReadChars(4)) == "WAVE")
+                if (ReadFourCc(binary) == "WAVE")
                     return DecodeWave(binary);
             }
         }
@@ -148,7 +148,7 @@ public static partial class AudioDecoding
 
         while (file.Position + 8 <= file.Length)
         {
-            string id = new(reader.ReadChars(4));
+            string id = ReadFourCc(reader);
             uint length = reader.ReadUInt32();
             long next = file.Position + length + (length % 2);
             if (next > file.Length + 1)
@@ -181,6 +181,12 @@ public static partial class AudioDecoding
         List<float> result = new();
         Append(pcm, encoding, rate, new StreamingResampler(rate, channels), result);
         return result.ToArray();
+    }
+
+    static string ReadFourCc(BinaryReader reader)
+    {
+        byte[] bytes = reader.ReadBytes(4);
+        return bytes.Length == 4 ? System.Text.Encoding.ASCII.GetString(bytes) : string.Empty;
     }
 
     static void Append(byte[] bytes, int encoding, int rate, StreamingResampler resampler, List<float> result)

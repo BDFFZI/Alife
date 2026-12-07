@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using Alife.Foundation;
 
-namespace Alife.Function.Auditory;
+namespace Alife.Function.AIModelUtility;
 
 /// <summary>
 /// 音频解码工具：将任意音频格式（wav/mp3/amr/m4a 等）以及微信/QQ语音（SILK v3）解码为 16kHz 单声道 float 采样序列。

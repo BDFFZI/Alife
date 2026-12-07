@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Alife.Foundation;
-using Alife.Function.Auditory;
+using Alife.Function.AIModelUtility;
 
 namespace Alife.Function.GameCompanion;
 

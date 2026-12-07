@@ -1,11 +1,16 @@
 @namespace Alife.Function.TokenStatistics
+@using System.Threading
 @using Alife.Framework
+@using Microsoft.JSInterop
 @using AntDesign
 @inject IServiceProvider ServiceProvider
+@inject IJSRuntime JsRuntime
+
+@implements IAsyncDisposable
 
 @attribute [SystemMenu("Token统计","bar-chart")]
 
-<div class="ts-page">
+<div class="@(isLoading ? "ts-page ts-page-loading" : "ts-page")" id="@pageElementId">
     <div class="ts-head">
         <div class="ts-head-main">
             <div class="ts-title">Token 统计</div>
@@ -16,13 +21,25 @@
             <Select TItemValue="string" TItem="string"
                     DataSource="@characters"
                     @bind-Value="selectedCharacter"
-                    @bind-Value:after="OnCharacterChanged"
+                    @bind-Value:after="OnCharacterChangedAsync"
                     Placeholder="选择角色"
                     Style="width: 160px;"/>
-            <Button Icon="@IconType.Outline.Reload" OnClick="@Reload">刷新</Button>
+            <Button Icon="@IconType.Outline.Reload" OnClick="@ReloadAsync" Loading="@isLoading">刷新</Button>
         </div>
     </div>
 
+    @if (isLoading)
+    {
+        <div class="ts-load-card">
+            <div class="ts-load-head">
+                <span>@loadStage</span>
+                <span>@loadPercent%</span>
+            </div>
+            <Progress Percent="@loadPercent" Status="@ProgressStatus.Active" ShowInfo="false"/>
+        </div>
+    }
+
+    <Spin Spinning="@isLoading">
     @if (characters.Count == 0)
     {
         <div class="ts-empty">
@@ -46,14 +63,14 @@
                 <div class="ts-pc-row">
                     <div class="ts-pc-label">当前配置</div>
                     <div class="ts-pc-value">
-                        <RadioGroup TValue="string" Value="@selectedProfileId" ValueChanged="@OnProfileChanged" ButtonStyle="@RadioButtonStyle.Solid">
+                        <RadioGroup TValue="string" Value="@selectedProfileId" ValueChanged="@OnProfileChangedAsync" ButtonStyle="@RadioButtonStyle.Solid">
                             @foreach (var profile in priceProfiles)
                             {
                                 <Radio RadioButton Value="@profile.Id">@profile.Name</Radio>
                             }
                         </RadioGroup>
-                        <Button Size="@ButtonSize.Small" OnClick="DuplicateProfile">复制当前</Button>
-                        <Button Size="@ButtonSize.Small" OnClick="DeleteProfile" Disabled="@priceProfile.IsDefault">删除</Button>
+                        <Button Size="@ButtonSize.Small" OnClick="DuplicateProfileAsync">复制当前</Button>
+                        <Button Size="@ButtonSize.Small" OnClick="DeleteProfileAsync" Disabled="@priceProfile.IsDefault">删除</Button>
                     </div>
                 </div>
 
@@ -150,8 +167,8 @@
                     </div>
 
                     <div class="ts-pc-actions">
-                        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="SavePriceProfile">保存并重算</Button>
-                        <Button Size="@ButtonSize.Small" OnClick="ResetPriceProfile" Disabled="@(!priceProfile.IsDefault)">恢复内置默认</Button>
+                        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="SavePriceProfileAsync">保存并重算</Button>
+                        <Button Size="@ButtonSize.Small" OnClick="ResetPriceProfileAsync" Disabled="@(!priceProfile.IsDefault)">恢复内置默认</Button>
                         <div style="flex:1;"></div>
                         <span class="ts-pc-hint">节假日：@holidayStatus</span>
                         <Button Size="@ButtonSize.Small" OnClick="RefreshHolidays">刷新节假日</Button>
@@ -187,24 +204,24 @@
         <div class="ts-toolbar">
             <div class="ts-tool-group">
                 <span class="ts-label">基准日</span>
-                <DatePicker TValue="DateTime?" Value="@RangeAnchorDate" ValueChanged="@OnRangeAnchorChanged"
+                <DatePicker TValue="DateTime?" Value="@RangeAnchorDate" ValueChanged="@OnRangeAnchorChangedAsync"
                             Format="yyyy-MM-dd" Style="width: 150px;" />
             </div>
 
             <div class="ts-tool-group">
                 <span class="ts-label">跨度</span>
-                <RadioGroup TValue="int" Value="@spanDays" ValueChanged="@(OnSpanDaysChanged)" ButtonStyle="@RadioButtonStyle.Solid">
+                <RadioGroup TValue="int" Value="@spanDays" ValueChanged="@OnSpanDaysChangedAsync" ButtonStyle="@RadioButtonStyle.Solid">
                     <Radio RadioButton Value="1">1 天</Radio>
                     <Radio RadioButton Value="7">7 天</Radio>
                     <Radio RadioButton Value="30">30 天</Radio>
                 </RadioGroup>
-                <InputNumber TValue="int" Min="1" Max="365" @bind-Value="SpanInput" Style="width: 88px;" />
+                <InputNumber TValue="int" Min="1" Max="365" Value="@spanDays" ValueChanged="@OnSpanDaysChangedAsync" Style="width: 88px;" />
                 <span class="ts-label">天</span>
             </div>
 
             <div class="ts-tool-group">
-                <Button Size="@ButtonSize.Small" OnClick="PagePreviousRange">上一段</Button>
-                <Button Size="@ButtonSize.Small" OnClick="PageNextRange" Disabled="@(!CanPageNext)">下一段</Button>
+                <Button Size="@ButtonSize.Small" OnClick="PagePreviousRangeAsync">上一段</Button>
+                <Button Size="@ButtonSize.Small" OnClick="PageNextRangeAsync" Disabled="@(!CanPageNext)">下一段</Button>
             </div>
 
             <div class="ts-tool-group">
@@ -216,10 +233,10 @@
                 <div class="ts-record-range-head">
                     <span class="ts-label">时间区间</span>
                     <span class="ts-record-range-text">@recordsFrom.ToString("MM-dd HH:mm") ~ @recordsTo.ToString("MM-dd HH:mm")</span>
-                    <Button Size="@ButtonSize.Small" OnClick="ResetRecordRange">重置</Button>
+                    <Button Size="@ButtonSize.Small" OnClick="ResetRecordRangeAsync">重置</Button>
                 </div>
                 <Slider TValue="(double, double)" Range="true" Min="0" Max="1000" Step="1"
-                        Value="@recordRange" OnAfterChange="@OnRecordRangeChanged" TipFormatter="@FormatRangeTip" />
+                        Value="@recordRange" OnAfterChange="@OnRecordRangeChangedAsync" TipFormatter="@FormatRangeTip" />
                 <div class="ts-slider-scale">
                     <span>@viewFrom.ToString("MM-dd HH:mm")</span>
                     <span>@SliderMidTime.ToString("MM-dd HH:mm")</span>
@@ -240,7 +257,7 @@
                         <text>当前区间有 @rangeRecordCount 条记录，但被当前下钻条件排除了。</text>
                         @if (dominantTagFilter != null || dominantFuncFilter != null)
                         {
-                            <Button Size="@ButtonSize.Small" OnClick="ClearDominantFilter">清除下钻</Button>
+                            <Button Size="@ButtonSize.Small" OnClick="ClearDominantFilterAsync">清除下钻</Button>
                         }
                     }
                     else
@@ -303,7 +320,7 @@
                             @foreach (var bucket in buckets)
                             {
                                 <div class="ts-bar-col">
-                                    <Button Class="ts-bar-hit" Type="@ButtonType.Text" OnClick="@(() => FocusBucket(bucket))" />
+                                    <Button Class="ts-bar-hit" Type="@ButtonType.Text" OnClick="@(() => FocusBucketAsync(bucket))" />
                                     <div class="ts-bar-holder">
                                         @foreach (var series in ActiveSeries)
                                         {
@@ -387,7 +404,7 @@
                                     @foreach (string name in knownNames)
                                     {
                                         <Button Size="@ButtonSize.Small" Class="@ChipClass(!IsExcluded(name))"
-                                                OnClick="@(() => SetExcluded(name, IsExcluded(name)))">@name</Button>
+                                                OnClick="@(() => SetExcludedAsync(name, IsExcluded(name)))">@name</Button>
                                     }
                                 </div>
                             </div>
@@ -403,7 +420,7 @@
                                         @foreach (string baseName in parameterizedNames)
                                         {
                                             <Button Size="@ButtonSize.Small" Class="@ChipClass(ignoredParamNames.Contains(baseName))"
-                                                    OnClick="@(() => SetIgnoreParams(baseName, !ignoredParamNames.Contains(baseName)))">@baseName</Button>
+                                                    OnClick="@(() => SetIgnoreParamsAsync(baseName, !ignoredParamNames.Contains(baseName)))">@baseName</Button>
                                         }
                                     </div>
                                 </div>
@@ -423,7 +440,7 @@
                 {
                     <span class="ts-scope-dot">·</span>
                     <span class="ts-scope-drill">下钻：@(dominantTagFilter ?? dominantFuncFilter)</span>
-                    <Button Size="@ButtonSize.Small" Type="@ButtonType.Link" Style="padding:0;" OnClick="ClearDominantFilter">清除</Button>
+                    <Button Size="@ButtonSize.Small" Type="@ButtonType.Link" Style="padding:0;" OnClick="ClearDominantFilterAsync">清除</Button>
                 }
             </div>
         </div>
@@ -508,7 +525,7 @@
                                             <td class="ts-rank-idx">@view.Rank</td>
                                             <td>
                                                 <Button Type="@ButtonType.Link" Size="@ButtonSize.Small" Style="padding:0; height:auto;"
-                                                        OnClick="@(() => OnRankClicked(group.Kind, row.Name))">
+                                                        OnClick="@(() => OnRankClickedAsync(group.Kind, row.Name))">
                                                     @row.Name
                                                 </Button>
                                                 <div class="ts-rank-bar">
@@ -584,7 +601,7 @@
                         {
                             <Tag Color="@("green")">函数 · @dominantFuncFilter</Tag>
                         }
-                        <Button Size="@ButtonSize.Small" OnClick="ClearDominantFilter">清除筛选</Button>
+                        <Button Size="@ButtonSize.Small" OnClick="ClearDominantFilterAsync">清除筛选</Button>
                     </div>
                 }
 
@@ -749,6 +766,7 @@
             </div>
         }
     }
+    </Spin>
 </div>
 
 <style>
@@ -762,6 +780,10 @@
         overflow-y: auto;
         overflow-x: hidden;
         background: var(--alife-bg-layout);
+    }
+
+    .ts-page-loading {
+        cursor: progress;
     }
 
     .ts-head {
@@ -802,6 +824,28 @@
         display: flex;
         align-items: center;
         gap: 8px;
+    }
+
+    .ts-load-card {
+        position: sticky;
+        top: 12px;
+        z-index: 20;
+        background: var(--alife-bg-container);
+        border: 1px solid var(--alife-primary-border);
+        border-radius: 10px;
+        padding: 10px 14px;
+        margin-bottom: 12px;
+        box-shadow: var(--alife-shadow-float);
+    }
+
+    .ts-load-head {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+        font-size: 12px;
+        color: var(--alife-text-secondary);
+        font-variant-numeric: tabular-nums;
     }
 
     .ts-label {
@@ -1938,6 +1982,26 @@
 </style>
 
 @code {
+    const string VisibilityScript = """
+        window.__tokenStatsVisibility = {
+            watch: function(id, dotNetRef) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                window.__tokenStatsObservers = window.__tokenStatsObservers || {};
+                window.__tokenStatsObservers[id]?.disconnect();
+                const observer = new IntersectionObserver(function(entries) {
+                    dotNetRef.invokeMethodAsync('OnPageVisibilityChanged', entries[0].isIntersecting);
+                }, { threshold: 0.01 });
+                observer.observe(el);
+                window.__tokenStatsObservers[id] = observer;
+            },
+            unwatch: function(id) {
+                window.__tokenStatsObservers?.[id]?.disconnect();
+                if (window.__tokenStatsObservers) delete window.__tokenStatsObservers[id];
+            }
+        };
+        """;
+
     const int DefaultPageSize = 20;
 
     readonly List<string> characters = new();
@@ -1956,9 +2020,19 @@
     // 对话记录排序：time（默认，按时间正序）/ cost（按开销降序）
     string recordSortMode = "time";
 
-
-
     TokenStatisticsService? service;
+    readonly string pageElementId = "ts-page-" + Guid.NewGuid().ToString("N");
+    CancellationTokenSource? loadCancellation;
+    DotNetObjectReference<TokenStatsUI>? dotNetRef;
+    int loadVersion;
+    int loadPercent;
+    bool isLoading;
+    bool isDisposed;
+    bool pageVisible = true;
+    bool reloadWhenVisible;
+    string loadStage = "";
+    string lastProgressStage = "";
+    long lastProgressTick;
 
     // 全局价格配置库 + 本角色选用的配置
     List<PriceProfile> priceProfiles = [];
@@ -2038,15 +2112,57 @@
 
 
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-
         ResetExcluded();
         LoadCharacters();
-        ApplyRange();
+        await ApplyRangeAsync();
     }
 
-    void SetIgnoreParams(string baseName, bool ignore)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false)
+            return;
+
+        await JsRuntime.InvokeVoidAsync("eval", VisibilityScript);
+        dotNetRef = DotNetObjectReference.Create(this);
+        await JsRuntime.InvokeVoidAsync("__tokenStatsVisibility.watch", pageElementId, dotNetRef);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        isDisposed = true;
+        loadCancellation?.Cancel();
+        dotNetRef?.Dispose();
+        dotNetRef = null;
+        await JsRuntime.InvokeVoidAsync("__tokenStatsVisibility.unwatch", pageElementId);
+    }
+
+    [JSInvokable]
+    public Task OnPageVisibilityChanged(bool visible)
+    {
+        if (isDisposed)
+            return Task.CompletedTask;
+
+        pageVisible = visible;
+        if (visible == false)
+        {
+            if (isLoading)
+            {
+                reloadWhenVisible = true;
+                loadCancellation?.Cancel();
+            }
+            return Task.CompletedTask;
+        }
+
+        if (reloadWhenVisible == false)
+            return Task.CompletedTask;
+
+        reloadWhenVisible = false;
+        return ReloadAsync();
+    }
+
+    async Task SetIgnoreParamsAsync(string baseName, bool ignore)
     {
         if (ignore)
             ignoredParamNames.Add(baseName);
@@ -2054,7 +2170,7 @@
             ignoredParamNames.Remove(baseName);
 
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
     void ResetExcluded()
@@ -2095,11 +2211,11 @@
         ResetRangeAnchorToLatest();
     }
 
-    void OnCharacterChanged()
+    async Task OnCharacterChangedAsync()
     {
         ResetRangeAnchorToLatest();
         pageIndex = 0;
-        ApplyRange();
+        await ApplyRangeAsync();
     }
 
     /// <summary>默认停在最近有记录的日期；没有记录时退回今天。</summary>
@@ -2118,7 +2234,7 @@
 
 
 
-    void OnRankClicked(string kind, string name)
+    async Task OnRankClickedAsync(string kind, string name)
     {
         if (kind == "tag")
             dominantTagFilter = dominantTagFilter == name ? null : name;
@@ -2126,15 +2242,15 @@
             dominantFuncFilter = dominantFuncFilter == name ? null : name;
 
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
-    void ClearDominantFilter()
+    async Task ClearDominantFilterAsync()
     {
         dominantTagFilter = null;
         dominantFuncFilter = null;
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
     void ToggleTurn(string id)
@@ -2166,7 +2282,7 @@
         return time.ToString("MM-dd HH:mm");
     }
 
-    void OnRecordRangeChanged((double, double) value)
+    async Task OnRecordRangeChangedAsync((double, double) value)
     {
         double low = Math.Clamp(value.Item1, 0, 999);
         double high = Math.Clamp(value.Item2, 1, 1000);
@@ -2175,19 +2291,19 @@
         recordRange = (low, high);
         ApplyRecordRange();
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
-    void ResetRecordRange()
+    async Task ResetRecordRangeAsync()
     {
         recordRange = (0, 1000);
         ApplyRecordRange();
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
     /// <summary>点击柱状图：把时间区间收紧到被点击柱子的那一段。</summary>
-    void FocusBucket(TokenStatisticsService.Bucket bucket)
+    async Task FocusBucketAsync(TokenStatisticsService.Bucket bucket)
     {
         long totalTicks = viewTo.UtcTicks - viewFrom.UtcTicks;
         if (totalTicks <= 0)
@@ -2198,7 +2314,7 @@
         recordRange = (Math.Clamp(low, 0, 1000), Math.Clamp(high, 0, 1000));
         ApplyRecordRange();
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
     void ApplyRecordRange()
@@ -2216,7 +2332,7 @@
         SlicePage();
     }
 
-    void SetExcluded(string name, bool included)
+    async Task SetExcludedAsync(string name, bool included)
     {
         // 用完整名（源(BrowserService)），不截成基础名（源），否则会连带排除同类全部来源
         string key = name;
@@ -2225,7 +2341,7 @@
         else
             excludedNames.Add(key);
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
     bool IsExcluded(string name) => excludedNames.Contains(name);
@@ -2255,17 +2371,6 @@
     /// <summary>跨度（天）：从基准日往前回溯的天数。</summary>
     int spanDays = 1;
 
-    /// <summary>跨度输入框：直接改数字即生效，与预设按钮共用同一套逻辑。</summary>
-    int SpanInput
-    {
-        get => spanDays;
-        set
-        {
-            if (value > 0 && value != spanDays)
-                ChangeSpan(value);
-        }
-    }
-
     DateTime? RangeAnchorDate => rangeAnchor;
 
     /// <summary>窗口左端（含当日）。</summary>
@@ -2282,48 +2387,48 @@
         ? RangeText
         : $"{recordsFrom:MM-dd HH:mm} ~ {recordsTo:MM-dd HH:mm}";
 
-    void OnRangeAnchorChanged(DateTime? value)
+    async Task OnRangeAnchorChangedAsync(DateTime? value)
     {
         if (value.HasValue == false)
             return;
         rangeAnchor = value.Value.Date;
-        ApplyRange();
+        await ApplyRangeAsync();
     }
 
     /// <summary>切换跨度时基准日不动，窗口往前扩张/收缩。</summary>
-    void OnSpanDaysChanged(int value) => ChangeSpan(value);
+    async Task OnSpanDaysChangedAsync(int value) => await ChangeSpanAsync(value);
 
-    void ChangeSpan(int days)
+    async Task ChangeSpanAsync(int days)
     {
         spanDays = Math.Clamp(days, 1, 365);
-        ApplyRange();
+        await ApplyRangeAsync();
     }
 
-    void PagePreviousRange()
+    async Task PagePreviousRangeAsync()
     {
         rangeAnchor = rangeAnchor.AddDays(-spanDays);
-        ApplyRange();
+        await ApplyRangeAsync();
     }
 
-    void PageNextRange()
+    async Task PageNextRangeAsync()
     {
         if (CanPageNext == false)
             return;
         rangeAnchor = rangeAnchor.AddDays(spanDays);
         if (rangeAnchor.Date > latestRecordDate)
             rangeAnchor = latestRecordDate;
-        ApplyRange();
+        await ApplyRangeAsync();
     }
 
     /// <summary>按当前基准日与跨度重算查询窗口，并把记录区间滑块复位。</summary>
-    void ApplyRange()
+    async Task ApplyRangeAsync()
     {
         DateTimeOffset now = DateTimeOffset.Now;
         viewFrom = new DateTimeOffset(WindowStartDate, now.Offset);
         viewTo = new DateTimeOffset(rangeAnchor.AddDays(1), now.Offset);
         recordRange = (0, 1000);
         pageIndex = 0;
-        Reload();
+        await ReloadAsync();
     }
 
     /// <summary>当前窗口覆盖到的年份（含今年与去年），节假日按需加载。</summary>
@@ -2351,8 +2456,8 @@
                 return;
             holidayCalendar = calendar;
             UpdateHolidayStatus();
-            Reload();
         });
+        await ReloadAsync();
     }
 
     /// <summary>按需补齐年份；force=true 用于面板上手动刷新。</summary>
@@ -2404,8 +2509,8 @@
 
         await InvokeAsync(() => {
             UpdateHolidayStatus();
-            Reload();
         });
+        await ReloadAsync();
     }
 
     void UpdateHolidayStatus()
@@ -2438,13 +2543,13 @@
         await EnsureHolidayYearsAsync(holidayCharacter, holidayCalendar, force: true);
         await InvokeAsync(() => {
             UpdateHolidayStatus();
-            Reload();
         });
+        await ReloadAsync();
     }
 
     /// <summary>把编辑结果写回全局配置库（所有角色共享），并记住本角色的选择。</summary>
     /// <summary>把编辑结果写回全局配置库（所有角色共享），并记住本角色的选择。</summary>
-    void SavePriceProfile()
+    async Task SavePriceProfileAsync()
     {
         if (string.IsNullOrEmpty(selectedCharacter))
             return;
@@ -2454,11 +2559,11 @@
         TokenPriceStore.SaveProfileId(TokenStatisticsLocator.PriceFileFor(selectedCharacter), priceProfile.Id);
         selectedProfileId = priceProfile.Id;
         priceSnapshot = PriceProfileStore.Serialize(priceProfiles);
-        Reload();
+        await ReloadAsync();
     }
 
     /// <summary>把当前配置恢复成内置默认值（只对两个内置配置有效）。</summary>
-    void ResetPriceProfile()
+    async Task ResetPriceProfileAsync()
     {
         PriceProfile? builtin = PriceProfileStore.CreateDefaults().FirstOrDefault(item => item.Id == priceProfile.Id);
         if (builtin is null)
@@ -2472,11 +2577,11 @@
 
         priceProfile = builtin;
         LoadRuleEdits();
-        SavePriceProfile();
+        await SavePriceProfileAsync();
     }
 
     /// <summary>切换本角色使用的价格配置。</summary>
-    void OnProfileChanged(string profileId)
+    async Task OnProfileChangedAsync(string profileId)
     {
         if (string.IsNullOrEmpty(profileId) || string.IsNullOrEmpty(selectedCharacter))
             return;
@@ -2489,11 +2594,11 @@
         priceProfile = target;
         TokenPriceStore.SaveProfileId(TokenStatisticsLocator.PriceFileFor(selectedCharacter), profileId);
         LoadRuleEdits();
-        Reload();
+        await ReloadAsync();
     }
 
     /// <summary>基于当前配置复制一份新配置（想改价格又不想动内置配置时用）。</summary>
-    void DuplicateProfile()
+    async Task DuplicateProfileAsync()
     {
         PriceProfile copy = new()
         {
@@ -2513,7 +2618,7 @@
         priceProfile = copy;
         selectedProfileId = copy.Id;
         LoadRuleEdits();
-        SavePriceProfile();
+        await SavePriceProfileAsync();
     }
 
     static UnitPrices ClonePrices(UnitPrices source) => new()
@@ -2524,7 +2629,7 @@
     };
 
     /// <summary>删除自定义配置（两个内置配置不可删）。</summary>
-    void DeleteProfile()
+    async Task DeleteProfileAsync()
     {
         if (priceProfile.IsDefault || priceProfiles.Count <= 1)
             return;
@@ -2533,7 +2638,7 @@
         priceProfile = priceProfiles[0];
         selectedProfileId = priceProfile.Id;
         LoadRuleEdits();
-        SavePriceProfile();
+        await SavePriceProfileAsync();
     }
 
     void TogglePriceConfig()
@@ -2696,88 +2801,162 @@
     }
 
 
-    void Reload()
+    async Task ReloadAsync()
     {
-        if (string.IsNullOrEmpty(selectedCharacter))
+        if (string.IsNullOrEmpty(selectedCharacter) || isDisposed)
             return;
-
-        // 全局配置库只读一次；角色切换时重新解析"用的是哪个配置"
-        if (priceProfiles.Count == 0)
-            priceProfiles = TokenStatisticsLocator.LoadPriceProfiles();
-
-        if (string.Equals(priceProfilesCharacter, selectedCharacter, StringComparison.Ordinal) == false)
+        if (pageVisible == false)
         {
-            priceProfilesCharacter = selectedCharacter;
-            priceProfile = TokenStatisticsLocator.ResolvePriceProfile(selectedCharacter, priceProfiles);
-            selectedProfileId = priceProfile.Id;
-            LoadRuleEdits();
+            reloadWhenVisible = true;
+            return;
         }
 
-        if (string.Equals(holidayCharacter, selectedCharacter, StringComparison.Ordinal) == false)
+        CancellationTokenSource cancellation = new();
+        loadCancellation?.Cancel();
+        loadCancellation = cancellation;
+        int version = ++loadVersion;
+        isLoading = true;
+        loadPercent = 0;
+        loadStage = "准备加载";
+        lastProgressStage = "";
+        StateHasChanged();
+
+        try
         {
-            holidayCharacter = selectedCharacter;
-            holidayCalendar = null;
-            holidayStatus = "加载中…";
-            holidayRequestedYears.Remove(selectedCharacter);
-            _ = LoadHolidaysAsync(selectedCharacter);
+            // 全局配置库只读一次；角色切换时重新解析"用的是哪个配置"
+            if (priceProfiles.Count == 0)
+                priceProfiles = TokenStatisticsLocator.LoadPriceProfiles();
+
+            if (string.Equals(priceProfilesCharacter, selectedCharacter, StringComparison.Ordinal) == false)
+            {
+                priceProfilesCharacter = selectedCharacter;
+                priceProfile = TokenStatisticsLocator.ResolvePriceProfile(selectedCharacter, priceProfiles);
+                selectedProfileId = priceProfile.Id;
+                LoadRuleEdits();
+            }
+
+            if (string.Equals(holidayCharacter, selectedCharacter, StringComparison.Ordinal) == false)
+            {
+                holidayCharacter = selectedCharacter;
+                holidayCalendar = null;
+                holidayStatus = "加载中…";
+                holidayRequestedYears.Remove(selectedCharacter);
+                _ = LoadHolidaysAsync(selectedCharacter);
+            }
+
+            TokenStatisticsService loadService = TokenStatisticsLocator.CreateService(selectedCharacter, holidayCalendar, priceProfile);
+            service = loadService;
+            _ = EnsureHolidayYearsFromRangeAsync();
+
+            ApplyRecordRange();
+
+            DateTimeOffset currentFrom = recordsFrom;
+            DateTimeOffset currentTo = recordsTo;
+            DateTimeOffset baselineFrom = currentFrom - (currentTo - currentFrom);
+            DateTimeOffset targetFrom = currentFrom.AddDays(-TokenStatisticsDiagnostics.LookbackDays);
+            TagFilter filter = new(excludedNames, ignoredParamNames);
+            IProgress<TokenStatisticsService.LoadProgress> progress = new Progress<TokenStatisticsService.LoadProgress>(value => {
+                _ = InvokeAsync(() => {
+                    if (isDisposed || version != loadVersion || isLoading == false)
+                        return;
+                    long now = Environment.TickCount64;
+                    if (value.Fraction < 1
+                        && string.Equals(value.Stage, lastProgressStage, StringComparison.Ordinal)
+                        && now - lastProgressTick < 100)
+                    {
+                        return;
+                    }
+                    lastProgressTick = now;
+                    lastProgressStage = value.Stage;
+                    loadStage = value.Stage;
+                    loadPercent = (int)Math.Round(value.Fraction * 100);
+                    StateHasChanged();
+                });
+            });
+
+            TokenStatisticsService.LoadResult result = await Task.Run(
+                () => loadService.LoadReport(
+                    currentFrom,
+                    currentTo,
+                    baselineFrom,
+                    targetFrom,
+                    filter,
+                    TokenStatisticsDiagnostics.MinSamplesForTrend,
+                    cancellation.Token,
+                    progress),
+                cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (version != loadVersion || isDisposed)
+                return;
+
+            List<TokenStatisticsService.RecordView> records =
+                [.. result.Views.Where(view => view.Record.Time >= currentFrom && view.Record.Time < currentTo)];
+            rangeRecordCount = records.Count;
+            filteredRecords = ApplyDrill(records);
+
+            summary = new TokenStatisticsService.RangeSummary(
+                filteredRecords.Count,
+                (int)filteredRecords.Sum(view => (long)view.Record.InputTotal),
+                (int)filteredRecords.Sum(view => (long)view.Record.InputCached),
+                (int)filteredRecords.Sum(view => (long)view.Record.OutputTotal),
+                filteredRecords.Sum(view => view.MissCost),
+                filteredRecords.Sum(view => view.HitCost),
+                filteredRecords.Sum(view => view.OutputCost));
+
+            // 给每条记录标上"开销第 N"（按当前筛选结果降序），不再只标前 10 条
+            costRanks.Clear();
+            foreach (TokenStatisticsService.RecordView view in filteredRecords.OrderByDescending(view => view.Cost))
+                costRanks[view.Record.Id] = costRanks.Count + 1;
+
+            knownNames = [.. result.KnownNames];
+            parameterizedNames.Clear();
+            parameterizedNames.AddRange(result.ParameterizedBaseNames);
+
+            long tokens = summary.InputTotal + summary.OutputTotal;
+            long missTokens = summary.InputMissTokens;
+            kpis =
+            [
+                new Kpi("对话条数", summary.ChatCount.ToString("N0"), "时间范围内的对话数"),
+                new Kpi("缓存", summary.InputCached.ToString("N0"),
+                        "¥" + summary.HitCost.ToString("F4") + " · 命中率 " + summary.HitRate.ToString("P1")),
+                new Kpi("输入", missTokens.ToString("N0"),
+                        "¥" + summary.MissCost.ToString("F4") + " · 与缓存各自计费"),
+                new Kpi("输出", summary.OutputTotal.ToString("N0"),
+                        "¥" + summary.OutputCost.ToString("F4") + " · 占总量 " + FormatShare(summary.OutputTotal, tokens)),
+                new Kpi("总花费", "¥" + summary.Cost.ToString("F4"), "平均每次 ¥" + summary.AverageCost.ToString("F5")),
+            ];
+
+            // 与上一段同长度窗口对比；基线与本期使用同一组筛选与下钻。
+            List<TokenStatisticsService.RecordView> baselineRecords = ApplyDrill(
+                result.Views.Where(view => view.Record.Time >= baselineFrom && view.Record.Time < currentFrom));
+
+            insights = TokenStatisticsDiagnostics.Analyze(filteredRecords, baselineRecords, currentTo - currentFrom,
+                time => priceProfile.IsOverridden(time, EffectiveCalendar), holidayStatus, result.HitRateTarget).ToList();
+            BuildRankGroups();
+            RefreshBuckets();
+            SlicePage();
         }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (version == loadVersion && isDisposed == false)
+            {
+                isLoading = false;
+                loadPercent = 100;
+                StateHasChanged();
+                if (reloadWhenVisible && pageVisible)
+                {
+                    reloadWhenVisible = false;
+                    _ = ReloadAsync();
+                }
+            }
 
-        service = TokenStatisticsLocator.CreateService(selectedCharacter, holidayCalendar, priceProfile);
-        _ = EnsureHolidayYearsFromRangeAsync();
-
-        ApplyRecordRange();
-
-        TagFilter filter = new(excludedNames, ignoredParamNames);
-        List<TokenStatisticsService.RecordView> records = service.QueryRecords(recordsFrom, recordsTo, filter).ToList();
-        rangeRecordCount = records.Count;
-        filteredRecords = ApplyDrill(records);
-
-        summary = new TokenStatisticsService.RangeSummary(
-            filteredRecords.Count,
-            (int)filteredRecords.Sum(view => (long)view.Record.InputTotal),
-            (int)filteredRecords.Sum(view => (long)view.Record.InputCached),
-            (int)filteredRecords.Sum(view => (long)view.Record.OutputTotal),
-            filteredRecords.Sum(view => view.MissCost),
-            filteredRecords.Sum(view => view.HitCost),
-            filteredRecords.Sum(view => view.OutputCost));
-
-        // 给每条记录标上"开销第 N"（按当前筛选结果降序），不再只标前 10 条
-        costRanks.Clear();
-        foreach (var view in filteredRecords.OrderByDescending(view => view.Cost))
-            costRanks[view.Record.Id] = costRanks.Count + 1;
-
-        knownNames = [.. service.KnownNames(recordsFrom, recordsTo, filter)];
-        parameterizedNames.Clear();
-        parameterizedNames.AddRange(service.ParameterizedBaseNames(recordsFrom, recordsTo));
-
-        long tokens = summary.InputTotal + summary.OutputTotal;
-        long missTokens = summary.InputMissTokens;
-        kpis =
-        [
-            new Kpi("对话条数", summary.ChatCount.ToString("N0"), "时间范围内的对话数"),
-            new Kpi("缓存", summary.InputCached.ToString("N0"),
-                    "¥" + summary.HitCost.ToString("F4") + " · 命中率 " + summary.HitRate.ToString("P1")),
-            new Kpi("输入", missTokens.ToString("N0"),
-                    "¥" + summary.MissCost.ToString("F4") + " · 与缓存各自计费"),
-            new Kpi("输出", summary.OutputTotal.ToString("N0"),
-                    "¥" + summary.OutputCost.ToString("F4") + " · 占总量 " + FormatShare(summary.OutputTotal, tokens)),
-            new Kpi("总花费", "¥" + summary.Cost.ToString("F4"), "平均每次 ¥" + summary.AverageCost.ToString("F5")),
-        ];
-
-        // 与上一段同长度窗口对比；基线与本期使用同一组筛选与下钻。
-        DateTimeOffset baselineFrom = recordsFrom - (recordsTo - recordsFrom);
-        List<TokenStatisticsService.RecordView> baselineRecords =
-            ApplyDrill(service.QueryRecords(baselineFrom, recordsFrom, filter));
-
-        // "缓存优化空间"的目标值来自历史：近 30 天里样本够、命中率最高的一天
-        TokenStatisticsService.HitRateTarget? hitRateTarget = service.BestDailyHitRate(
-            recordsFrom.AddDays(-TokenStatisticsDiagnostics.LookbackDays), recordsFrom, TokenStatisticsDiagnostics.MinSamplesForTrend);
-
-        insights = TokenStatisticsDiagnostics.Analyze(filteredRecords, baselineRecords, recordsTo - recordsFrom,
-            time => priceProfile.IsOverridden(time, EffectiveCalendar), holidayStatus, hitRateTarget).ToList();
-        BuildRankGroups();
-        RefreshBuckets();
-        SlicePage();
+            cancellation.Dispose();
+            if (ReferenceEquals(loadCancellation, cancellation))
+                loadCancellation = null;
+        }
     }
 
     List<TokenStatisticsService.RecordView> ApplyDrill(IEnumerable<TokenStatisticsService.RecordView> views)

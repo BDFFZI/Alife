@@ -1,4 +1,4 @@
-namespace Alife.Function.Auditory;
+namespace Alife.Function.AIModelUtility;
 
 /// <summary>
 /// 音频解码：将常见音频格式以及微信/QQ 语音解码为 16kHz 单声道 float 采样序列。

@@ -267,7 +267,6 @@ public sealed class AuditoryOverlayWindow(
                 available = true,
                 active = auditoryService.IsRunning,
                 listening = auditoryService.IsListening,
-                temporary = auditoryService.IsTemporaryMicActive,
             },
         });
 

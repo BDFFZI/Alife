@@ -43,7 +43,7 @@ internal static class CharacterChatWindowRegistry
 
     public static bool IsEnabled(string characterName, StorageSystem storageSystem)
     {
-        return storageSystem.GetSetting(EnabledKey(characterName), false);
+        return storageSystem.GetSetting(EnabledKey(characterName), true);
     }
 
     public static async Task SetEnabledAsync(

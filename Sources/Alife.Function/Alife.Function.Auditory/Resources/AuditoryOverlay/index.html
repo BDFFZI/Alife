@@ -197,15 +197,6 @@
                         0 0 8px var(--accent-glow);
         }
 
-        .orb.temporary,
-        .orb.holding {
-            color: var(--warning);
-            background: var(--warning-bg);
-            border-color: var(--warning-border);
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32),
-                        0 0 8px var(--warning-glow);
-        }
-
         .orb.error {
             color: var(--danger);
             background: var(--danger-bg);
@@ -253,7 +244,6 @@
         const post = data => bridge?.postMessage(data);
         const dock = document.querySelector('[data-drag]');
         const gripAvatar = document.getElementById('gripAvatar');
-        const longPressDelay = 350;
         const channels = {
             system: { available: false, active: false },
             mic: { available: false, active: false }
@@ -284,8 +274,16 @@
             channels[key] = info;
             element.classList.toggle('unavailable', !info.available);
             element.classList.toggle('active', !!info.active);
-            element.classList.toggle('temporary', !!info.temporary);
             element.setAttribute('aria-pressed', info.active ? 'true' : 'false');
+        }
+
+        function toggleChannel(key) {
+            const button = document.querySelector(`.orb[data-target="${key}"]`);
+            const channel = channels[key] || {};
+            const active = !channel.active;
+            channels[key] = { ...channel, active };
+            button?.classList.toggle('active', active);
+            post({ type: active ? 'press' : 'stop', target: key });
         }
 
         bridge?.onMessage(message => {
@@ -306,31 +304,11 @@
         for (const button of document.querySelectorAll('.orb')) {
             const target = button.dataset.target;
             let pointerId = null;
-            let holdTimer = null;
-            let longPress = false;
-            let wasActive = false;
-
-            const clearHold = () => {
-                if (holdTimer !== null) {
-                    clearTimeout(holdTimer);
-                    holdTimer = null;
-                }
-                button.classList.remove('pressed', 'holding');
-            };
 
             const finish = event => {
                 if (pointerId === null || event.pointerId !== pointerId) return;
                 pointerId = null;
-                clearHold();
-
-                if (longPress || wasActive) {
-                    longPress = false;
-                    wasActive = false;
-                    post({ type: 'stop', target });
-                }
-                else {
-                    wasActive = false;
-                }
+                button.classList.remove('pressed');
             };
 
             button.addEventListener('pointerdown', event => {
@@ -339,24 +317,15 @@
                 event.preventDefault();
                 event.stopPropagation();
                 pointerId = event.pointerId;
-                longPress = false;
-                wasActive = !!channels[target]?.active;
                 button.setPointerCapture(event.pointerId);
                 button.classList.add('pressed');
-                post({ type: 'press', target });
-
-                if (!wasActive) {
-                    channels[target] = { ...channels[target], active: true };
-                    button.classList.add('active');
-                }
-
-                holdTimer = setTimeout(() => {
-                    holdTimer = null;
-                    longPress = true;
-                    button.classList.add('holding');
-                }, longPressDelay);
             });
-            button.addEventListener('pointerup', finish);
+            button.addEventListener('pointerup', event => {
+                if (pointerId === null || event.pointerId !== pointerId) return;
+                pointerId = null;
+                button.classList.remove('pressed');
+                toggleChannel(target);
+            });
             button.addEventListener('pointercancel', finish);
             button.addEventListener('lostpointercapture', finish);
             button.addEventListener('contextmenu', event => event.preventDefault());

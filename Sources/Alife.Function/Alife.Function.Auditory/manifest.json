@@ -1,16 +1,15 @@
 {
-  "Version": "5.1.3",
+  "Version": "5.2.0",
   "Dependencies": {
+    "Alife.Function.AIModelUtility": "",
     "Alife.Function.FunctionCaller": "",
-    "Alife.Function.MessageFilter": ""
+    "Alife.Function.MessageFilter": "",
+    "Alife.Function.Speech": ">=5.1.0"
   },
   "Windows": {
     "Environments": {
       "nuget": {
         "NAudio": ">=2.3.0"
-      },
-      "pip": {
-        "imageio-ffmpeg": ""
       }
     }
   }

@@ -299,6 +299,36 @@
             word-break: normal;
         }
 
+        .content.thinking {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+            min-width: 200px;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+        }
+
+        .thinking-preview {
+            position: relative;
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 1.55em;
+            overflow: hidden;
+        }
+
+        .thinking-preview > span {
+            position: absolute;
+            right: 0;
+            top: 0;
+            color: var(--faint);
+        }
+
+        .thinking-elapsed {
+            flex: 0 0 auto;
+            color: var(--faint);
+        }
+
         .composer {
             flex: 0 0 auto;
             position: relative;
@@ -543,6 +573,7 @@
             background: transparent;
             color: var(--muted);
             cursor: pointer;
+            touch-action: none;
             transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
         }
 
@@ -680,13 +711,16 @@
         let noticeTimer = 0;
         let lastSentText = '';
         let voiceAvailable = null;
-        let voiceHolding = false;
         let voicePhase = 'idle';
+        let voicePointerId = null;
+        let voicePressedAt = 0;
+        let voiceWasRecording = false;
         let notice = '';
+        const thinkingStarts = new Map();
 
         function refreshPlaceholder() {
             if (voicePhase === 'recording')
-                inputElement.placeholder = '正在聆听… 松开结束';
+                inputElement.placeholder = '正在聆听… 松开或再次点击结束';
             else if (voicePhase === 'processing')
                 inputElement.placeholder = '识别中…';
             else if (notice)
@@ -747,7 +781,7 @@
             if (state.voiceAvailable !== voiceAvailable) {
                 voiceAvailable = !!state.voiceAvailable;
                 voiceButton.disabled = !voiceAvailable;
-                voiceButton.title = voiceAvailable ? '按住说话' : '未启用听觉模型';
+                voiceButton.title = voiceAvailable ? '按住说话，点按切换' : '未启用听觉模型';
                 refreshPlaceholder();
             }
 
@@ -757,7 +791,17 @@
 
             messagesElement.replaceChildren();
             const fragment = document.createDocumentFragment();
-            for (const message of messages) {
+            for (const [index, message] of messages.entries()) {
+                // 用倒序位置做键：列表只会在尾部追加、从头部裁剪，已有消息的键不会变。
+                const messageKey = messages.length - 1 - index;
+                if (message.fromUser === false && message.inputting && !message.content) {
+                    if (thinkingStarts.has(messageKey) === false)
+                        thinkingStarts.set(messageKey, Date.now());
+                } else {
+                    thinkingStarts.delete(messageKey);
+                }
+                const thinkingStart = thinkingStarts.get(messageKey) ?? 0;
+
                 const row = document.createElement('div');
                 row.className = `row ${message.fromUser ? 'user' : 'ai'}`;
 
@@ -782,9 +826,28 @@
 
                 const bubble = document.createElement('div');
                 bubble.className = 'bubble';
+
                 const content = document.createElement('div');
                 content.className = 'content';
-                content.textContent = message.content || (message.inputting ? '输入中…' : '');
+                if (message.content) {
+                    content.textContent = message.content;
+                } else if (message.inputting) {
+                    content.classList.add('thinking');
+                    if (message.reasoning) {
+                        const preview = document.createElement('span');
+                        preview.className = 'thinking-preview';
+                        const text = document.createElement('span');
+                        text.textContent = message.reasoning;
+                        preview.append(text);
+                        content.append(preview);
+                    } else {
+                        content.textContent = '思考中… ';
+                    }
+                    const elapsed = document.createElement('span');
+                    elapsed.className = 'thinking-elapsed';
+                    elapsed.dataset.start = String(thinkingStart || Date.now());
+                    content.append(elapsed);
+                }
                 bubble.append(content);
 
                 stack.append(meta, bubble);
@@ -792,6 +855,10 @@
                 fragment.append(row);
             }
             messagesElement.append(fragment);
+
+            for (const key of thinkingStarts.keys())
+                if (key >= messages.length)
+                    thinkingStarts.delete(key);
 
             if (stick) {
                 requestAnimationFrame(() => {
@@ -810,15 +877,14 @@
             post({ type: 'send', text });
         }
 
-        function insertVoiceText(text) {
-            if (!text)
-                return;
-            const start = inputElement.selectionStart ?? inputElement.value.length;
-            const end = inputElement.selectionEnd ?? inputElement.value.length;
-            inputElement.setRangeText(text, start, end, 'end');
-            updateSendState();
-            refreshPlaceholder();
+        function updateThinkingElapsed() {
+            for (const elapsed of document.querySelectorAll('.thinking-elapsed')) {
+                const started = Number(elapsed.dataset.start);
+                if (started)
+                    elapsed.textContent = `${Math.max(0, Math.floor((Date.now() - started) / 1000))}s`;
+            }
         }
+        setInterval(updateThinkingElapsed, 1000);
 
         function setVoiceState(state, message) {
             voicePhase = state === 'recording' || state === 'processing' ? state : 'idle';
@@ -829,7 +895,6 @@
             refreshPlaceholder();
 
             if (state === 'error') {
-                voiceHolding = false;
                 showNotice(message || '语音识别失败');
             } else if (message) {
                 showNotice(message);
@@ -977,7 +1042,9 @@
                     setVoiceState(message.state, message.message);
                     break;
                 case 'voice-text':
-                    insertVoiceText(message.text || '');
+                    inputElement.value += message.text;
+                    inputElement.dispatchEvent(new Event('input', { bubbles: true }));
+                    inputElement.scrollTop = inputElement.scrollHeight;
                     break;
             }
         });
@@ -993,28 +1060,49 @@
             sendMessage();
         });
 
+        const VoiceHoldThresholdMs = 350;
+
+        function stopVoice() {
+            setVoiceState('processing');
+            post({ type: 'voice_stop' });
+        }
+
         voiceButton.addEventListener('pointerdown', event => {
-            if (voiceAvailable === false || voiceHolding)
+            if (voiceAvailable === false || voicePhase === 'processing' || voicePointerId !== null)
                 return;
             if (event.pointerType === 'mouse' && event.button !== 0)
                 return;
             event.preventDefault();
-            voiceHolding = true;
+            voicePointerId = event.pointerId;
+            voicePressedAt = Date.now();
+            voiceWasRecording = voicePhase === 'recording';
             voiceButton.setPointerCapture(event.pointerId);
-            setVoiceState('recording');
-            post({ type: 'voice_start' });
+            if (voiceWasRecording === false) {
+                setVoiceState('recording');
+                post({ type: 'voice_start' });
+            }
         });
 
-        const finishVoice = () => {
-            if (voiceHolding === false)
+        function finishVoice(event, cancelled) {
+            if (voicePointerId === null || event.pointerId !== voicePointerId)
                 return;
-            voiceHolding = false;
-            setVoiceState('processing');
-            post({ type: 'voice_stop' });
-        };
-        voiceButton.addEventListener('pointerup', finishVoice);
-        voiceButton.addEventListener('pointercancel', finishVoice);
-        voiceButton.addEventListener('lostpointercapture', finishVoice);
+
+            const pressedFor = Date.now() - voicePressedAt;
+            const wasRecording = voiceWasRecording;
+            voicePointerId = null;
+            voiceWasRecording = false;
+            if (voicePhase !== 'recording')
+                return;
+
+            // 点按开始后松手继续保持识别；再次点按时 wasRecording 为真，松手结束。
+            if (cancelled === false && wasRecording === false && pressedFor < VoiceHoldThresholdMs)
+                return;
+
+            stopVoice();
+        }
+        voiceButton.addEventListener('pointerup', event => finishVoice(event, false));
+        voiceButton.addEventListener('pointercancel', event => finishVoice(event, true));
+        voiceButton.addEventListener('lostpointercapture', event => finishVoice(event, true));
         voiceButton.addEventListener('contextmenu', event => event.preventDefault());
 
         window.addEventListener('contextmenu', event => {

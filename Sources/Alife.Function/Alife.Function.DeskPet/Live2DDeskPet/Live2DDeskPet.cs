@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
+using Alife.Function.Speech;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -59,7 +60,8 @@ public partial class Live2DDeskPet(
     IAlifeApplication alifeApplication,
     PluginSystem pluginSystem,
     StorageSystem storageSystem,
-    ILogger<Live2DDeskPet> logger) :
+    ILogger<Live2DDeskPet> logger,
+    ISpeechService? speechService = null) :
     ChatBehaviour,
     IConfigurable<Live2DDeskPetConfig>,
     IDeskPet
@@ -210,6 +212,8 @@ public partial class Live2DDeskPet(
         services.AddSingleton(Configuration);
         services.AddSingleton(storageSystem);
         services.AddSingleton(alifeApplication);
+        // 语音模块未启用时由 ConstructContainer 传入 null，MouthModule 回落到字幕噪声口型
+        services.AddSingleton<ISpeechService>(_ => speechService!);
         services.AddSingleton(new PetStorageKey(Character.StorageKey));
         services.AddSingleton<PetWindow>();
         services.AddSingleton<InputEventCallback>(text => OnInput?.Invoke(text));

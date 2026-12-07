@@ -1,9 +1,6 @@
 using System;
-#if WINDOWS
-using NAudio.Wave;
-#endif
 
-namespace Alife.Function.Auditory;
+namespace Alife.Function.AIModelUtility;
 
 /// <summary>
 /// 流式采样率转换器：将任意 IEEE float 交错格式（如 48kHz 双声道）实时转换为 16kHz 单声道 float。
@@ -13,10 +10,6 @@ namespace Alife.Function.Auditory;
 /// </summary>
 public class StreamingResampler
 {
-#if WINDOWS
-    public StreamingResampler(WaveFormat inputFormat) : this(inputFormat.SampleRate, inputFormat.Channels) { }
-#endif
-
     public StreamingResampler(int sampleRate, int channelCount)
     {
         if (sampleRate <= 0 || channelCount <= 0) throw new ArgumentOutOfRangeException();

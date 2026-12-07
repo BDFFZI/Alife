@@ -16,11 +16,11 @@ public partial class SpeechService
     private partial void InitializeAudioPlayer()
         => audioPlayer = ChatActivity.Container.Instances.OfType<ISpeechAudioPlayer>().FirstOrDefault();
 
-    private partial float[] CreateEnvelope(string filePath)
+    private partial float[] LoadAudio(string filePath)
     {
         using AudioFileReader reader = new(filePath);
         SpeechSilenceTrimmer silenceTrimmer = new(reader);
-        return silenceTrimmer.GetEnvelope(AudioWindowMs);
+        return silenceTrimmer.GetMono16KPcm();
     }
 
     private partial async Task PlayBufferedAudioAsync(string filePath, CancellationToken cancellationToken)
@@ -32,18 +32,15 @@ public partial class SpeechService
 
         await using AudioFileReader reader = new(filePath); //音频读取
         SpeechSilenceTrimmer silenceTrimmer = new(reader); //音频预处理
-        // 预计算整段音量包络，出声后再连同起跑时间戳一起发布，前端按本机时钟查表驱动口型
-        float[] envelope = silenceTrimmer.GetEnvelope(AudioWindowMs);
+        float[] pcm = silenceTrimmer.GetMono16KPcm();
         using WaveOutEvent speaker = new();
         speaker.Init(silenceTrimmer);
         speaker.PlaybackStopped += OnPlaybackStopped;
         speaker.Play();
         try
         {
-            AudioStarted?.Invoke(new SpeechAudioContext {
-                Envelope = envelope,
-                WindowMs = AudioWindowMs,
-                StartUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            AudioStarted?.Invoke(new SpeechContext {
+                Pcm = pcm
             });
         }
         catch (Exception e)

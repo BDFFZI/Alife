@@ -16,14 +16,9 @@ public partial class AuditoryService
     int pushToTalkUpdating;
     volatile bool pushToTalkHeld;
 
-    private partial bool StartPushToTalkMonitor()
+    private partial void StartPushToTalkMonitor()
     {
-        if (string.IsNullOrWhiteSpace(Configuration.PushToTalkKey) ||
-            Enum.TryParse(Configuration.PushToTalkKey, true, out ConsoleKey _) == false)
-            return false;
-
         pushToTalkTimer ??= new System.Threading.Timer(_ => _ = UpdatePushToTalkAsync(), null, 0, 50);
-        return true;
     }
 
     private partial void StopPushToTalkMonitor()
@@ -33,7 +28,7 @@ public partial class AuditoryService
         if (pushToTalkHeld)
         {
             pushToTalkHeld = false;
-            _ = EndTemporaryMicAsync();
+            StopMicrophoneRecognition();
         }
     }
 
@@ -55,15 +50,15 @@ public partial class AuditoryService
 
             pushToTalkHeld = held;
             if (held)
-                await BeginTemporaryMicAsync();
+                await StartMicrophoneRecognition();
             else
-                await EndTemporaryMicAsync();
+                StopMicrophoneRecognition();
         }
         catch (Exception ex)
         {
             AlifeLog.LogError(ex);
             pushToTalkHeld = false;
-            await EndTemporaryMicAsync();
+            StopMicrophoneRecognition();
         }
         finally
         {

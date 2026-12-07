@@ -379,6 +379,7 @@
         background: var(--alife-bg-container);
         color: var(--alife-text-secondary);
         cursor: pointer;
+        touch-action: none;
         transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
     }
 
@@ -528,7 +529,9 @@
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await EnsureChatScriptAsync();
+        bool isScriptInjected = await EnsureChatScriptAsync();
+        if (isScriptInjected)
+            StateHasChanged();
 
         if (firstRender)
             await JsRuntime.InvokeVoidAsync("__alifeChat.setupStream", "chatBody", streamId);
@@ -562,10 +565,10 @@
     }
 
     /// <summary>聊天行为随插件分发，读取后注入页面；重复加载会保留已有消息流状态。</summary>
-    async Task EnsureChatScriptAsync()
+    async Task<bool> EnsureChatScriptAsync()
     {
         if (isChatScriptReady)
-            return;
+            return false;
 
         string pluginId = PluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(ChatWindowUI))
             ?? throw new InvalidOperationException("无法确定对话看板所属插件");
@@ -573,6 +576,7 @@
         string script = await File.ReadAllTextAsync(scriptPath);
         await JsRuntime.InvokeVoidAsync("eval", script);
         isChatScriptReady = true;
+        return true;
     }
 
     [JSInvokable]
@@ -667,6 +671,7 @@
     Dictionary<string, object?> InputToolParameters() => new() {
         [nameof(ChatInputTool.ChatActivity)] = ChatActivity,
         [nameof(ChatInputTool.AppendText)] = (Func<string, Task>)AppendTextAsync,
+        [nameof(ChatInputTool.AppendInlineText)] = (Func<string, Task>)AppendInlineTextAsync,
     };
 
     async Task OnFloatingWindowChanged(bool enabled)
@@ -715,9 +720,11 @@
     }
     Task AppendTextAsync(string text) =>
         JsRuntime.InvokeVoidAsync("__alifeChat.appendLine", "chatInput", text).AsTask();
+    Task AppendInlineTextAsync(string text) =>
+        JsRuntime.InvokeVoidAsync("__alifeChat.appendText", "chatInput", text).AsTask();
     async Task OnSendClickAsync()
     {
-        // 上传、语音等输入工具只往 DOM 里追加文本，绑定字段要等 keyup 才更新，按钮直接用 DOM 现值。
+        // 上传等输入工具只往 DOM 里追加文本，绑定字段要等 keyup 才更新，按钮直接用 DOM 现值。
         string domInputText = await JsRuntime.InvokeAsync<string>("__alifeChat.readInput", "chatInput");
         await SendAsync(domInputText);
     }

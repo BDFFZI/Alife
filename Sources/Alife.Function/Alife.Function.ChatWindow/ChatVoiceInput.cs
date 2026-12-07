@@ -13,6 +13,8 @@ internal sealed class ChatVoiceInput(Func<IAuditoryModel?> resolveModel) : IAsyn
 {
     public bool IsAvailable => resolveModel() != null;
 
+    public event Action<string>? Recognized;
+
     public async Task StartAsync()
     {
         IAuditoryModel? model = resolveModel();
@@ -26,7 +28,7 @@ internal sealed class ChatVoiceInput(Func<IAuditoryModel?> resolveModel) : IAsyn
                 return;
 
             IAudioRecognizer recognizer = model.CreateAudioRecognizer();
-            VoiceSession created = new(recognizer);
+            VoiceSession created = new(recognizer, text => Recognized?.Invoke(text));
             recognizer.Recognized += created.OnRecognized;
             AudioRecording.MicrophoneAudioAvailable += created.OnWaveform;
             try
@@ -93,7 +95,7 @@ internal sealed class ChatVoiceInput(Func<IAuditoryModel?> resolveModel) : IAsyn
 
     sealed record ActiveSession(VoiceSession Voice, IAuditoryModel Model);
 
-    sealed class VoiceSession(IAudioRecognizer recognizer)
+    sealed class VoiceSession(IAudioRecognizer recognizer, Action<string> recognized)
     {
         public void OnWaveform(float[] samples, int count)
         {
@@ -150,6 +152,8 @@ internal sealed class ChatVoiceInput(Func<IAuditoryModel?> resolveModel) : IAsyn
                     text.Append(' ');
                 text.Append(value);
             }
+
+            recognized(value);
         }
 
         readonly object syncRoot = new();

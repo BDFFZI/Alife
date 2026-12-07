@@ -38,7 +38,7 @@ public class PluginContext(
     /// 当插件增加或插件依赖变更时应调用该函数来同步环境。
     /// 调用后会重新解算环境，卸载多余的插件，并加载新增的插件。
     /// </summary>
-    public async Task<PluginSyncReport> SyncPluginEnvironment(bool reloadEnvironment = true)
+    public async Task<PluginSyncReport> SyncPluginEnvironment(bool reloadEnvironment = true, IProgress<string>? progress = null)
     {
         PluginSyncReport report = new();
 
@@ -100,7 +100,10 @@ public class PluginContext(
 
             //安装环境
             foreach ((string environmentType, List<KeyValuePair<string, string>> environment) in allEnvironments)
-                await environmentInstallers[environmentType].InstallEnvironment(environment);
+            {
+                progress?.Report($"正在安装 {environmentType} 依赖…");
+                await environmentInstallers[environmentType].InstallEnvironment(environment, progress);
+            }
         }
 
         async Task SyncPlugin()
@@ -126,7 +129,10 @@ public class PluginContext(
                 try
                 {
                     if (currentPluginLoadContexts.ContainsKey(pluginId) == false)
+                    {
+                        progress?.Report($"正在编译并加载插件：{pluginId}");
                         await ReloadPluginDll(pluginId);
+                    }
                 }
                 catch (Exception e)
                 {

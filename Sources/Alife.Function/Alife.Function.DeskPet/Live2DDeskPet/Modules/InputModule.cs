@@ -108,7 +108,7 @@ body:hover #input-toggle-btn { opacity:1; }
     readonly InputEventCallback onInput;
     readonly StorageSystem storage;
     readonly string inputEnabledKey;
-    bool inputEnabled = true;
+    bool inputEnabled;
 
     public InputModule(PetWindow bridge, InputEventCallback onInput, StorageSystem storage, PetStorageKey storageKey)
     {
@@ -116,7 +116,7 @@ body:hover #input-toggle-btn { opacity:1; }
         this.onInput = onInput;
         this.storage = storage;
         inputEnabledKey = $"{storageKey.Value}/Live2DDeskPet/InputEnabled";
-        inputEnabled = storage.GetObject(inputEnabledKey, true);
+        inputEnabled = storage.GetObject(inputEnabledKey, false);
         bridge.OnMessage += OnBridgeMessage;
     }
     public void Dispose()

@@ -2,18 +2,20 @@
 @using System.Linq
 @using Alife.Function.Auditory
 @using AntDesign
-@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
 @inherits ChatInputTool
 @attribute [ChatInputTool(Order = 20)]
 @implements IAsyncDisposable
 @inject IMessageService MessageService
+@inject IJSRuntime JsRuntime
 
 <Tooltip Title="@voiceTip">
     <button type="button"
+            @ref="voiceButton"
             class="chat-tool-button @(isRecording ? "recording" : "")"
             aria-label="@voiceTip"
-            disabled="@isProcessing"
-            @onclick="ToggleAsync">
+            aria-pressed="@(isRecording ? "true" : "false")"
+            disabled="@isProcessing">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -27,50 +29,88 @@
 @code {
     bool isRecording;
     bool isProcessing;
+    bool isDisposed;
+    bool isVoiceBound;
+    volatile bool voiceRecognized;
     ChatVoiceInput? voice;
+    DotNetObjectReference<ChatVoiceInputTool>? dotNetRef;
+    ElementReference voiceButton;
 
-    string voiceTip => isProcessing ? "识别中…" : isRecording ? "点击结束并插入识别结果" : "语音输入";
+    string voiceTip => isProcessing ? "识别中…" : isRecording ? "松开或再次点击结束" : "按住说话，点按切换";
     ChatVoiceInput Voice => voice ??= new ChatVoiceInput(ResolveModel);
 
     IAuditoryModel? ResolveModel() =>
         ChatActivity?.Container.Instances.OfType<IAuditoryModel>().FirstOrDefault();
 
-    async Task ToggleAsync()
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (isProcessing)
+        if (isVoiceBound || isDisposed)
             return;
 
-        if (isRecording == false)
+        bool isScriptReady = await JsRuntime.InvokeAsync<bool>("eval", "typeof window.__alifeChat?.setupVoice === 'function'");
+        if (isScriptReady == false)
+            return;
+
+        dotNetRef ??= DotNetObjectReference.Create(this);
+        await JsRuntime.InvokeVoidAsync("__alifeChat.setupVoice", voiceButton, dotNetRef);
+        isVoiceBound = true;
+    }
+
+    [JSInvokable]
+    public async Task<bool> StartVoiceAsync()
+    {
+        if (isDisposed || isProcessing)
+            return false;
+        if (Voice.IsAvailable == false)
         {
-            if (Voice.IsAvailable == false)
-            {
-                MessageService.Warning("未启用听觉模型，请先安装并启用语音识别模型。");
-                return;
-            }
-
-            try
-            {
-                await Voice.StartAsync();
-                isRecording = true;
-            }
-            catch (Exception exception)
-            {
-                MessageService.Error(exception.Message);
-            }
-            return;
+            MessageService.Warning("未启用听觉模型，请先安装并启用语音识别模型。");
+            return false;
         }
+
+        await StartRecordingAsync();
+        return isRecording;
+    }
+
+    [JSInvokable]
+    public Task StopVoiceAsync() => StopRecordingAsync();
+
+    async Task StartRecordingAsync()
+    {
+        if (isRecording)
+            return;
+
+        voiceRecognized = false;
+        Voice.Recognized -= OnRecognized;
+        Voice.Recognized += OnRecognized;
+        isRecording = true;
+        StateHasChanged();
+
+        try
+        {
+            await Voice.StartAsync();
+        }
+        catch (Exception exception)
+        {
+            Voice.Recognized -= OnRecognized;
+            isRecording = false;
+            StateHasChanged();
+            MessageService.Error(exception.Message);
+        }
+    }
+
+    async Task StopRecordingAsync()
+    {
+        if (isRecording == false)
+            return;
 
         isRecording = false;
         isProcessing = true;
         StateHasChanged();
 
+        string text = "";
         try
         {
-            string text = await Voice.StopAsync();
-            if (string.IsNullOrWhiteSpace(text))
-                MessageService.Info("没有识别到语音");
-            else
-                await AppendText(text);
+            text = await Voice.StopAsync();
         }
         catch (Exception exception)
         {
@@ -78,13 +118,60 @@
         }
         finally
         {
+            Voice.Recognized -= OnRecognized;
             isProcessing = false;
+            StateHasChanged();
         }
+
+        if (voiceRecognized == false)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                MessageService.Info("没有识别到语音");
+                return;
+            }
+
+            try
+            {
+                await AppendInlineText(text);
+            }
+            catch (Exception exception)
+            {
+                MessageService.Error(exception.Message);
+            }
+        }
+    }
+
+    void OnRecognized(string text)
+    {
+        if (isDisposed || string.IsNullOrWhiteSpace(text))
+            return;
+
+        voiceRecognized = true;
+        _ = InvokeAsync(async () => {
+            if (isDisposed)
+                return;
+
+            try
+            {
+                await AppendInlineText(text);
+            }
+            catch (Exception exception)
+            {
+                MessageService.Error(exception.Message);
+            }
+        });
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (voice != null)
-            await voice.DisposeAsync();
+        isDisposed = true;
+        dotNetRef?.Dispose();
+        dotNetRef = null;
+        if (voice == null)
+            return;
+
+        voice.Recognized -= OnRecognized;
+        await voice.DisposeAsync();
     }
 }

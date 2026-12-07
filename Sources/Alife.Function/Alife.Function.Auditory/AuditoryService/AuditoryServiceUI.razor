@@ -6,19 +6,14 @@
 @implements IDisposable
 @inject ILogger<AuditoryServiceUI> Logger
 
-<div style="background: var(--alife-bg-subtle); padding: 24px; border-radius: 12px; border: 1px solid var(--alife-border);">
-    <Flex Direction="FlexDirection.Vertical" Gap="@("24")">
-        <div>
-            <Title Level="4" Style="margin-bottom: 16px;">听觉能力</Title>
-        </div>
-
-        <Flex Direction="FlexDirection.Vertical" Gap="@("16")">
-            @if (Module != null)
-            {
-                <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
+<div style="background: var(--alife-bg-container); padding: 20px; border-radius: 8px;">
+    @if (Module != null)
+    {
+        <Card Size="CardSize.Small" Title="运行状态" Style="border-radius: 8px; margin-bottom: 24px;">
+            <Flex Direction="FlexDirection.Vertical" Gap="@("16")">
+                <div>
                     <Flex Direction="FlexDirection.Horizontal" Align="@FlexAlign.Center" Gap="@("8")">
-                        <Switch Checked="@Module.IsRunning"
-                                CheckedChanged="@OnRealtimeToggleChanged"/>
+                        <Switch Checked="@Module.IsRunning" CheckedChanged="@OnRealtimeToggleChanged"/>
                         <Text Strong>麦克风实时识别</Text>
                         @if (Module.IsRunning)
                         {
@@ -32,44 +27,11 @@
                     <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
                         关闭后不再识别和发送；麦克风音频流仍会提供给其他订阅模块。
                     </Text>
-                </Flex>
+                </div>
 
-                <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
-                    <Text Strong>麦克风按键说话</Text>
-                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        控制麦克风识别：选择一个按键，只有按住按键时才识别并发送；留空则不自动识别，由上方开关或悬浮窗控制。音频流本身由声音采集器共享。
-                    </Text>
+                <div>
                     <Flex Direction="FlexDirection.Horizontal" Align="@FlexAlign.Center" Gap="@("8")">
-                        <Select TItemValue="string" TItem="string"
-                                Style="width: 200px;"
-                                @bind-Value="Configuration.PushToTalkKey"
-                                Placeholder="不使用按键说话"
-                                AllowClear>
-                            @foreach (var key in pushToTalkKeys)
-                            {
-                                <SelectOption Value="@key" Label="@key"/>
-                            }
-                        </Select>
-                        @if (Module.Configuration.PushToTalkKey == Configuration.PushToTalkKey && Configuration.PushToTalkKey != null)
-                        {
-                            @if (Module.IsRunning)
-                            {
-                                <Badge Status="BadgeStatus.Processing" Text="麦克风监听中"/>
-                            }
-                            else
-                            {
-                                <Badge Status="BadgeStatus.Default" Text="等待按键"/>
-                            }
-                        }
-                    </Flex>
-                </Flex>
-
-                <Divider Style="margin: 0;"/>
-
-                <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
-                    <Flex Direction="FlexDirection.Horizontal" Align="@FlexAlign.Center" Gap="@("8")">
-                        <Switch Checked="@Module.IsListeningActive"
-                                CheckedChanged="@OnSystemListeningChanged"/>
+                        <Switch Checked="@Module.IsListeningActive" CheckedChanged="@OnSystemListeningChanged"/>
                         <Text Strong>监听系统声音</Text>
                         @if (Module.IsListeningActive)
                         {
@@ -81,20 +43,21 @@
                         }
                     </Flex>
                     <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        识别电脑正在播放的声音，并按推送间隔合并发送给 AI。
+                        识别电脑正在播放的声音，并按下方推送间隔合并发送给 AI。
                     </Text>
                     @if (OperatingSystem.IsAndroid())
                     {
-                        <span style="color: var(--alife-warning); font-size: 12px;">
+                        <div style="color: var(--alife-warning); font-size: 12px;">
                             Android 系统内录必须获得“录屏/投屏”授权，这是系统限制；Windows 不需要。
-                        </span>
+                        </div>
                     }
-                </Flex>
+                </div>
+
+                <Divider Style="margin: 0;"/>
 
                 <Flex Direction="FlexDirection.Horizontal" Align="FlexAlign.Start" Gap="@("24")">
                     <div style="text-align: center; min-width: 130px;">
                         <Progress Type="ProgressType.Circle" Percent="@CountdownPercent" Width="96"
-                                  StrokeColor="@("#1890ff")"
                                   Format="@((_) => FormatCountdown(Module.SecondsUntilNextPush))"/>
                         <Text Type="TextElementType.Secondary" Style="font-size: 12px;">下次推送倒计时</Text>
                     </div>
@@ -112,63 +75,124 @@
                         </Card>
                     </div>
                 </Flex>
-
-                <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
-                    <Text Strong>推送间隔</Text>
-                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        系统声音识别结果先缓存，再按间隔和随机抖动合并推送，避免频繁打扰 AI。
-                    </Text>
-                    <Flex Direction="FlexDirection.Horizontal" Align="@FlexAlign.Center" Gap="@("8")">
-                        <InputNumber @bind-Value="@Configuration.PushIntervalSeconds" Min="1" Step="1"
-                                     Style="width: 140px;"/>
-                        <Text Type="TextElementType.Secondary">秒 ±</Text>
-                        <InputNumber @bind-Value="@Configuration.PushJitterSeconds" Min="0" Step="1"
-                                     Style="width: 140px;"/>
-                        <Text Type="TextElementType.Secondary">秒</Text>
-                    </Flex>
-                </Flex>
-
-                <Divider Style="margin: 0;"/>
-
-                <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
-                    <Text Strong>控制悬浮窗</Text>
-                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        悬浮窗随本模块显示；扬声器按钮控制系统声音识别，麦克风按钮控制麦克风识别。按下立即开始，单击切换开关，长按临时说话、松手关闭。位置异常时可重置。
-                    </Text>
-                    <div>
-                        <Button OnClick="@ResetOverlayWindow">重置悬浮窗位置</Button>
-                    </div>
-                </Flex>
-            }
-
-            <Divider Style="margin: 0;"/>
-
-            <Flex Direction="FlexDirection.Vertical" Gap="@("4")">
-                <Text Strong>回复限定词</Text>
-                <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                    AI回复语音识别消息时，必须包含这些词中的一个，否则会提示回复格式错误。多个标签用逗号分隔。
-                </Text>
-                <Input Value="@string.Join(",", Configuration.ReplyRestrictedWords)"
-                       ValueChanged="@((string value) => OnOutputTagsChanged(value))"
-                       Placeholder="&lt;speak&gt;"
-                       Style="width: 300px;"/>
             </Flex>
-        </Flex>
-    </Flex>
+        </Card>
+    }
+    <Form TModel="AuditoryServiceConfig" Model="@Configuration" Layout="@FormLayout.Vertical">
+        <Title Level="5" Style="margin-top: 8px;">麦克风</Title>
+        <GridRow Gutter="16">
+            <GridCol Span="12">
+                <FormItem Label="按键说话">
+                    <Select TItemValue="string" TItem="string"
+                            Style="width: 100%;"
+                            @bind-Value="Configuration.PushToTalkKey"
+                            Placeholder="不使用按键说话"
+                            AllowClear>
+                        @foreach (var key in pushToTalkKeys)
+                        {
+                            <SelectOption Value="@key" Label="@key"/>
+                        }
+                    </Select>
+                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                        只有按住按键时才识别并发送；留空则不使用按键说话。
+                    </Text>
+                    @if (Module != null && Module.Configuration.PushToTalkKey == Configuration.PushToTalkKey && Configuration.PushToTalkKey != null)
+                    {
+                        @if (Module.IsRunning)
+                        {
+                            <Badge Status="BadgeStatus.Processing" Text="麦克风监听中"/>
+                        }
+                        else
+                        {
+                            <Badge Status="BadgeStatus.Default" Text="等待按键"/>
+                        }
+                    }
+                </FormItem>
+            </GridCol>
+            <GridCol Span="12">
+                <FormItem Label="空闲自动关闭（秒）">
+                    <InputNumber @bind-Value="@Configuration.MicrophoneIdleTimeoutSeconds" Min="0" Step="10"
+                                 Style="width: 100%;"/>
+                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                        连续无识别结果达到该时长后自动关闭麦克风识别；0 表示不自动关闭。
+                    </Text>
+                </FormItem>
+            </GridCol>
+        </GridRow>
+
+        <FormItem Label="语音唤醒词">
+            <Input @bind-Value="Configuration.WakeKeywords" Placeholder="在不在" Style="width: 100%;"/>
+            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                听到唤醒词后自动开启麦克风识别，多个用逗号分隔，留空则关闭唤醒；修改唤醒词后需重载插件生效。
+            </Text>
+        </FormItem>
+
+        <Title Level="5" Style="margin-top: 16px;">系统声音</Title>
+        <GridRow Gutter="16">
+            <GridCol Span="12">
+                <FormItem Label="推送间隔（秒）">
+                    <InputNumber @bind-Value="@Configuration.PushIntervalSeconds" Min="1" Step="1"
+                                 Style="width: 100%;"/>
+                </FormItem>
+            </GridCol>
+            <GridCol Span="12">
+                <FormItem Label="随机抖动（秒）">
+                    <InputNumber @bind-Value="@Configuration.PushJitterSeconds" Min="0" Step="1"
+                                 Style="width: 100%;"/>
+                </FormItem>
+            </GridCol>
+        </GridRow>
+        <Text Type="TextElementType.Secondary" Style="font-size: 12px; margin-top: -8px;">
+            识别结果先缓存，再按间隔和随机抖动合并推送，避免频繁打扰 AI。
+        </Text>
+
+        <Title Level="5" Style="margin-top: 16px;">悬浮窗</Title>
+        <FormItem Label="显示听觉悬浮窗">
+            <Switch Checked="@(Module?.IsOverlayVisible ?? Configuration.ShowOverlay)"
+                    CheckedChanged="@OnOverlayVisibleChanged"/>
+            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                开启后显示控制麦克风和系统声音的悬浮窗，位置异常时可重置。
+            </Text>
+            @if (Module != null)
+            {
+                <div style="margin-top: 8px;">
+                    <Button Disabled="@(Module.IsOverlayVisible == false)" OnClick="@ResetOverlayWindow">重置悬浮窗位置</Button>
+                </div>
+            }
+        </FormItem>
+
+        <Title Level="5" Style="margin-top: 16px;">AI 回复</Title>
+        <FormItem Label="回复限定词">
+            <Input Value="@string.Join(",", Configuration.ReplyRestrictedWords)"
+                   ValueChanged="@((string value) => OnOutputTagsChanged(value))"
+                   Placeholder="&lt;speak&gt;"
+                   Style="width: 100%;"/>
+            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                AI 回复语音识别消息时，必须包含这些词中的一个，否则会提示回复格式错误。多个标签用逗号分隔。
+            </Text>
+        </FormItem>
+    </Form>
 </div>
 
 @code {
     readonly string[] pushToTalkKeys = Enum.GetNames<ConsoleKey>();
     System.Timers.Timer? refreshTimer;
 
-    protected override void OnInitialized()
+    protected override void OnParametersSet()
     {
-        base.OnInitialized();
-        if (Module != null)
-            Module.IsListeningChanged += OnIsListeningChanged;
+        base.OnParametersSet();
 
-        refreshTimer = new System.Timers.Timer(500);
-        refreshTimer.Elapsed += (_, _) => InvokeAsync(StateHasChanged);
+        if (Module == null)
+        {
+            refreshTimer?.Stop();
+            return;
+        }
+
+        if (refreshTimer == null)
+        {
+            refreshTimer = new System.Timers.Timer(500);
+            refreshTimer.Elapsed += (_, _) => InvokeAsync(StateHasChanged);
+        }
         refreshTimer.Start();
     }
 
@@ -188,16 +212,13 @@
 
     string FormatCountdown(double seconds)
     {
+        if (Module?.IsListeningActive != true)
+            return "未监听";
         if (seconds <= 0)
-            return "等待推送";
+            return "待推送";
         if (seconds >= 60)
             return $"{(int)seconds / 60}m{(int)seconds % 60}s";
         return $"{seconds:F0}s";
-    }
-
-    void OnIsListeningChanged(bool isListening)
-    {
-        InvokeAsync(StateHasChanged);
     }
 
     async Task OnRealtimeToggleChanged(bool enabled)
@@ -245,6 +266,29 @@
         }
     }
 
+    async Task OnOverlayVisibleChanged(bool visible)
+    {
+        if (Module == null)
+        {
+            Configuration.ShowOverlay = visible;
+            return;
+        }
+
+        try
+        {
+            await Module.SetOverlayVisibleAsync(visible);
+            Configuration.ShowOverlay = visible;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "切换听觉悬浮窗失败");
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
     async Task ResetOverlayWindow()
     {
         if (Module != null)
@@ -260,8 +304,6 @@
 
     public void Dispose()
     {
-        if (Module != null)
-            Module.IsListeningChanged -= OnIsListeningChanged;
         refreshTimer?.Stop();
         refreshTimer?.Dispose();
     }

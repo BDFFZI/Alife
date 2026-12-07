@@ -122,6 +122,31 @@ public static class ServiceChecks
                 Math.Abs(funcRankCost - totalOutputCost) < 1e-6
                 && multiFuncRank.All(row => row.HitCost == 0 && row.MissCost == 0),
                 $"Σ={funcRankCost:F6} 输出={totalOutputCost:F6}");
+
+            var report = service.LoadReport(
+                today, today.AddDays(1), today.AddDays(-1), today.AddDays(-7), filter, 1, CancellationToken.None);
+            Check(ref failures, "一次性加载覆盖本期与基线记录",
+                report.Views.Count == 6 && report.KnownNames.Contains("源(Alpha)") && report.ParameterizedBaseNames.Contains("源"),
+                $"views={report.Views.Count} known={string.Join(",", report.KnownNames.Take(5))} params={string.Join(",", report.ParameterizedBaseNames)}");
+            Check(ref failures, "一次性加载复用命中率回看",
+                report.HitRateTarget != null
+                && Math.Abs(report.HitRateTarget.Rate - 0.9) < 1e-9
+                && report.HitRateTarget.SampleCount == 2,
+                report.HitRateTarget == null ? "null" : $"{report.HitRateTarget.Rate:P0} / {report.HitRateTarget.SampleCount} 条");
+
+            CancellationTokenSource cancelled = new();
+            cancelled.Cancel();
+            bool wasCancelled = false;
+            try
+            {
+                service.LoadReport(today, today.AddDays(1), today.AddDays(-1), today.AddDays(-7), filter, 1, cancelled.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                wasCancelled = true;
+            }
+            Check(ref failures, "取消令牌能中止加载", wasCancelled, wasCancelled);
+
             // 8. 上月记录不计入今天范围
             var lastMonthSummary = service.Summarize(today.AddMonths(-1), today.AddMonths(-1).AddDays(1));
             Check(ref failures, "上月范围条数=1", lastMonthSummary.ChatCount == 1, lastMonthSummary.ChatCount);

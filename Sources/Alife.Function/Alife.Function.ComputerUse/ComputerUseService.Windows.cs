@@ -292,24 +292,9 @@ public partial class ComputerUseService
         Point? cursor = report.Marker.HasValue ? null : alifeApplication.GetCursorPosition();
         using Bitmap view = ScreenAnnotation.Render(screen, captureRegion, cursor, report.Marker, report.EndMarker);
         string path = SaveImage(view);
-        // 临时调试：把带点击/拖拽标记的截图另存到桌面，确认痕迹后删除。
-        if (report.Marker.HasValue)
-        {
-            string debugDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "ComputerUseDebug");
-            Directory.CreateDirectory(debugDirectory);
-            string debugPath = Path.Combine(debugDirectory, $"{DateTime.Now:HHmmss_fff}_{Path.GetFileName(path)}");
-            File.Copy(path, debugPath);
-        }
         string description = newWindowRegion.HasValue
             ? $"检测到新窗口，已自动切换观察区域。\n{ScreenAnnotation.Describe(captureRegion)}"
             : ScreenAnnotation.Describe(captureRegion);
-        // if (report.Marker.HasValue)
-        // {
-        //     description += report.EndMarker.HasValue
-        //         ? "\n红色和蓝色准星为上次拖拽开始和结束位置"
-        //         : "\n红色准星为上次点击位置";
-        // }
         interactor.Poke(description);
         AlifeContentQueue.Add(new ImageContent(File.ReadAllBytes(path), "image/jpeg"), true);
     }

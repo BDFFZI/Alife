@@ -93,15 +93,16 @@ public class PluginSystem
             .FirstOrDefault();
     }
 
-    public async Task InstallPlugins(List<KeyValuePair<PluginPackage, string>> plugins)
+    public async Task InstallPlugins(List<KeyValuePair<PluginPackage, string>> plugins, IProgress<string>? progress = null)
     {
         //卸载插件并删除其dll，以便在后同步插件环境时重新编译加载
         foreach ((PluginPackage pluginPackage, _) in plugins)
             await pluginContext.ClearPluginDll(pluginPackage.Id);
         //下载新的插件文件
-        await pluginMarket.InstallPlugins(plugins);
+        await pluginMarket.InstallPlugins(plugins, progress);
         //重新加载
-        await pluginContext.SyncPluginEnvironment();
+        progress?.Report("正在同步插件依赖环境（NuGet / Python），这一步最久，请耐心等待…");
+        await pluginContext.SyncPluginEnvironment(true, progress);
     }
 
     public async Task UninstallPlugins(IEnumerable<PluginPackage> pluginPackages)

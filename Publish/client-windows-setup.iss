@@ -38,16 +38,13 @@ ChangesAssociations=yes
 [Languages]
 Name: "chinese"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"; Flags: unchecked
-
 [Files]
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Alife"; Filename: "{app}\Alife.Client.Windows.exe"
 Name: "{group}\卸载 Alife"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\Alife"; Filename: "{app}\Alife.Client.Windows.exe"; Tasks: desktopicon
+Name: "{commondesktop}\Alife"; Filename: "{app}\Alife.Client.Windows.exe"
 
 [Run]
 Filename: "{app}\Alife.Client.Windows.exe"; Description: "启动 Alife.Client"; Flags: nowait postinstall
