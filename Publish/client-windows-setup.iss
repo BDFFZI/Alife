@@ -15,10 +15,15 @@
 
 [Setup]
 AppName=Alife.Client
+AppId=Alife.Client
 AppVersion={#MyAppVersion}
 AppPublisher=Alife官方
 AppSupportURL=https://github.com/BDFFZI/Alife
 DefaultDirName={commonpf}\Alife\Alife.Client
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
+DisableDirPage=auto
+DisableProgramGroupPage=auto
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DefaultGroupName=Alife
@@ -44,8 +49,39 @@ Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdir
 [Icons]
 Name: "{group}\Alife"; Filename: "{app}\Alife.Client.Windows.exe"
 Name: "{group}\卸载 Alife"; Filename: "{uninstallexe}"
-Name: "{commondesktop}\Alife"; Filename: "{app}\Alife.Client.Windows.exe"
+Name: "{commondesktop}\Alife"; Filename: "{app}\Alife.Client.Windows.exe"; Check: IsFirstInstall
 
 [Run]
 Filename: "{app}\Alife.Client.Windows.exe"; Description: "启动 Alife.Client"; Flags: nowait postinstall
+
+[Code]
+var
+  IsUpgrade: Boolean;
+
+function InitializeSetup(): Boolean;
+var
+  UninstallKey: String;
+  InstallLocation: String;
+begin
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Alife.Client_is1';
+  IsUpgrade :=
+    RegQueryStringValue(HKLM, UninstallKey, 'InstallLocation', InstallLocation) or
+    RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', InstallLocation);
+  Result := True;
+end;
+
+function IsFirstInstall(): Boolean;
+begin
+  Result := IsUpgrade = False;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := IsUpgrade and
+    ((PageID = wpWelcome) or
+     (PageID = wpSelectDir) or
+     (PageID = wpSelectProgramGroup) or
+     (PageID = wpSelectTasks) or
+     (PageID = wpReady));
+end;
 
