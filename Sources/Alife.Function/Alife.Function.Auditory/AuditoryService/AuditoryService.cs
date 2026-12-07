@@ -7,14 +7,16 @@ using System.Threading;
 using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
+using Alife.Function.AIModelUtility;
 using Alife.Function.FunctionCaller;
 using Alife.Function.MessageFilter;
+using Alife.Function.Speech;
 using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.Auditory;
 
 [Module("听觉能力",
-    "为AI增加实时语音识别能力（麦克风、系统声音、音频文件），并显示可控制听觉状态的悬浮窗。",
+    "为AI增加实时语音识别能力（麦克风、系统声音、音频文件），并可按需显示控制悬浮窗。",
     defaultCategory: "Alife 官方/交互方式",
     EditorUI = typeof(AuditoryServiceUI))]
 public partial class AuditoryService(
@@ -25,7 +27,8 @@ public partial class AuditoryService(
     PluginSystem pluginSystem,
     StorageSystem storageSystem,
     ILogger<AuditoryService> logger,
-    XmlFunctionCaller functionCaller) :
+    XmlFunctionCaller functionCaller,
+    IAuditoryKeywordModel keywordModel) :
     ChatBehaviour,
     IConfigurable<AuditoryServiceConfig>
 {
@@ -34,8 +37,8 @@ public partial class AuditoryService(
     public AuditoryServiceConfig Configuration { get; set; } = null!;
     public bool IsRunning { get; private set; }
     public bool IsListening { get; private set; }
-    public bool IsTemporaryMicActive => temporaryMicHolds > 0;
     public bool IsListeningActive => isSystemListening;
+    public bool IsOverlayVisible => overlayWindow != null;
 
     public string PendingPushText
     {
@@ -78,6 +81,7 @@ public partial class AuditoryService(
         if (IsRunning)
             return;
         IsRunning = true;
+        lastMicActivity = DateTime.Now;
         SetListeningState(true);
     }
 
@@ -86,6 +90,7 @@ public partial class AuditoryService(
         if (IsRunning == false)
             return;
 
+        // 只停止识别器的数据消费，麦克风采集保持常开。
         try
         {
             micRecognizer.Flush();
@@ -97,6 +102,7 @@ public partial class AuditoryService(
 
         IsRunning = false;
         SetListeningState(false);
+        keywordRecognizer?.Flush();
     }
 
     [XmlFunction(FunctionMode.OneShot)]
@@ -160,6 +166,30 @@ public partial class AuditoryService(
             CloseAudioListening();
     }
 
+    public async Task SetOverlayVisibleAsync(bool visible)
+    {
+        if (visible == IsOverlayVisible)
+            return;
+
+        if (visible)
+        {
+            AuditoryOverlayWindow window = new(this, alifeApplication, pluginSystem, storageSystem, logger);
+            try
+            {
+                await window.CreateAsync(Character, DestroyCancellationToken);
+            }
+            catch
+            {
+                await window.DisposeAsync();
+                throw;
+            }
+            overlayWindow = window;
+            return;
+        }
+
+        await overlayWindow!.DisposeAsync();
+        overlayWindow = null;
+    }
 
     protected override async Task OnAwake()
     {
@@ -175,24 +205,25 @@ public partial class AuditoryService(
         };
         functionCaller.RegisterHandler(xmlHandler, cancellationToken: DestroyCancellationToken);
 
-        try
+        if (Configuration.ShowOverlay)
         {
-            overlayWindow = new AuditoryOverlayWindow(this, alifeApplication, pluginSystem, storageSystem, logger);
-            await overlayWindow.CreateAsync(Character, DestroyCancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "创建听觉控制悬浮窗失败。");
-            if (overlayWindow != null)
+            try
             {
-                await overlayWindow.DisposeAsync();
-                overlayWindow = null;
+                await SetOverlayVisibleAsync(true);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "创建听觉控制悬浮窗失败。");
             }
         }
     }
+
     protected override Task OnStart()
     {
         AudioRecording.MicrophoneAudioAvailable += OnMicrophoneWaveform;
+        _ = EnsureMicrophoneCaptureAsync();
+        SubscribeSpeechService();
+        StartKeywordRecognizer();
 
         if (Configuration.ReplyRestrictedWords.Count != 0)
         {
@@ -209,8 +240,15 @@ public partial class AuditoryService(
 
         return Task.CompletedTask;
     }
+
     protected override Task OnUpdate()
     {
+        if (IsRunning && Configuration.MicrophoneIdleTimeoutSeconds > 0 &&
+            (DateTime.Now - lastMicActivity).TotalSeconds >= Configuration.MicrophoneIdleTimeoutSeconds)
+        {
+            StopMicrophoneRecognition();
+        }
+
         if (isSystemListening && DateTime.Now > nextPushTime)
         {
             TryFlushPendingPush();
@@ -229,6 +267,13 @@ public partial class AuditoryService(
             overlayWindow = null;
         }
 
+        if (keywordRecognizer != null)
+        {
+            keywordRecognizer.Recognized -= OnKeywordRecognized;
+            keywordModel.DestroyKeywordRecognizer(keywordRecognizer);
+            keywordRecognizer = null;
+        }
+
         StopPushToTalkMonitor();
         StopMicrophoneRecognition();
 
@@ -236,6 +281,7 @@ public partial class AuditoryService(
             CloseAudioListening();
 
         AudioRecording.MicrophoneAudioAvailable -= OnMicrophoneWaveform;
+        UnsubscribeSpeechService();
 
         listeningRecognizer.Recognized -= OnListeningRecognized;
         micRecognizer.Recognized -= OnRecognized;
@@ -246,6 +292,7 @@ public partial class AuditoryService(
     }
 
     AuditoryOverlayWindow? overlayWindow;
+    IAudioRecognizer? keywordRecognizer;
     IAudioRecognizer micRecognizer = null!;
     IAudioRecognizer oneShotRecognizer = null!;
     IAudioRecognizer listeningRecognizer = null!;
@@ -253,16 +300,134 @@ public partial class AuditoryService(
     readonly Lock pendingLock = new();
     readonly StringBuilder pendingPush = new();
     DateTime nextPushTime;
-    readonly SemaphoreSlim temporaryMicGate = new(1, 1);
-    int temporaryMicHolds;
-    bool temporaryMicWasRunning;
+    DateTime lastMicActivity;
     bool isSystemListening;
+    ISpeechService? speechService;
 
-    private partial bool StartPushToTalkMonitor();
+    static string[] ParseWakeKeywords(string value)
+    {
+        return value
+            .Split([',', '，', ';', '；', '\n', '\r'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    async Task EnsureMicrophoneCaptureAsync()
+    {
+        try
+        {
+            await AudioRecording.EnsureMicrophoneAvailableAsync(DestroyCancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // 模块销毁时取消启动属于正常退出。
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "启动常驻麦克风采集失败。");
+        }
+    }
+
+    void StartKeywordRecognizer()
+    {
+        string[] keywords = ParseWakeKeywords(Configuration.WakeKeywords);
+        if (keywords.Length == 0)
+            return;
+
+        try
+        {
+            keywordRecognizer = keywordModel.CreateKeywordRecognizer(keywords);
+            keywordRecognizer.Recognized += OnKeywordRecognized;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "启动语音唤醒失败。");
+        }
+    }
+
+    void OnKeywordRecognized(string keyword)
+    {
+        if (IsRunning)
+            return;
+
+        logger.LogInformation($"语音唤醒：{keyword}");
+        interactor.Chat("语音识别内容：" + keyword);
+        _ = StartMicrophoneRecognitionFromKeywordAsync();
+    }
+
+    async Task StartMicrophoneRecognitionFromKeywordAsync()
+    {
+        try
+        {
+            await StartMicrophoneRecognition();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "语音唤醒后启动麦克风识别失败。");
+        }
+    }
+
+    private partial void StartPushToTalkMonitor();
     private partial void StopPushToTalkMonitor();
+
+    void SubscribeSpeechService()
+    {
+        foreach (object instance in ChatActivity.Container.Instances)
+            if (instance is ISpeechService service)
+                AttachSpeechService(service);
+
+        ChatActivity.Container.InstanceCreated += OnInstanceCreated;
+    }
+
+    Task OnInstanceCreated(object instance)
+    {
+        if (instance is ISpeechService service)
+            AttachSpeechService(service);
+        return Task.CompletedTask;
+    }
+
+    void AttachSpeechService(ISpeechService service)
+    {
+        if (speechService == service)
+            return;
+
+        if (speechService != null)
+        {
+            speechService.AudioStarted -= OnAudioStarted;
+            speechService.AudioStopped -= OnAudioStopped;
+        }
+
+        speechService = service;
+        speechService.AudioStarted += OnAudioStarted;
+        speechService.AudioStopped += OnAudioStopped;
+    }
+
+    void UnsubscribeSpeechService()
+    {
+        ChatActivity.Container.InstanceCreated -= OnInstanceCreated;
+        if (speechService == null)
+            return;
+
+        speechService.AudioStarted -= OnAudioStarted;
+        speechService.AudioStopped -= OnAudioStopped;
+        speechService = null;
+        AudioRecording.ClearPlaybackReference();
+    }
+
+    void OnAudioStarted(SpeechContext context)
+    {
+        AudioRecording.SetPlaybackReference(context.Pcm);
+    }
+
+    void OnAudioStopped()
+    {
+        AudioRecording.ClearPlaybackReference();
+    }
 
     void OnRecognized(string text)
     {
+        lastMicActivity = DateTime.Now;
         interactor.Chat("语音识别内容：" + text);
     }
 
@@ -280,7 +445,12 @@ public partial class AuditoryService(
     void OnMicrophoneWaveform(float[] samples, int count)
     {
         if (IsRunning)
+        {
             micRecognizer.AcceptWaveform(samples, count);
+            return;
+        }
+
+        keywordRecognizer?.AcceptWaveform(samples, count);
     }
 
     async Task OpenAudioListening()
@@ -362,50 +532,6 @@ public partial class AuditoryService(
         }
         if (content.Length > 0)
             interactor.Poke("[声音监听片段]" + content + "(你可以空消息继续听，等听出完整有趣的内容后再和用户分享，避免频繁打扰)");
-    }
-
-    async Task<bool> BeginTemporaryMicAsync()
-    {
-        await temporaryMicGate.WaitAsync();
-        try
-        {
-            if (temporaryMicHolds > 0)
-            {
-                temporaryMicHolds++;
-                return false;
-            }
-
-            temporaryMicWasRunning = IsRunning;
-            await StartMicrophoneRecognition();
-            temporaryMicHolds = 1;
-            return true;
-        }
-        finally
-        {
-            temporaryMicGate.Release();
-        }
-    }
-
-    async Task EndTemporaryMicAsync()
-    {
-        await temporaryMicGate.WaitAsync();
-        try
-        {
-            if (temporaryMicHolds == 0)
-                return;
-
-            temporaryMicHolds--;
-            if (temporaryMicHolds > 0)
-                return;
-
-            if (temporaryMicWasRunning == false && IsRunning)
-                StopMicrophoneRecognition();
-            temporaryMicWasRunning = false;
-        }
-        finally
-        {
-            temporaryMicGate.Release();
-        }
     }
 
     void SetListeningState(bool value)

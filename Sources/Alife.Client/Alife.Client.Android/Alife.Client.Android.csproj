@@ -9,9 +9,9 @@
         <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
         <ApplicationId>com.alife.client</ApplicationId>
         <ApplicationTitle>Alife</ApplicationTitle>
-        <ApplicationVersion>50502</ApplicationVersion>
-        <ApplicationDisplayVersion>5.5.2</ApplicationDisplayVersion>
-        <Version>5.5.2</Version>
+        <ApplicationVersion>50600</ApplicationVersion>
+        <ApplicationDisplayVersion>5.6.0</ApplicationDisplayVersion>
+        <Version>5.6.0</Version>
         <AndroidManifest>Properties/AndroidManifest.xml</AndroidManifest>
         <AndroidPackageFormats>apk</AndroidPackageFormats>
         <PublishTrimmed>false</PublishTrimmed>
