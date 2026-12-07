@@ -80,6 +80,7 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
             "Alife.Function.DeskPet",
             "Alife.Function.Language.OpenAI",
             "Alife.Function.Auditory.SenseVoice",
+            "Alife.Function.AuditoryKeyword.Zipformer",
             "Alife.Function.Speech.VITS",
             "Alife.Function.Vision",
         ];
