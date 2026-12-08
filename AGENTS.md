@@ -12,6 +12,9 @@
 - 删掉比留下更好。一个没有被任何调用方使用的参数、方法、类、配置字段，就是负债。
 - 代码量不是成果。不要用“考虑得很周全”的写法（大量判空、try-catch、日志、注释）来刷量。
 - 不确定就用最直接的实现。经验不足时的“小巧思”通常会变成拖慢项目的枷锁。
+- **确定性优先**：不要写“可能会生效”的代码。新增或修改的路径必须能说明触发条件、真实调用方和验证方式；编译通过不等于功能生效。无法确认会被执行的兜底、绑定、入口一律不写，已经写的删除。
+- **功能归属边界（硬约束）**：每个功能只放在真正拥有它的项目里。不是该项目的功能，就不要修改该项目的代码，也不得以“通用”“方便复用”为理由把具体功能塞进公共层或无关项目。完成需求时只允许改动功能归属项目及真实必要的接口调用方；删除该功能时，应当只需改动它的归属项目。
+- **通用层只放通用能力**：客户端通用脚本、公共基类和跨平台层不得承载某个插件或某个具体界面的行为。具体交互留在插件自己的 Razor 组件或插件 `Resources` 中；能由 Razor 事件完成的行为，不引入通用 JS。
 
 ## 1. 项目结构
 
@@ -21,9 +24,9 @@ Sources/
     Alife.Foundation           基础设施：日志、配置、上下文、镜像
     Alife.Framework            核心功能（M）：Models（ModuleAttribute、IConfigurable、Interactor）、Services（`*System`，DI 单例注册）、Utility
     Alife.PluginSystem         插件机制：PluginContext（C# 编译、依赖解析、AssemblyLoadContext 隔离加载）、PluginMarket（安装与提供）
-    Alife.Application          跨平台应用层：Abstract（IAlifeApplication / IAlifeWindow / IAlifeProcess）、ClientUI（UIAttribute / UIAttributeSystem、ModuleUIBase、CharacterMenu）、PluginEnvironment（NuGet / pip 安装器）
+    Alife.Application          跨平台应用层：Abstract（IAlifeApplication / IAlifeWindow / IAlifeProcess）、ModuleUIBase、PluginEnvironment（NuGet / pip 安装器）
   Alife.Client/                宿主（P + V）
-    Alife.Client               Blazor 共享 UI 库（AntDesign；Components/Pages 下 `*Page`，界面组件 `*UI`）
+    Alife.Client               Blazor 共享 UI 库（AntDesign；Components/Pages 下 `*Page`，界面组件 `*UI`；UI 扩展契约 UIAttribute / UIAttributeSystem / SideBarItem / SystemMenu / ChatInputTool，对话状态 ChatMessageStatistics / ChatWindowSettings，角色工作区 CharacterMenu）
     Alife.Client.Windows       Windows 宿主：WinForms + WebView2 + Blazor Hybrid
     Alife.Client.Android       Android 宿主（含 .Shizuku）
   Alife.Function/              功能插件，一个目录一个插件：`[Module]` 模块类 + 可选 `*UI.razor`；纯共享库插件可以没有 `[Module]`（如 `AIModelUtility`），manifest.json 声明版本与环境依赖
@@ -39,11 +42,11 @@ Directory.Build.props          全局设置：net10.0、Nullable enable
 Alife.Client.Windows / Alife.Client.Android
   → Alife.Client → Alife.Application → { Alife.Framework, Alife.PluginSystem } → Alife.Foundation
 Alife.Function.*（插件）
-  → Alife.Framework / Alife.PluginSystem（需要界面基类的插件可引用 Alife.Application）
+  → Alife.Framework / Alife.PluginSystem（需要共享界面基类的插件可引用 Alife.Application，需要 UI 扩展特性的插件可引用 Alife.Client）
 ```
 
-- 插件之间允许直接项目引用，现有公共底座插件：`FunctionCaller`、`MessageFilter`、`Speech`、`Vision`、`AIModelUtility` 等；任何插件不得引用宿主与 `Alife.Client`。
-- 运行链路：宿主 `Program` 组装 DI 容器 → `ModuleSystem` 发现并注册 `[Module]` 类 → 模块界面依据 `ModuleAttribute`（`editorUI` / `globalUI`）渲染；宿主界面自身的菜单是插拔式的，`UIAttributeSystem` 统计所有 `UIAttribute`（`SideBarItemAttribute` 侧栏按钮 / `SystemMenuAttribute` 系统管理菜单 / `CharacterMenuAttribute` 角色工作区菜单）并按开关交给宿主页面用 `DynamicComponent` 渲染。菜单的身份一律是组件类型本身（`UIAttribute.IdentityOf`），特性只带显示与排序字段：`SystemMenu` / `CharacterMenu` 是「声明 + 内容组件」一对（宿主画菜单、组件是内容），`SideBarItem` 只有排序，按钮长相与点击行为全写在组件里（不继承任何基类）。三者的 `Order` 语义一致：越大越靠上，默认 0 落在最下面，所以客户端自带界面一律 ≥ 10、插件插队用中间值，插件不写 `Order` 就自动排在末尾。
+- 插件之间允许直接项目引用，现有公共底座插件：`FunctionCaller`、`MessageFilter`、`Speech`、`Vision`、`AIModelUtility` 等；插件不得引用宿主（`Alife.Client.Windows` / `Alife.Client.Android`），需要 Blazor UI 扩展特性的插件可引用 `Alife.Client`。
+- 运行链路：宿主 `Program` 组装 DI 容器 → `ModuleSystem` 发现并注册 `[Module]` 类 → 模块界面依据 `ModuleAttribute`（`editorUI` / `globalUI`）渲染；宿主界面自身的菜单是插拔式的，`UIAttributeSystem` 统计所有 `UIAttribute`（`SideBarItemAttribute` 侧栏按钮 / `SystemMenuAttribute` 系统管理菜单）并按开关交给宿主页面用 `DynamicComponent` 渲染。菜单的身份一律是组件类型本身（`UIAttribute.IdentityOf`），特性只带显示与排序字段：`SystemMenu` 是「声明 + 内容组件」一对（宿主画菜单、组件是内容），`SideBarItem` 只有排序，按钮长相与点击行为全写在组件里（不继承任何基类）。它们的 `Order` 语义一致：越大越靠上，默认 0 落在最下面，所以客户端自带界面一律 ≥ 10、插件插队用中间值，插件不写 `Order` 就自动排在末尾。`CharacterMenu` / `CharacterMenuAttribute` 属于 `Alife.Client` 的角色工作区页面，不作为插件扩展点。
 - 插件可用的扩展点只有三类：`[Module]`（功能注入点，由 `ModuleSystem` 按加载上下文注册/卸载）、`[InitializeOnLoad]` / `[UninitializeOnUnload]`（成对的公开静态生命周期函数，进程级挂接与摘除，见 §9）、`UIAttribute` 派生特性（声明一个可插拔界面）。除此之外不要为插件开新的入口。
 - `Resources/` 只放随插件分发、运行必需的文件；缓存、`bin` / `obj`、临时产物和备份不进源码或资源目录，需要留档交给 git。
 - 资源文件和类型目录用英文、名称能自解释，类型目录用复数，同一目录保持同一种语言；资源变多时先按模块、再按类型分目录，多个模块共用的资源放共同父级，不要复制多份。
@@ -129,6 +132,8 @@ else if (mode == GuideMode.Free) { ... }
 2. 是否静态：静态 → 非静态。
 3. 成员类型：数据定义（enum 等）→ 事件 → 字段 → 属性 → 函数。
 4. 逻辑关系：生命周期回调、成对函数（`Open` / `Close`）相邻。
+
+覆写的生命周期/事件回调只由框架调用，按私有成员排序：放在该类私有字段之后、其他函数之前。
 
 ```csharp
 public class Door
@@ -291,7 +296,8 @@ while ((Get-Date) -lt $deadline) {
 - 随插件打包的运行资源统一放在插件的 `Resources/` 下，例如启动脚本、桥接 JAR 和安装说明。打包后检查实际 ZIP 是否包含这些文件。
 - 插件通过构造函数注入 `PluginSystem`，用 `pluginSystem.PluginContext.GetPluginDirectoryPath(pluginId)` 获取实际安装目录，再拼接 `Resources` 和文件名。
 
-- 宿主自身的浏览器脚本放在 `Alife.Client\wwwroot`（`alife-theme.css` / `alife-theme.js`），由宿主 `index.html` 直接引用。聊天行为脚本（`alife-chat.js`）属于插件功能，随各插件自己的 `Resources` 分发并用 `eval` 注入，不要放进客户端。
+- 宿主自身的浏览器脚本放在 `Alife.Client\wwwroot`（`alife-theme.css` / `alife-theme.js` / `alife-chat.js`）。`alife-theme.js` 由宿主 `index.html` 直接引用，`alife-chat.js` 由使用它的组件通过 `import` 加载，不要给 `index.html` 增加聊天脚本引用。这类脚本只放跨插件通用能力，不得加入某个插件或某个按钮的专属逻辑；插件专属脚本必须放在插件自己的 `Resources` 下。
+- 能用 Razor 事件（如 `@onclick` / `@onpointerdown`）完成的行为，不要改用 JS 绑定；只有 Razor 确实无法提供的浏览器能力才写 JS，并放在所属插件中。
 - **不要给 `Alife.Application` 加 `wwwroot`**：把它改成 Razor SDK 之后，凡是引用它的 `Microsoft.NET.Sdk.Razor` 插件工程都会在 `DiscoverPrecompressedAssets` 上抛「An item with the same key has already been added」，构建直接失败（同一份资源被聚合了两遍，清 obj、关压缩都躲不开）。
 
 ### 9.5 前端主题
@@ -305,4 +311,6 @@ while ((Get-Date) -lt $deadline) {
 - 开关类功能要看“效果”而不是“值”：关掉某个界面后，声明它的宿主页面上那个 tab 必须真的消失，开回来必须真的回来。
 - 侧栏按钮（`SideBarItemAttribute`）同样是插件可声明项：关掉后侧栏上那个按钮必须真的消失，卸载插件后必须真的消失，`Closable = false` 的按钮不出现开关。
 - 插件是运行期增删的，所以“启动时扫一遍”的写法不可信：把探针插件在启动后放进 `Sources\Alife.Function`，点「同步环境」看它是否被登记、`[InitializeOnLoad]` 是否被执行；再点「重载此插件」，应当看到成对的 `[UninitializeOnUnload]` → `[InitializeOnLoad]`；删掉插件目录再同步，应当只有 `[UninitializeOnUnload]`。这两个特性都按加载上下文增量执行（内置代码在 `InitAlife` 末尾扫 `Default`，插件在 `PluginLoadedAsync` / `PluginUnloadedAsync` 里扫各自上下文），这样运行期新增、重载、卸载三条路径都覆盖得到。
+- 交互类改动（点击、按住、拖拽、输入）必须实际触发一次并观察结果；构建通过只证明编译，不证明事件绑定和界面反馈生效。
+- 删除不再有调用方的 JS 入口、导出和事件绑定，避免留下看似可用的死代码。
 - 探针、临时插件这类验证产物，交付前必须清掉。`Remove-Item` 会被安全策略拦，未跟踪目录用 `git clean -fd -- <路径>` 删除。

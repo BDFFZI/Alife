@@ -1,21 +1,24 @@
-@namespace Alife.Function.ChatWindow
+@namespace Alife.Function.ChatWindowEnhancement
 @using System.Linq
+@using Alife.Framework
 @using Alife.Function.Auditory
 @using AntDesign
-@using Microsoft.JSInterop
+@using Microsoft.AspNetCore.Components.Web
 @inherits ChatInputTool
 @attribute [ChatInputTool(Order = 20)]
 @implements IAsyncDisposable
 @inject IMessageService MessageService
-@inject IJSRuntime JsRuntime
 
 <Tooltip Title="@voiceTip">
     <button type="button"
-            @ref="voiceButton"
             class="chat-tool-button @(isRecording ? "recording" : "")"
             aria-label="@voiceTip"
             aria-pressed="@(isRecording ? "true" : "false")"
-            disabled="@isProcessing">
+            disabled="@isProcessing"
+            @onpointerdown="OnPointerDownAsync"
+            @onpointerup="OnPointerUpAsync"
+            @onpointercancel="OnPointerCancelAsync"
+            @onpointerleave="OnPointerLeaveAsync">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -27,14 +30,16 @@
 </Tooltip>
 
 @code {
+    const int HoldThresholdMs = 350;
+
     bool isRecording;
     bool isProcessing;
     bool isDisposed;
-    bool isVoiceBound;
+    bool isPointerDown;
+    bool stopOnPointerUp;
+    DateTime pointerDownAt;
     volatile bool voiceRecognized;
     ChatVoiceInput? voice;
-    DotNetObjectReference<ChatVoiceInputTool>? dotNetRef;
-    ElementReference voiceButton;
 
     string voiceTip => isProcessing ? "识别中…" : isRecording ? "松开或再次点击结束" : "按住说话，点按切换";
     ChatVoiceInput Voice => voice ??= new ChatVoiceInput(ResolveModel);
@@ -42,37 +47,44 @@
     IAuditoryModel? ResolveModel() =>
         ChatActivity?.Container.Instances.OfType<IAuditoryModel>().FirstOrDefault();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    async Task OnPointerDownAsync(PointerEventArgs args)
     {
-        if (isVoiceBound || isDisposed)
+        if (isDisposed || isProcessing || isPointerDown)
             return;
-
-        bool isScriptReady = await JsRuntime.InvokeAsync<bool>("eval", "typeof window.__alifeChat?.setupVoice === 'function'");
-        if (isScriptReady == false)
+        if (args.PointerType == "mouse" && args.Button != 0)
             return;
-
-        dotNetRef ??= DotNetObjectReference.Create(this);
-        await JsRuntime.InvokeVoidAsync("__alifeChat.setupVoice", voiceButton, dotNetRef);
-        isVoiceBound = true;
-    }
-
-    [JSInvokable]
-    public async Task<bool> StartVoiceAsync()
-    {
-        if (isDisposed || isProcessing)
-            return false;
         if (Voice.IsAvailable == false)
         {
             MessageService.Warning("未启用听觉模型，请先安装并启用语音识别模型。");
-            return false;
+            return;
         }
 
+        isPointerDown = true;
+        pointerDownAt = DateTime.UtcNow;
+        stopOnPointerUp = isRecording;
+        if (isRecording)
+            return;
+
         await StartRecordingAsync();
-        return isRecording;
     }
 
-    [JSInvokable]
-    public Task StopVoiceAsync() => StopRecordingAsync();
+    Task OnPointerUpAsync(PointerEventArgs args) => FinishPointerAsync(false);
+    Task OnPointerCancelAsync(PointerEventArgs args) => FinishPointerAsync(true);
+    Task OnPointerLeaveAsync(PointerEventArgs args) => isPointerDown ? FinishPointerAsync(true) : Task.CompletedTask;
+
+    async Task FinishPointerAsync(bool cancelled)
+    {
+        if (isPointerDown == false)
+            return;
+
+        isPointerDown = false;
+        if (isRecording == false)
+            return;
+
+        bool isHeld = (DateTime.UtcNow - pointerDownAt).TotalMilliseconds >= HoldThresholdMs;
+        if (cancelled || stopOnPointerUp || isHeld)
+            await StopRecordingAsync();
+    }
 
     async Task StartRecordingAsync()
     {
@@ -166,8 +178,6 @@
     public async ValueTask DisposeAsync()
     {
         isDisposed = true;
-        dotNetRef?.Dispose();
-        dotNetRef = null;
         if (voice == null)
             return;
 

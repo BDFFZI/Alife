@@ -6,68 +6,87 @@
 <div style="background: var(--alife-bg-subtle); padding: 24px; border-radius: 12px; border: 1px solid var(--alife-border);">
     <Flex Direction="FlexDirection.Vertical" Gap="@("24")">
 
-        <!-- 下次报点时间 -->
         <div>
-            <Title Level="4" Style="margin-bottom: 16px;">下次报点时间</Title>
-            @if (Module != null)
+            <Title Level="4" Style="margin-bottom: 16px;">事件状态</Title>
+            @if (Module is SystemEventService module)
             {
-                DateTime nextReportTime = Module.NextReportTime;
-
                 <Card Size="CardSize.Small" Style="border-radius: 8px;">
                     <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
-                        @if (nextReportTime == DateTime.MaxValue)
-                        {
-                            <Badge Status="BadgeStatus.Default" Text="待机中"/>
-                        }
-                        else if (nextReportTime <= DateTime.Now)
-                        {
-                            <Badge Status="BadgeStatus.Processing" Color="BadgeColor.Green" Text="即将触发..."/>
-                        }
-                        else
-                        {
-                            <Badge Status="BadgeStatus.Processing" Color="BadgeColor.Blue"
-                                   Text="@FormatRemaining(nextReportTime - DateTime.Now)"/>
-                        }
-                        <Text Type="TextElementType.Secondary">
-                            @(nextReportTime == DateTime.MaxValue ? "无" : nextReportTime.ToString("HH:mm:ss"))
-                        </Text>
+                        <Flex Gap="@("8")" Align="FlexAlign.Center">
+                            <Text Strong>用户状态</Text>
+                            <Tag Color="@(module.IsUserPresent ? "green" : "orange")">@(module.IsUserPresent ? "在场" : "可能离开")</Tag>
+                        </Flex>
+                        <Text Type="TextElementType.Secondary">@PresenceDetail(module)</Text>
                     </Flex>
-                    <div
-                        style="margin-top: 12px; font-size: 12px; color: var(--alife-text-secondary); border-top: 1px solid var(--alife-border); padding-top: 8px;">
-                        当前报点次数: @Module.CurrentReportCount
+                    <div style="margin-top: 12px; font-size: 12px; color: var(--alife-text-secondary); border-top: 1px solid var(--alife-border); padding-top: 8px;">
+                        判断方式：指针活动（Windows 鼠标 / Android 触摸）
+                    </div>
+                    <Divider Style="margin: 12px 0;"/>
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <Text Strong>阶梯式定时唤醒</Text>
+                        <Text Type="TextElementType.Secondary">@ScheduledWakeText(module)</Text>
+                    </Flex>
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-top: 8px;">
+                        <Text Strong>使用中周期唤醒</Text>
+                        <Text Type="TextElementType.Secondary">@ActiveWakeText(module)</Text>
+                    </Flex>
+                    <div style="margin-top: 12px; font-size: 12px; color: var(--alife-text-secondary);">
+                        当前报点次数：@module.CurrentScheduledCount
                     </div>
                 </Card>
             }
             else
             {
-                <Alert Type="AlertType.Info" Message="当前模块未在运行中，任务监控不可用喵！" ShowIcon="true"/>
+                <Alert Type="AlertType.Info" Message="当前模块未在运行中，任务监控不可用。" ShowIcon="true"/>
             }
         </div>
 
         <Divider Style="margin: 8px 0;"/>
 
-        <!-- 配置参数区域 -->
         <div>
-            <Title Level="4" Style="margin-bottom: 16px;">配置参数</Title>
+            <Title Level="4" Style="margin-bottom: 16px;">事件配置</Title>
 
             <Flex Direction="FlexDirection.Vertical" Gap="@("16")">
-                <Card Size="CardSize.Small" Title="启动报点" Style="border-radius: 8px;">
+                <Card Size="CardSize.Small" Title="系统事件提示词" Style="border-radius: 8px;">
                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px; font-size: 12px;">
-                        程序启动时附加发送的提示
+                        启动时注入，供所有唤醒事件参考
                     </Text>
-                    <TextArea @bind-Value="@Configuration.StartPrompt" Rows="2"
+                    <TextArea @bind-Value="@Configuration.SystemEventPrompt" Rows="6"
                               Style="border-radius: 6px;"></TextArea>
                 </Card>
 
-                <Card Size="CardSize.Small" Title="关闭报点" Style="border-radius: 8px;">
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <div>
+                            <Text Strong>角色开关事件</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">角色启动、关闭时发送提示</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnableLifecycleEvent"/>
+                    </Flex>
+                    <Divider Style="margin: 12px 0;"/>
                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px; font-size: 12px;">
-                        程序关闭时附加发送的提示
+                        启动时附加发送的提示
+                    </Text>
+                    <TextArea @bind-Value="@Configuration.StartPrompt" Rows="2"
+                              Style="border-radius: 6px;"></TextArea>
+                    <Text Type="TextElementType.Secondary" Style="display: block; margin: 12px 0 8px; font-size: 12px;">
+                        关闭时附加发送的提示
                     </Text>
                     <TextArea @bind-Value="@Configuration.DestroyPrompt" Rows="2"
                               Style="border-radius: 6px;"></TextArea>
                 </Card>
 
-                <Card Size="CardSize.Small" Title="自动报点" Style="border-radius: 8px;">
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <div>
+                            <Text Strong>阶梯式定时唤醒</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">按间隔和倍数逐步拉长，空闲时主动报点</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnableScheduledWake"/>
+                    </Flex>
+                    <Divider Style="margin: 12px 0;"/>
                     <Flex Direction="FlexDirection.Vertical" Gap="@("12")">
                         <Alert Type="AlertType.Info" ShowIcon="true" Style="border-radius: 6px;">
                             <div style="font-size: 13px; line-height: 1.8;">
@@ -88,7 +107,7 @@
                                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
                                         基础间隔 (秒)
                                     </Text>
-                                    <InputNumber @bind-Value="@Configuration.UpdateInterval" Min="1"
+                                    <InputNumber @bind-Value="@Configuration.ScheduledWakeInterval" Min="1"
                                                  Style="width: 100%; border-radius: 6px;"/>
                                 </div>
                             </GridCol>
@@ -97,7 +116,7 @@
                                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
                                         随机偏移范围 (秒)
                                     </Text>
-                                    <InputNumber @bind-Value="@Configuration.UpdateRandomOffset" Min="0"
+                                    <InputNumber @bind-Value="@Configuration.ScheduledWakeRandomOffset" Min="0"
                                                  Style="width: 100%; border-radius: 6px;"/>
                                 </div>
                             </GridCol>
@@ -106,7 +125,7 @@
                                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
                                         间隔倍数
                                     </Text>
-                                    <InputNumber @bind-Value="@Configuration.UpdateIntervalMultiplier" Min="1"
+                                    <InputNumber @bind-Value="@Configuration.ScheduledWakeIntervalMultiplier" Min="1"
                                                  Style="width: 100%; border-radius: 6px;"/>
                                 </div>
                             </GridCol>
@@ -115,32 +134,142 @@
                                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
                                         最大翻倍次数
                                     </Text>
-                                    <InputNumber @bind-Value="@Configuration.UpdateIntervalMaxPowerCount" Min="0"
+                                    <InputNumber @bind-Value="@Configuration.ScheduledWakeIntervalMaxPowerCount" Min="0"
                                                  Style="width: 100%; border-radius: 6px;"/>
                                 </div>
                             </GridCol>
                         </GridRow>
-
-                        <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
-                            <div>
-                                <Text Strong>更新提示预注入</Text>
-                                <br/>
-                                <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                                    开：预注入到【闲时行动建议】，省 token 但引导较弱；关：每次报点时内联全文，引导更强但更费 token
-                                </Text>
-                            </div>
-                            <Switch @bind-Checked="@Configuration.UpdatePromptPreInject"/>
-                        </Flex>
 
                         <div>
                             <Text Type="TextElementType.Secondary"
                                   Style="display: block; margin-bottom: 8px; font-size: 12px;">
                                 定时触发时附加发送的提示
                             </Text>
-                            <TextArea @bind-Value="@Configuration.UpdatePrompt" Rows="2"
+                            <TextArea @bind-Value="@Configuration.ScheduledWakePrompt" Rows="2"
                                       Style="border-radius: 6px;"></TextArea>
                         </div>
                     </Flex>
+                </Card>
+
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <div>
+                            <Text Strong>用户离开 / 回来</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">用户离开或回到设备时向 AI 推送提示</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnablePresenceEvent"/>
+                    </Flex>
+                    <Divider Style="margin: 12px 0;"/>
+                    <div>
+                        <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                            离开判定 (秒)
+                        </Text>
+                        <InputNumber @bind-Value="@Configuration.AwayThresholdSeconds" Min="10"
+                                     Style="width: 100%; border-radius: 6px;"/>
+                    </div>
+                    <Text Type="TextElementType.Secondary" Style="display: block; margin: 12px 0 8px; font-size: 12px;">
+                        离开提示
+                    </Text>
+                    <TextArea @bind-Value="@Configuration.AwayPrompt" Rows="2"
+                              Style="border-radius: 6px;"></TextArea>
+                    <Text Type="TextElementType.Secondary" Style="display: block; margin: 12px 0 8px; font-size: 12px;">
+                        回来提示
+                    </Text>
+                    <TextArea @bind-Value="@Configuration.BackPrompt" Rows="2"
+                              Style="border-radius: 6px;"></TextArea>
+                </Card>
+
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <div>
+                            <Text Strong>用户频繁操作</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">快速且方向复杂的移动时提醒 AI</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnableLargeOperationEvent"/>
+                    </Flex>
+                    <Divider Style="margin: 12px 0;"/>
+                    <GridRow Gutter="16">
+                        <GridCol Span="12">
+                            <div>
+                                <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                                    统计窗口 (秒)
+                                </Text>
+                                <InputNumber @bind-Value="@Configuration.LargeOperationWindowSeconds" Min="1"
+                                             Style="width: 100%; border-radius: 6px;"/>
+                            </div>
+                        </GridCol>
+                        <GridCol Span="12">
+                            <div>
+                                <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                                    触发速度 (像素/秒)
+                                </Text>
+                                <InputNumber @bind-Value="@Configuration.LargeOperationMinimumSpeed" Min="1"
+                                             Style="width: 100%; border-radius: 6px;"/>
+                            </div>
+                        </GridCol>
+                        <GridCol Span="12">
+                            <div>
+                                <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                                    方向反转次数
+                                </Text>
+                                <InputNumber @bind-Value="@Configuration.LargeOperationReversalCount" Min="2"
+                                             Style="width: 100%; border-radius: 6px;"/>
+                            </div>
+                        </GridCol>
+                        <GridCol Span="12">
+                            <div>
+                                <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                                    提醒冷却 (秒)
+                                </Text>
+                                <InputNumber @bind-Value="@Configuration.LargeOperationCooldownSeconds" Min="10"
+                                             Style="width: 100%; border-radius: 6px;"/>
+                            </div>
+                        </GridCol>
+                    </GridRow>
+                    <Text Type="TextElementType.Secondary" Style="display: block; margin: 12px 0 8px; font-size: 12px;">
+                        频繁操作提示
+                    </Text>
+                    <TextArea @bind-Value="@Configuration.LargeOperationPrompt" Rows="2"
+                              Style="border-radius: 6px;"></TextArea>
+                </Card>
+
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <div>
+                            <Text Strong>使用中周期唤醒</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">用户在场时按随机间隔唤醒 AI</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnableActiveWakeEvent"/>
+                    </Flex>
+                    <Divider Style="margin: 12px 0;"/>
+                    <GridRow Gutter="16">
+                        <GridCol Span="12">
+                            <div>
+                                <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                                    基础间隔 (秒)
+                                </Text>
+                                <InputNumber @bind-Value="@Configuration.ActiveWakeIntervalSeconds" Min="1"
+                                             Style="width: 100%; border-radius: 6px;"/>
+                            </div>
+                        </GridCol>
+                        <GridCol Span="12">
+                            <div>
+                                <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
+                                    随机浮动 (秒)
+                                </Text>
+                                <InputNumber @bind-Value="@Configuration.ActiveWakeRandomOffsetSeconds" Min="0"
+                                             Style="width: 100%; border-radius: 6px;"/>
+                            </div>
+                        </GridCol>
+                    </GridRow>
+                    <Text Type="TextElementType.Secondary" Style="display: block; margin: 12px 0 8px; font-size: 12px;">
+                        周期唤醒提示
+                    </Text>
+                    <TextArea @bind-Value="@Configuration.ActiveWakePrompt" Rows="2"
+                              Style="border-radius: 6px;"></TextArea>
                 </Card>
             </Flex>
         </div>
@@ -151,6 +280,12 @@
 @code {
     System.Timers.Timer? refreshTimer;
 
+    public void Dispose()
+    {
+        refreshTimer?.Stop();
+        refreshTimer?.Dispose();
+    }
+
     protected override void OnInitialized()
     {
         refreshTimer = new System.Timers.Timer(1000);
@@ -158,16 +293,44 @@
         refreshTimer.Start();
     }
 
+    string ScheduledWakeText(SystemEventService module)
+    {
+        if (Configuration.EnableScheduledWake == false)
+            return "已关闭";
+
+        DateTime nextReportTime = module.NextReportTime;
+        if (nextReportTime == DateTime.MaxValue)
+            return "待机中";
+        if (nextReportTime <= DateTime.Now)
+            return "即将触发";
+        return $"{FormatRemaining(nextReportTime - DateTime.Now)}（{nextReportTime:HH:mm:ss}）";
+    }
+
+    string ActiveWakeText(SystemEventService module)
+    {
+        if (Configuration.EnableActiveWakeEvent == false)
+            return "已关闭";
+        if (module.NextActiveWakeTime is not DateTime nextWakeTime)
+            return "等待用户在场";
+
+        TimeSpan remaining = nextWakeTime - DateTime.Now;
+        return remaining <= TimeSpan.Zero
+            ? "即将触发"
+            : $"{FormatRemaining(remaining)}（{nextWakeTime:HH:mm:ss}）";
+    }
+
+    string PresenceDetail(SystemEventService module)
+    {
+        TimeSpan idle = DateTime.Now - module.LastActivityTime;
+        return module.IsUserPresent
+            ? $"指针最近活动 {FormatRemaining(idle)} 前"
+            : $"指针已 {FormatRemaining(idle)} 未活动";
+    }
+
     string FormatRemaining(TimeSpan ts)
     {
         if (ts.TotalHours >= 1) return $"{(int)ts.TotalHours}h {ts.Minutes}m {ts.Seconds}s";
         if (ts.TotalMinutes >= 1) return $"{(int)ts.TotalMinutes}m {ts.Seconds}s";
         return $"{(int)ts.TotalSeconds}s";
-    }
-
-    public void Dispose()
-    {
-        refreshTimer?.Stop();
-        refreshTimer?.Dispose();
     }
 }

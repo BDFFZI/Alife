@@ -87,8 +87,11 @@ partial class WindowsAlifeApplication(AlifeClientConfig config) : IAlifeApplicat
     }
     public Point GetCursorPosition()
     {
-        GetCursorPos(out POINT point);
-        return new Point(point.X, point.Y);
+        if (GetCursorPos(out POINT point) == false)
+            return lastCursorPosition;
+
+        lastCursorPosition = new Point(point.X, point.Y);
+        return lastCursorPosition;
     }
     public float GetDpiScale()
     {
@@ -175,4 +178,6 @@ partial class WindowsAlifeApplication(AlifeClientConfig config) : IAlifeApplicat
 
         AlifeMcpServer = new Uri(config.McpServerAddress + config.McpServerPath);
     }
+
+    Point lastCursorPosition;
 }

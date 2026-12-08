@@ -194,6 +194,10 @@ public class ChatActivity(
                 await container.RequireInstance(moduleType);
             await ResetLanguageModel();
         }
+        catch (Exception e)
+        {
+            AlifeLog.LogWarning(e);
+        }
         finally
         {
             containerLock.Release();
@@ -214,6 +218,10 @@ public class ChatActivity(
             foreach (object instance in invalidModules)
                 await container.RemoveInstance(instance);
             await ResetLanguageModel();
+        }
+        catch (Exception e)
+        {
+            AlifeLog.LogWarning(e);
         }
         finally
         {
@@ -249,6 +257,10 @@ public class ChatActivity(
 
             foreach (object redundantModule in redundantModules)
                 await container.RemoveInstance(redundantModule);
+        }
+        catch (Exception e)
+        {
+            AlifeLog.LogWarning(e);
         }
         finally
         {

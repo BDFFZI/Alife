@@ -2,5 +2,5 @@
 
 public interface ISystemEventService
 {
-    void ResetTimer();
+    void ResetScheduledWake();
 }

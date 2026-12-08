@@ -33,7 +33,7 @@ else
                 </div>
             </div>
 
-            @* 功能菜单：内置项与插件项都由 CharacterMenuAttribute 声明，本页只负责渲染 *@
+            @* 功能菜单：由 CharacterMenuAttribute 声明，本页只负责渲染 *@
             <div class="workspace-menu">
                 <Menu Mode="@MenuMode.Inline" SelectedKeys="@(new[] { activeMenuKey })" Style="background: transparent;">
                     @foreach (MenuItem item in menuItems)

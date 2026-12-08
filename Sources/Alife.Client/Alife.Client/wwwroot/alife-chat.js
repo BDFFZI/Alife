@@ -1,10 +1,8 @@
-// 对话看板专用的浏览器侧行为：贴底跟随、输入框按键与粘贴、消息区高度拖拽。
-// 脚本随插件注入，不依赖客户端 wwwroot；重复注入时复用已有的消息流登记表。
+// 对话看板的通用浏览器行为：贴底跟随、输入框按键与粘贴、消息区高度拖拽。
+// 作为模块由对话看板按固定 URL 导入，模块状态在组件重建后仍然保留。
 
-(() => {
-    const bottomThreshold = 48;
-    const existing = window.__alifeChat;
-    const streams = existing?.streams ?? new Map();
+const bottomThreshold = 48;
+const streams = new Map();
 
     function isNearBottom(area) {
         return area.scrollHeight - area.scrollTop - area.clientHeight < bottomThreshold;
@@ -50,7 +48,7 @@
         stream.resizeObserver?.disconnect();
     }
 
-    function setupStream(bodyId, streamId) {
+    export function setupStream(bodyId, streamId) {
         const body = document.getElementById(bodyId);
         const area = document.getElementById(streamId);
         if (!body || !area) return;
@@ -92,7 +90,7 @@
         scrollToBottom(stream);
     }
 
-    function scrollToLatest(streamId) {
+    export function scrollToLatest(streamId) {
         const stream = streams.get(streamId);
         if (!stream) return;
 
@@ -100,7 +98,7 @@
         scrollToBottom(stream);
     }
 
-    function setupEnter(elementId, dotNetRef) {
+    export function setupEnter(elementId, dotNetRef) {
         const area = document.getElementById(elementId);
         if (!area || area.dataset.chatEnterBound === "true") return;
 
@@ -121,7 +119,7 @@
         });
     }
 
-    function setupPaste(elementId, dotNetRef) {
+    export function setupPaste(elementId, dotNetRef) {
         const area = document.getElementById(elementId);
         if (!area || area.dataset.chatPasteBound === "true") return;
 
@@ -178,17 +176,17 @@
         area.dispatchEvent(new Event("input", { bubbles: true }));
     }
 
-    function insertAtCursor(elementId, text) {
+    export function insertAtCursor(elementId, text) {
         const area = document.getElementById(elementId);
         if (area) editValue(area, text, false);
     }
 
-    function appendLine(elementId, text) {
+    export function appendLine(elementId, text) {
         const area = document.getElementById(elementId);
         if (area) editValue(area, text, true);
     }
 
-    function appendText(elementId, text) {
+    export function appendText(elementId, text) {
         const area = document.getElementById(elementId);
         if (!area) return;
 
@@ -202,80 +200,19 @@
         area.dispatchEvent(new Event("input", { bubbles: true }));
     }
 
-    function clearInput(elementId) {
+    export function clearInput(elementId) {
         const area = document.getElementById(elementId);
         if (!area) return;
 
         clearValue(area);
     }
 
-    function readInput(elementId) {
+    export function readInput(elementId) {
         const area = document.getElementById(elementId);
         return area ? area.value : "";
     }
 
-    function setupVoice(button, dotNetRef) {
-        if (!button || button.dataset.chatVoiceBound === "true") return;
-
-        button.dataset.chatVoiceBound = "true";
-        const holdThreshold = 350;
-        let pointerId = null;
-        let pressedAt = 0;
-        let wasRecording = false;
-        let recording = false;
-        let version = 0;
-
-        function start() {
-            const current = ++version;
-            recording = true;
-            dotNetRef.invokeMethodAsync("StartVoiceAsync").then(started => {
-                if (current === version && started === false)
-                    recording = false;
-            });
-        }
-
-        function stop() {
-            if (recording === false) return;
-
-            recording = false;
-            version++;
-            dotNetRef.invokeMethodAsync("StopVoiceAsync");
-        }
-
-        button.addEventListener("pointerdown", event => {
-            if (pointerId !== null) return;
-            if (event.pointerType === "mouse" && event.button !== 0) return;
-
-            event.preventDefault();
-            pointerId = event.pointerId;
-            pressedAt = performance.now();
-            wasRecording = recording;
-            button.setPointerCapture(event.pointerId);
-            if (wasRecording === false) start();
-        });
-
-        function finish(event, cancelled) {
-            if (pointerId === null || event.pointerId !== pointerId) return;
-
-            const pressedFor = performance.now() - pressedAt;
-            const was = wasRecording;
-            pointerId = null;
-            wasRecording = false;
-            if (recording === false) return;
-            // 点按开始后松手继续保持识别；再次点按（按下时已在录音）或按住超过阈值，松手结束。
-            if (cancelled === false && was === false && pressedFor < holdThreshold)
-                return;
-
-            stop();
-        }
-
-        button.addEventListener("pointerup", event => finish(event, false));
-        button.addEventListener("pointercancel", event => finish(event, true));
-        button.addEventListener("lostpointercapture", event => finish(event, true));
-        button.addEventListener("contextmenu", event => event.preventDefault());
-    }
-
-    function setupSplitter(splitterId, streamId, minStream, minInput) {
+    export function setupSplitter(splitterId, streamId, minStream, minInput) {
         const splitter = document.getElementById(splitterId);
         if (!splitter || splitter.dataset.chatSplitterBound === "true") return;
 
@@ -306,19 +243,3 @@
             document.addEventListener("mouseup", up);
         });
     }
-
-    window.__alifeChat = {
-        streams,
-        setupStream,
-        scrollToLatest,
-        setupEnter,
-        setupPaste,
-        insertAtCursor,
-        appendLine,
-        appendText,
-        clearInput,
-        readInput,
-        setupVoice,
-        setupSplitter,
-    };
-})();

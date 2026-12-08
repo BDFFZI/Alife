@@ -65,7 +65,7 @@ public class TimedTaskService(
         {
             interactor.Poke($"AWake报点：{pointTimerRemark}");
             pointTimerTime = DateTime.MaxValue; //关闭定时提醒
-            systemEvent?.ResetTimer(); //触发时重置系统报点
+            systemEvent?.ResetScheduledWake(); //触发时重置系统报点
         }
 
         return Task.CompletedTask;

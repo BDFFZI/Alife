@@ -12,11 +12,12 @@ using Alife.Framework;
 using Alife.Function.Auditory;
 using Microsoft.Extensions.Logging;
 
-namespace Alife.Function.ChatWindow;
+namespace Alife.Function.ChatWindowEnhancement;
 
 public sealed class CharacterChatWindow(
     string characterName,
     Func<IAuditoryModel?> resolveVoiceModel,
+    ChatMessageStatistics statistics,
     IAlifeApplication alifeApplication,
     PluginSystem pluginSystem,
     StorageSystem storageSystem,
@@ -32,7 +33,7 @@ public sealed class CharacterChatWindow(
 
             if (messageSubscribed == false)
             {
-                ChatMessageStatistics.MessageChanged += OnMessageChanged;
+                statistics.MessageChanged += OnMessageChanged;
                 messageSubscribed = true;
             }
 
@@ -61,7 +62,7 @@ public sealed class CharacterChatWindow(
         {
             if (messageSubscribed)
             {
-                ChatMessageStatistics.MessageChanged -= OnMessageChanged;
+                statistics.MessageChanged -= OnMessageChanged;
                 messageSubscribed = false;
             }
 
@@ -206,7 +207,7 @@ public sealed class CharacterChatWindow(
 
         ChatWindowSettings settings = storageSystem.GetObject(ChatWindowSettings.StorageKey, new ChatWindowSettings())
             ?? new ChatWindowSettings();
-        if (ChatMessageStatistics.SendMessage(characterName, settings.UserTag + message) == false)
+        if (statistics.SendMessage(characterName, settings.UserTag + message) == false)
         {
             await PostAsync(new { type = "send-error", message = "角色当前未在运行" });
             return;
@@ -277,7 +278,7 @@ public sealed class CharacterChatWindow(
         if (isReady == false || window == null)
             return;
 
-        List<ChatMessage> messages = ChatMessageStatistics.GetMessages(characterName);
+        List<ChatMessage> messages = statistics.GetMessages(characterName);
         object[] snapshot;
         lock (messages)
         {

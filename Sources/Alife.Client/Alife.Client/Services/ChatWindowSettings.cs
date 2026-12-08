@@ -1,6 +1,6 @@
-namespace Alife.Function.ChatWindow;
+namespace Alife.Framework;
 
-internal sealed class ChatWindowSettings
+public sealed class ChatWindowSettings
 {
     public const string StorageKey = "Settings/ChatSettings";
 

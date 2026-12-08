@@ -1,11 +1,8 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Linq;
 using System.Text;
-using Alife.Framework;
+using Alife.Foundation;
 
-namespace Alife.Function.ChatWindow;
+namespace Alife.Framework;
 
 public class ChatMessage
 {
@@ -67,58 +64,45 @@ public class ChatMessage
     string? reasoning;
 }
 
-public static class ChatMessageStatistics
+/// <summary>
+/// 对话消息的进程级缓存：挂接每个已激活角色的 ChatBot，按角色维护消息、草稿与条数上限。
+/// </summary>
+public sealed class ChatMessageStatistics
 {
-    [InitializeOnLoad]
-    public static void Initialize(ChatActivitySystem system, StorageSystem storageSystem)
+    public ChatMessageStatistics(ChatActivitySystem system, StorageSystem storageSystem)
     {
-        ChatMessageStatistics.storageSystem = storageSystem;
-        maxMessageCount = storageSystem.GetSetting(maxMessageCountKey, 100);
+        this.storageSystem = storageSystem;
+        maxMessageCount = storageSystem.GetSetting(MaxMessageCountKey, 100);
 
         system.ActivatingCreated += OnActivityCreated;
         system.Deactivated += OnActivityDeactivated;
         system.ActivationFailed += OnActivationFailed;
 
-        //插件可能在角色已经激活后热加载，补挂当前活动
+        // 插件可能在角色已经激活后热加载，补挂当前活动
         foreach (ChatActivity activity in system.GetAllChatActivities())
             Attach(activity);
     }
 
-    [UninitializeOnUnload]
-    public static void Uninitialize(ChatActivitySystem system)
-    {
-        system.ActivatingCreated -= OnActivityCreated;
-        system.Deactivated -= OnActivityDeactivated;
-        system.ActivationFailed -= OnActivationFailed;
-
-        foreach (ChatBot bot in botEvents.Keys.ToArray())
-            Detach(bot);
-
-        chatbotMap.Clear();
-        messagesMap.Clear();
-        draftMap.Clear();
-    }
-
-    public static event Action? ChatbotMapUpdated;
-    public static event Action<string>? MessageChanged;
-    public static event Action<string, Exception>? ChatExceptionThrew;
+    public event Action? ChatbotMapUpdated;
+    public event Action<string>? MessageChanged;
+    public event Action<string, Exception>? ChatExceptionThrew;
 
     /// <summary>消息列表的保留上限，变更后立即持久化。</summary>
-    public static int MaxMessageCount
+    public int MaxMessageCount
     {
         get => maxMessageCount;
         set
         {
             maxMessageCount = value;
-            storageSystem.SetSetting(maxMessageCountKey, value);
+            storageSystem.SetSetting(MaxMessageCountKey, value);
         }
     }
 
-    public static List<ChatMessage> GetMessages(string name)
+    public List<ChatMessage> GetMessages(string name)
     {
         return messagesMap.GetOrAdd(name, _ => new List<ChatMessage>());
     }
-    public static void ClearMessages(string name)
+    public void ClearMessages(string name)
     {
         if (messagesMap.TryGetValue(name, out List<ChatMessage>? list))
         {
@@ -128,7 +112,7 @@ public static class ChatMessageStatistics
             MessageChanged?.Invoke(name);
         }
     }
-    public static bool SendMessage(string name, string message)
+    public bool SendMessage(string name, string message)
     {
         if (chatbotMap.TryGetValue(name, out ChatBot? bot) == false)
             return false;
@@ -137,28 +121,28 @@ public static class ChatMessageStatistics
         return true;
     }
 
-    public static string GetDraft(string name) => draftMap.GetValueOrDefault(name) ?? "";
-    public static void SetDraft(string name, string draft) => draftMap[name] = draft;
+    public string GetDraft(string name) => draftMap.GetValueOrDefault(name) ?? "";
+    public void SetDraft(string name, string draft) => draftMap[name] = draft;
 
-    static readonly ConcurrentDictionary<string, ChatBot> chatbotMap = new();
-    static readonly ConcurrentDictionary<string, List<ChatMessage>> messagesMap = new();
-    static readonly Dictionary<string, string> draftMap = new();
-    static readonly Dictionary<ChatBot, BotEvents> botEvents = new();
-    static StorageSystem storageSystem = null!;
-    static int maxMessageCount;
+    readonly ConcurrentDictionary<string, ChatBot> chatbotMap = new();
+    readonly ConcurrentDictionary<string, List<ChatMessage>> messagesMap = new();
+    readonly Dictionary<string, string> draftMap = new();
+    readonly Dictionary<ChatBot, BotEvents> botEvents = new();
+    readonly StorageSystem storageSystem;
+    int maxMessageCount;
 
-    const string maxMessageCountKey = "ChatMessageStatistics/MaxMessageCount";
+    const string MaxMessageCountKey = "ChatMessageStatistics/MaxMessageCount";
 
     /// <summary>
-    /// 确保指定Activity的ChatBot事件已挂接到UI消息列表。
+    /// 确保指定 Activity 的 ChatBot 事件已挂接到 UI 消息列表。
     /// 幂等操作，重复调用安全。
     /// </summary>
-    static void OnActivityCreated(ChatActivity activity)
+    void OnActivityCreated(ChatActivity activity)
     {
         Attach(activity);
         ChatbotMapUpdated?.Invoke();
     }
-    static void Attach(ChatActivity activity)
+    void Attach(ChatActivity activity)
     {
         if (botEvents.ContainsKey(activity.ChatBot))
             return;
@@ -245,7 +229,7 @@ public static class ChatMessageStatistics
         activity.ChatBot.ChatOver += events.ChatOver;
         activity.ChatBot.ChatExceptionThrow += events.ChatExceptionThrow;
     }
-    static void Detach(ChatBot bot)
+    void Detach(ChatBot bot)
     {
         if (botEvents.Remove(bot, out BotEvents? events) == false)
             return;
@@ -256,14 +240,14 @@ public static class ChatMessageStatistics
         bot.ChatOver -= events.ChatOver;
         bot.ChatExceptionThrow -= events.ChatExceptionThrow;
     }
-    static void OnActivationFailed(Character character, Exception _)
+    void OnActivationFailed(Character character, Exception _)
     {
         if (chatbotMap.TryRemove(character.Name, out ChatBot? bot))
             Detach(bot);
 
         ChatbotMapUpdated?.Invoke();
     }
-    static void OnActivityDeactivated(ChatActivity activity)
+    void OnActivityDeactivated(ChatActivity activity)
     {
         string name = activity.Character.Name;
         chatbotMap.TryRemove(name, out _);
@@ -271,7 +255,7 @@ public static class ChatMessageStatistics
         ChatbotMapUpdated?.Invoke();
     }
 
-    static void TrimMessages(string name)
+    void TrimMessages(string name)
     {
         if (messagesMap.TryGetValue(name, out List<ChatMessage>? list) && list.Count > MaxMessageCount)
         {
