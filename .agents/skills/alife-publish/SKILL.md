@@ -204,6 +204,39 @@ powershell -ExecutionPolicy Bypass -File "C:\Users\13309\Desktop\Alife\Publish\p
 - `client-windows.ps1` 按约定查找平台宿主项目：优先 `sources\Alife.Client\Alife.Client.<Platform>\Alife.Client.<Platform>.csproj`，找不到再回退旧名 `Alife.Client.App.<Platform>`。**如果项目目录再次改名，脚本必须同步更新**，否则会直接抛 "Platform project not found"。
 - 客户端成功标志：`Shared\Alife\Outputs\Alife.Client.Windows.exe`（Inno 安装包）存在，且解包目录 `Outputs\Alife.Client\` 内宿主 `Alife.Client.Windows.exe` 的文件版本等于本次 `<Version>`。
 
+#### 3.1 Windows 便携版 ZIP（每次客户端发布必做）
+
+Windows 客户端每次发布都必须同时提供便携版 `Alife.Client.Windows.zip`，不能只发布安装包。便携包直接打包 `Outputs\Alife.Client` 的完整运行目录，不要把 ZIP 本身或上一层 `Outputs` 打进去。
+
+```powershell
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$portableSource = "C:\Users\13309\Desktop\Shared\Alife\Outputs\Alife.Client"
+$windowsPortable = "C:\Users\13309\Desktop\Shared\Alife\Outputs\Alife.Client.Windows.zip"
+$fs = [System.IO.File]::Open($windowsPortable, [System.IO.FileMode]::Create)
+$archive = [System.IO.Compression.ZipArchive]::new($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    Get-ChildItem -LiteralPath $portableSource -Recurse -File | ForEach-Object {
+        $relative = $_.FullName.Substring($portableSource.Length + 1).Replace('\', '/')
+        $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, $_.FullName, $relative, [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally {
+    $archive.Dispose()
+    $fs.Dispose()
+}
+```
+
+包内必须直接以 `Alife.Client.Windows.exe`、`runtimes/`、`wwwroot/` 等为顶层，不得多套一层 `Alife.Client/`。生成后至少校验宿主 EXE 存在、条目使用正斜杠：
+
+```powershell
+$zip = [System.IO.Compression.ZipFile]::OpenRead($windowsPortable)
+$entries = @($zip.Entries | ForEach-Object FullName)
+$zip.Dispose()
+if ($entries -notcontains "Alife.Client.Windows.exe") { throw "便携 ZIP 缺少 Alife.Client.Windows.exe" }
+$bad = @($entries | Where-Object { $_ -match '\\' })
+if ($bad.Count) { throw "便携 ZIP 含反斜杠条目：$($bad -join ', ')" }
+```
+
 ### 4. 创建插件 ZIP
 
 **重要：ZIP 必须只包含源码，不能包含构建产物**
@@ -346,10 +379,12 @@ $env:PATH = [System.Environment]::GetEnvironmentVariable("PATH", "Machine") + ";
 $tempDir = "C:\Users\13309\Desktop\Temp"
 New-Item -ItemType Directory -Path $tempDir -Force | Out-Null   # 目录可能不存在
 
-# 客户端发布产物（构建脚本已生成，直接上传，不要压缩）
+# 客户端发布产物（安装包与 APK 由脚本生成；便携 ZIP 按 §3.1 生成）
 $windowsInstaller = "C:\Users\13309\Desktop\Shared\Alife\Outputs\Alife.Client.Windows.exe"
+$windowsPortable = "C:\Users\13309\Desktop\Shared\Alife\Outputs\Alife.Client.Windows.zip"
 $androidApk = "C:\Users\13309\Desktop\Shared\Alife\Outputs\Alife.Client.Android.apk"
 if (-not (Test-Path $windowsInstaller)) { throw "缺少 Windows 安装包：$windowsInstaller" }
+if (-not (Test-Path $windowsPortable)) { throw "缺少 Windows 便携包：$windowsPortable" }
 if (-not (Test-Path $androidApk)) { throw "缺少 Android 安装包：$androidApk" }
 
 # 将更新日志写入 $tempDir\release-notes.md
@@ -358,7 +393,7 @@ if (-not (Test-Path $androidApk)) { throw "缺少 Android 安装包：$androidAp
 
 #### 7.1 确认 tag 与产物同源（关键）
 
-**tag 必须指向"产出这两个安装包的那个提交"。** 用户在你打完 tag 之后又追加提交是常见情况（例如又提交了一次配置简化），此时按下面的顺序处理：
+**tag 必须指向"产出安装包、便携 ZIP 和 APK 的那个提交"。** 用户在你打完 tag 之后又追加提交是常见情况（例如又提交了一次配置简化），此时按下面的顺序处理：
 
 1. 确认包与提交内容一致——检查构建完成到提交之间有没有源文件改动：
 
@@ -387,8 +422,9 @@ git rev-list -n 1 v{版本号}     # 应等于 develop/master 的 HEAD
 
 ```powershell
 gh release create v{版本号} --title "v{版本号}" --notes-file "$tempDir\release-notes.md" --target master
-gh release upload v{版本号} $windowsInstaller $androidApk --clobber
-# 资产名必须为：Alife.Client.Windows.exe / Alife.Client.Android.apk（客户端自更新按此名查找）
+gh release upload v{版本号} $windowsInstaller $windowsPortable $androidApk --clobber
+# 资产名必须为：Alife.Client.Windows.exe / Alife.Client.Windows.zip / Alife.Client.Android.apk
+# 客户端自更新按 EXE / APK 名查找，便携 ZIP 供免安装用户下载；三者都不能漏
 ```
 
 ### 8. 没有 `gh` CLI 时的备用发布流程
@@ -425,8 +461,8 @@ $json  = [ordered]@{
 $rel = Invoke-RestMethod 'https://api.github.com/repos/BDFFZI/Alife/releases' -Headers $h -Method Post `
   -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json; charset=utf-8'
 
-# 4) 上传两个客户端安装包（走 uploads.github.com，务必放长超时/后台跑）
-foreach ($asset in @($windowsInstaller, $androidApk)) {
+# 4) 上传 Windows 安装包、Windows 便携 ZIP、Android APK（走 uploads.github.com，务必放长超时/后台跑）
+foreach ($asset in @($windowsInstaller, $windowsPortable, $androidApk)) {
     $name = Split-Path $asset -Leaf
     $url = "https://uploads.github.com/repos/BDFFZI/Alife/releases/$($rel.id)/assets?name=$name"
     Invoke-WebRequest -Uri $url -Headers $h -Method Post -InFile $asset -ContentType 'application/octet-stream' -TimeoutSec 3600
@@ -451,10 +487,12 @@ $rel2.assets | ForEach-Object { Invoke-WebRequest $_.browser_download_url -Metho
 - [ ] PluginMarket JSON 已更新（date 精确到分秒，`releases` 最前面，无 BOM，可被解析）
 - [ ] 插件市场下载链接实测可访问（HTTP 200）
 - [ ] 三个仓库已提交推送，工作区干净
-- [ ] Windows 安装包 `Alife.Client.Windows.exe` 与 Android 安装包 `Alife.Client.Android.apk` 均已生成
-- [ ] tag 指向产出这两个安装包的提交（`git rev-list -n 1 v{版本号}` == `develop` == `master`）
+- [ ] Windows 安装包 `Alife.Client.Windows.exe`、Windows 便携包 `Alife.Client.Windows.zip` 与 Android 安装包 `Alife.Client.Android.apk` 均已生成
+- [ ] 便携 ZIP 的顶层直接是运行文件（不得多套一层 `Alife.Client/`），包含宿主 EXE 且条目使用 `/`
+- [ ] tag 指向产出安装包、便携 ZIP 和 APK 的提交（`git rev-list -n 1 v{版本号}` == `develop` == `master`）
 - [ ] GitHub Release 已创建（非 draft、非 prerelease、target master）
-- [ ] 两个安装包均已上传且 `state=uploaded`，下载链接 HTTP 200
+- [ ] Windows 安装包、Windows 便携 ZIP、Android APK 三个资产均已上传且 `state=uploaded`，下载链接 HTTP 200
+- [ ] Release 说明已注明包含 Windows 安装包、Windows 便携 ZIP 与 Android APK
 
 ## 常见错误
 
@@ -462,6 +500,7 @@ $rel2.assets | ForEach-Object { Invoke-WebRequest $_.browser_download_url -Metho
 |------|------|------|
 | `Platform project not found`（client-windows.ps1） | 平台宿主项目目录被改名 | 改脚本里的项目名解析，或恢复目录名 |
 | `Inno Setup not found`（client-windows.ps1） | PATH、注册表、默认安装目录都没找到 Inno Setup 6/7 | 安装 Inno Setup，或把 iscc.exe 加进 PATH |
+| 漏传 Windows 便携 ZIP | Release 只上传了 EXE 与 APK | 每次客户端发布都按 §3.1 生成并上传 `Alife.Client.Windows.zip` |
 | 插件编译失败 `CS0234` | manifest 缺少依赖 | 添加缺失的依赖 |
 | 打包版大面积"插件编译报错" | `Documents\Alife\Storage\Plugins` 里是旧插件，框架 API 已变 | 让用户在客户端里更新插件，再判断是否为客户端问题 |
 | `Assembly already loaded` | ZIP 包含 .dll | 清理 ZIP 重新打包 |
