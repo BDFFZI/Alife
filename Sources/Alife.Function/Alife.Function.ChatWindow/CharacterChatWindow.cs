@@ -12,7 +12,7 @@ using Alife.Framework;
 using Alife.Function.Auditory;
 using Microsoft.Extensions.Logging;
 
-namespace Alife.Function.ChatWindowEnhancement;
+namespace Alife.Function.ChatWindow;
 
 public sealed class CharacterChatWindow(
     string characterName,
