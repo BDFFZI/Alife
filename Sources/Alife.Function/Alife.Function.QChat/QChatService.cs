@@ -146,7 +146,7 @@ public class QChatService(
 
         string message = messageSource.ExtractMessage();
         interactor.Poke(message);
-        systemEventService?.ResetTimer();
+        systemEventService?.ResetScheduledWake();
 
         if (Configuration.CloseGroupAfterReply)
             QGroupSwitch(messageSource, false);
@@ -163,7 +163,7 @@ public class QChatService(
         else
         {
             interactor.Poke(message);
-            systemEventService?.ResetTimer();
+            systemEventService?.ResetScheduledWake();
         }
     }
     public void QGroupSwitch(long groupId, bool enabled)

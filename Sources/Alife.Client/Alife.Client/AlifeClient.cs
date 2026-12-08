@@ -25,6 +25,8 @@ public static class AlifeClient
         services.AddSingleton<ClientDataStore>();
         services.AddSingleton<UIThemeSystem>();
         services.AddSingleton<PluginCommunityService>();
+        services.AddSingleton<UIAttributeSystem>();
+        services.AddSingleton<ChatMessageStatistics>();
     }
     public static async Task InitAlifeClient(this IServiceProvider provider, IProgress<string>? progress = null)
     {
@@ -51,9 +53,11 @@ public static class AlifeClient
             }
             catch (Exception e)
             {
-                AlifeLog.LogError("客户端更新检测失败：" + e);
+                AlifeLog.LogWarning("客户端更新检测失败：" + e);
             }
         }
+
+        ChatMessageStatistics chatMessageStatistics = provider.GetRequiredService<ChatMessageStatistics>(); //启动即挂接角色对话事件，插件缺席时客户端看板也能完整记录
 
         //额外的客户端功能
         {
@@ -62,6 +66,7 @@ public static class AlifeClient
             ChatActivitySystem chatActivitySystem = provider.GetRequiredService<ChatActivitySystem>();
             //增加额外的基于客户端的功能
             chatActivitySystem.InjectedObjects.Add(provider.GetRequiredService<IAlifeClient>());
+            chatActivitySystem.InjectedObjects.Add(chatMessageStatistics);
         }
 
         //初始化后回调

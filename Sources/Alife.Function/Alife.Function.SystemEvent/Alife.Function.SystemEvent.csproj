@@ -6,6 +6,7 @@
 
   <ItemGroup>
         <ProjectReference Include="..\Alife.Function.FunctionCaller\Alife.Function.FunctionCaller.csproj" />
+        <ProjectReference Include="..\..\Alife\Alife.Application\Alife.Application.csproj" />
         <ProjectReference Include="..\..\Alife\Alife.Framework\Alife.Framework.csproj" />
   </ItemGroup>
 

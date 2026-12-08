@@ -1,9 +1,16 @@
-using System;
-using System.Threading.Tasks;
-using Alife.Framework;
 using Microsoft.AspNetCore.Components;
 
-namespace Alife.Function.ChatWindow;
+namespace Alife.Framework;
+
+/// <summary>
+/// 声明一个对话输入框的工具栏按钮；标记的组件类自己就是按钮，图标、提示和点击行为都写在组件里。
+/// 宿主只按 <see cref="Order"/> 排序、按开关过滤，然后用 DynamicComponent 渲染。
+/// </summary>
+public sealed class ChatInputToolAttribute : UIAttribute
+{
+    /// <summary>工具顺序：越大越靠近发送按钮，默认 0 排在最左边。</summary>
+    public int Order { get; set; }
+}
 
 /// <summary>
 /// 对话输入框工具的基类。宿主只提供当前对话、按行追加和行内追加的入口，按钮长什么样、点开后做什么由工具自己决定。

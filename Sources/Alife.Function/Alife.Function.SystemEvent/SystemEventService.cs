@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -10,11 +11,12 @@ namespace Alife.Function.SystemEvent;
 
 [Module(
     "系统事件",
-    "让AI可以获取到各种系统事件的提醒，包括周期性的主动唤醒。",
+    "让AI可以获取到各种系统事件的提醒，包括用户在场状态、操作频率、周期唤醒和阶梯式定时唤醒。",
     defaultCategory: "Alife 官方/运行环境",
     LaunchOrder = 100, //期望在末尾创建，以便获得栈顶事件顺序来发送启动关闭提醒
     EditorUI = typeof(SystemEventServiceUI))]
 public class SystemEventService(
+    IAlifeApplication alifeApplication,
     XmlFunctionCaller functionService,
     ILanguageModel languageModel,
     Interactor<SystemEventService> interactor) :
@@ -30,32 +32,61 @@ public class SystemEventService(
         set
         {
             configuration = value;
-            RefreshPrompt();
+            interactor.Prompt(configuration.SystemEventPrompt);
         }
     }
 
-    public DateTime NextReportTime => DateTime.Now.AddSeconds(nextTime - deltaTime);
-    public int CurrentReportCount => currentReportCount;
+    public DateTime NextReportTime => Configuration.EnableScheduledWake
+        ? DateTime.Now.AddSeconds(scheduledNextTime - scheduledDeltaTime)
+        : DateTime.MaxValue;
+    public int CurrentScheduledCount => currentScheduledCount;
+    public bool IsUserPresent => isUserPresent;
+    public DateTime LastActivityTime => lastActivityTime.ToLocalTime();
+    public DateTime? NextActiveWakeTime => Configuration.EnableActiveWakeEvent && nextActiveWakeTime != default
+        ? nextActiveWakeTime.ToLocalTime()
+        : null;
 
     /// <summary>
     /// 重置周期报点：清零连续触发次数并重新计时。供主动报点模块的 Awake 调用。
     /// </summary>
-    public void ResetTimer()
+    public void ResetScheduledWake()
     {
-        currentReportCount = 0;
-        NextTimer();
+        currentScheduledCount = 0;
+        NextScheduledWake();
     }
 
-    int currentReportCount;
-    float deltaTime;
-    float nextTime;
+    const double ReversalCosine = -0.5; // 相邻两段移动夹角超过 120° 才算反向
+
+    //阶梯唤醒
+    int currentScheduledCount;
+    float scheduledDeltaTime;
+    float scheduledNextTime;
+
+    bool isUserPresent = true;
+    DateTime lastActivityTime;
+    DateTime lastCursorSampleTime;
+    Point lastCursor;
+    DateTime nextActiveWakeTime;
+    DateTime nextOperationNotifyTime;
+    DateTime operationWindowStart;
+    DateTime lastMoveTime;
+    int operationReversalCount;
+    int consecutiveFastSamples;
+    int lastMoveDeltaX;
+    int lastMoveDeltaY;
+    double lastMoveDistance;
 
     protected override Task OnStart()
     {
-        RefreshPrompt();
+        interactor.Prompt(configuration.SystemEventPrompt);
         ChatBot.ChatFinished += OnChatFinished;
 
-        //发送系统启动消息
+        lastCursor = alifeApplication.GetCursorPosition();
+        lastCursorSampleTime = DateTime.UtcNow;
+        lastActivityTime = lastCursorSampleTime;
+        operationWindowStart = lastCursorSampleTime;
+
+        if (Configuration.EnableLifecycleEvent)
         {
             OccupationMarker occupationMarker = languageModel.GetThinkingRequester().Rent("程序启动");
 
@@ -77,71 +108,159 @@ public class SystemEventService(
 
         return Task.CompletedTask;
     }
+
+    protected override async Task OnEnd()
+    {
+        ChatBot.ChatFinished -= OnChatFinished;
+
+        if (Configuration.EnableLifecycleEvent)
+            await interactor.ChatAsync($"程序关闭中。{Configuration.DestroyPrompt}");
+    }
+
     protected override Task OnUpdate()
     {
-        deltaTime += UpdateContext.DeltaTime;
+        UpdateScheduledWake();
+        UpdateUserEvents();
+        return Task.CompletedTask;
 
-        if (deltaTime > nextTime)
+        void UpdateScheduledWake()
         {
+            if (Configuration.EnableScheduledWake == false)
+                return;
+
+            scheduledDeltaTime += UpdateContext.DeltaTime;
+            if (scheduledDeltaTime <= scheduledNextTime)
+                return;
+
             if (functionService.IsIdle)
             {
                 StringBuilder stringBuilder = new();
-
-                if (Configuration.UpdatePromptPreInject)
-                    stringBuilder.Append("系统周期报点(请参考【闲时行动建议】)");
-                else if (string.IsNullOrWhiteSpace(Configuration.UpdatePrompt))
-                    stringBuilder.Append("系统周期报点");
-                else
-                    stringBuilder.Append($"系统周期报点。\n{Configuration.UpdatePrompt}");
-
-                if (currentReportCount >= Configuration.UpdateIntervalMaxPowerCount)
-                    stringBuilder.Append("(系统周期报点已达最大间隔时间，与主人进行任意聊天后可重新活跃)");
+                stringBuilder.Append(Configuration.ScheduledWakePrompt);
+                if (currentScheduledCount >= Configuration.ScheduledWakeIntervalMaxPowerCount)
+                    stringBuilder.Append("(自动计划唤醒已达最大间隔时间，与主人进行任意聊天后可重新活跃)");
 
                 interactor.Poke(stringBuilder.ToString());
-
-                //提高报点间隔
-                currentReportCount = Math.Min(currentReportCount + 1, Configuration.UpdateIntervalMaxPowerCount);
+                currentScheduledCount = Math.Min(currentScheduledCount + 1, Configuration.ScheduledWakeIntervalMaxPowerCount);
             }
 
-            NextTimer();
+            NextScheduledWake();
         }
 
-        return Task.CompletedTask;
-    }
-    protected override async Task OnEnd()
-    {
-        ChatBot.ChatFinished += OnChatFinished;
+        void UpdateUserEvents()
+        {
+            DateTime now = DateTime.UtcNow;
 
-        await interactor.ChatAsync($"程序关闭中。{Configuration.DestroyPrompt}");
+            bool moved = false;
+            double speed = 0;
+            double distance = 0;
+            int deltaX = 0;
+            int deltaY = 0;
+            if (now - lastCursorSampleTime >= TimeSpan.FromMilliseconds(100))
+            {
+                Point cursor = alifeApplication.GetCursorPosition();
+                deltaX = cursor.X - lastCursor.X;
+                deltaY = cursor.Y - lastCursor.Y;
+                double elapsed = (now - lastCursorSampleTime).TotalSeconds;
+                moved = deltaX != 0 || deltaY != 0;
+                distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+                speed = distance / elapsed;
+                lastCursor = cursor;
+                lastCursorSampleTime = now;
+                if (moved)
+                    lastActivityTime = now;
+            }
+
+            bool isPresent = (now - lastActivityTime) < TimeSpan.FromSeconds(Configuration.AwayThresholdSeconds);
+            if (isPresent != isUserPresent)
+            {
+                isUserPresent = isPresent;
+                if (Configuration.EnablePresenceEvent)
+                    interactor.Poke(isPresent ? Configuration.BackPrompt.Trim() : Configuration.AwayPrompt.Trim());
+            }
+
+            if (Configuration.EnableLargeOperationEvent)
+            {
+                if (now - operationWindowStart >= TimeSpan.FromSeconds(Configuration.LargeOperationWindowSeconds))
+                {
+                    operationWindowStart = now;
+                    operationReversalCount = 0;
+                }
+
+                if (moved && speed >= Configuration.LargeOperationMinimumSpeed)
+                {
+                    if (consecutiveFastSamples >= 2)
+                    {
+                        double dot = lastMoveDeltaX * deltaX + lastMoveDeltaY * deltaY;
+                        if (now - lastMoveTime < TimeSpan.FromSeconds(0.5) && dot < ReversalCosine * lastMoveDistance * distance)
+                            operationReversalCount++;
+                    }
+
+                    consecutiveFastSamples++;
+                    lastMoveDeltaX = deltaX;
+                    lastMoveDeltaY = deltaY;
+                    lastMoveDistance = distance;
+                    lastMoveTime = now;
+                }
+                else
+                {
+                    consecutiveFastSamples = 0;
+                }
+
+                if (isPresent && operationReversalCount >= Configuration.LargeOperationReversalCount && now >= nextOperationNotifyTime)
+                {
+                    operationWindowStart = now;
+                    operationReversalCount = 0;
+                    nextOperationNotifyTime = now.AddSeconds(Configuration.LargeOperationCooldownSeconds);
+                    interactor.Poke(Configuration.LargeOperationPrompt.Trim());
+                }
+            }
+
+            if (Configuration.EnableActiveWakeEvent == false)
+                return;
+
+            if (isPresent == false)
+            {
+                nextActiveWakeTime = default;
+                return;
+            }
+
+            if (nextActiveWakeTime == default)
+            {
+                nextActiveWakeTime = now.AddSeconds(NextActiveWakeInterval());
+                return;
+            }
+
+            if (now < nextActiveWakeTime)
+                return;
+
+            nextActiveWakeTime = now.AddSeconds(NextActiveWakeInterval());
+            interactor.Poke(Configuration.ActiveWakePrompt.Trim());
+
+            int NextActiveWakeInterval()
+            {
+                int offset = Configuration.ActiveWakeRandomOffsetSeconds;
+                return Math.Max(1, Configuration.ActiveWakeIntervalSeconds + Random.Shared.Next(-offset, offset + 1));
+            }
+        }
     }
 
-    void RefreshPrompt()
-    {
-        interactor.Prompt(configuration.UpdatePromptPreInject
-            ? $"""
-               主动性的表现，会让你看着更自然更有趣更讨人喜欢，而且使得你有时间做一些自己的事情。
-
-               【闲时行动建议】
-               {configuration.UpdatePrompt}
-               """
-            : "");
-    }
     void OnChatFinished(ChatContext obj)
     {
         if (obj.UserMessage.Contains(ChatBot.PokeMessageTag) == false || obj.UserMessage.Contains("\n\n" + ChatBot.PokeMessageTag))
-            ResetTimer();
-        deltaTime = 0;
+            ResetScheduledWake();
+        scheduledDeltaTime = 0;
     }
-    void NextTimer()
+
+    void NextScheduledWake()
     {
-        int shake = Random.Shared.Next(-Configuration.UpdateRandomOffset, Configuration.UpdateRandomOffset);
-        int currentInterval = GetNextInterval(currentReportCount, shake);
-        deltaTime = 0;
-        nextTime = currentInterval;
+        int shake = Random.Shared.Next(-Configuration.ScheduledWakeRandomOffset, Configuration.ScheduledWakeRandomOffset);
+        int currentInterval = GetNextInterval(currentScheduledCount, shake);
+        scheduledDeltaTime = 0;
+        scheduledNextTime = currentInterval;
         int GetNextInterval(int power, int shake)
         {
-            int baseInterval = Configuration.UpdateInterval + shake;
-            int multiplier = (int)MathF.Pow(Configuration.UpdateIntervalMultiplier, power);
+            int baseInterval = Configuration.ScheduledWakeInterval + shake;
+            int multiplier = (int)MathF.Pow(Configuration.ScheduledWakeIntervalMultiplier, power);
             return baseInterval * multiplier;
         }
     }

@@ -1,6 +1,7 @@
 @namespace Alife.Function.Todo
 @using AntDesign
-@inherits Alife.Framework.ModuleUIBase<Alife.Function.Todo.TodoService>
+@inherits Alife.Framework.ModuleUIBase<Alife.Function.Todo.TodoService, Alife.Function.Todo.TodoServiceConfig>
+@implements IDisposable
 
 <div style="background: var(--alife-bg-subtle); padding: 24px; border-radius: 12px; border: 1px solid var(--alife-border);">
     <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 16px;">
@@ -46,6 +47,18 @@
             <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.Plus" OnClick="AddItem">添加</Button>
         </Flex>
 
+        <Divider Style="margin: 16px 0;"/>
+
+        <Flex Align="FlexAlign.Center" Gap="@("8")">
+            <Text Strong>空闲提醒间隔</Text>
+            <InputNumber @bind-Value="@Configuration.ReminderIntervalSeconds" Min="1" Max="86400" Style="width: 120px;"/>
+            <Text Type="TextElementType.Secondary">秒，待办非空且 AI 空闲时推送一次</Text>
+        </Flex>
+
+        <div style="margin-top: 8px;">
+            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">@ReminderCountdownText</Text>
+        </div>
+
         <div style="margin-top: 12px;">
             <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
                 编辑后请点击右上角"保存"写回；AI 侧的改动可点"刷新"查看。
@@ -57,10 +70,57 @@
 @code {
     List<TodoItem> items = new();
     string newContent = string.Empty;
+    System.Timers.Timer? refreshTimer;
 
     protected override void OnInitialized()
     {
         Reload();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Module == null)
+        {
+            refreshTimer?.Stop();
+            return;
+        }
+
+        if (refreshTimer == null)
+        {
+            refreshTimer = new System.Timers.Timer(1000);
+            refreshTimer.Elapsed += (_, _) => InvokeAsync(StateHasChanged);
+        }
+        refreshTimer.Start();
+    }
+
+    public void Dispose()
+    {
+        refreshTimer?.Dispose();
+    }
+
+    string ReminderCountdownText
+    {
+        get
+        {
+            if (Module == null)
+                return "";
+            if (Module.Items.Count == 0)
+                return "当前没有待办，自动推送未启用。";
+
+            int seconds = Module.ReminderCountdownSeconds;
+            return seconds <= 0
+                ? "即将自动推送待办提醒。"
+                : $"距离下次自动推送还有 {FormatCountdown(seconds)}。";
+        }
+    }
+
+    static string FormatCountdown(int seconds)
+    {
+        if (seconds >= 3600)
+            return $"{seconds / 3600} 小时 {seconds % 3600 / 60} 分";
+        if (seconds >= 60)
+            return $"{seconds / 60} 分 {seconds % 60} 秒";
+        return $"{seconds} 秒";
     }
 
     void Reload()

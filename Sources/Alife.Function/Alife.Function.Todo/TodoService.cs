@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading.Tasks;
@@ -16,9 +17,21 @@ public class TodoService(
     StorageSystem storageSystem,
     MessageFilterService messageFilterService,
     Interactor<TodoService> interactor) :
-    ChatBehaviour
+    ChatBehaviour,
+    IConfigurable<TodoServiceConfig>
 {
+    public TodoServiceConfig Configuration { get; set; } = null!;
     public IReadOnlyList<TodoItem> Items => manager.Items;
+    public int ReminderCountdownSeconds
+    {
+        get
+        {
+            if (manager.Items.Count == 0)
+                return 0;
+
+            return Math.Max(0, EffectiveReminderIntervalSeconds - (int)idleSeconds);
+        }
+    }
 
     public void ReplaceTodos(IEnumerable<TodoItem> items)
     {
@@ -26,39 +39,39 @@ public class TodoService(
         SaveTodo();
     }
 
-    [XmlFunction(FunctionMode.OneShot, "todoadd")]
-    public void Add(string content)
+    [XmlFunction(FunctionMode.OneShot)]
+    public void TodoAdd(string content)
     {
         TodoItem item = manager.Add(content);
         SaveTodo();
-
         interactor.Poke($"已添加待办：{item.Content}");
         resendList = true;
     }
 
-    [XmlFunction(FunctionMode.OneShot, "todocomplete")]
-    public void Complete([Description("待办序号，从1开始")] int index)
+    [XmlFunction(FunctionMode.OneShot)]
+    public void TodoComplete([Description("待办序号，从1开始")] int index)
     {
         TodoItem item = manager.Complete(index);
         SaveTodo();
-
         interactor.Poke($"已完成待办：{item.Content}");
         resendList = true;
     }
 
-    [XmlFunction(FunctionMode.OneShot, "todoclear")]
-    public void Clear(TodoClearMode mode = TodoClearMode.Completed)
+    [XmlFunction(FunctionMode.OneShot)]
+    public void TodoClear(TodoClearMode cleanRange = TodoClearMode.Completed)
     {
-        manager.Clear(mode);
+        manager.Clear(cleanRange);
         SaveTodo();
 
         string list = manager.Format();
-
         interactor.Poke("已清理待办事项" + (string.IsNullOrEmpty(list) ? "" : $"，还剩代办：\n{list}"));
     }
 
     readonly TodoManager manager = new();
-    bool resendList;
+    bool resendList; //列表是否需要重新发送（例如修改后要更新）
+    float idleSeconds;
+
+    int EffectiveReminderIntervalSeconds => Math.Max(1, Configuration.ReminderIntervalSeconds);
 
     protected override Task OnAwake()
     {
@@ -73,6 +86,25 @@ public class TodoService(
 
         return Task.CompletedTask;
     }
+    protected override Task OnUpdate()
+    {
+        //空闲主动发送
+        if (manager.Items.Count == 0)
+        {
+            idleSeconds = 0;
+        }
+        else
+        {
+            idleSeconds += UpdateContext.DeltaTime;
+            if (idleSeconds > EffectiveReminderIntervalSeconds)
+            {
+                idleSeconds = 0;
+                interactor.Poke("你尚有未完成或未清除的待办事项，请继续处理。");
+            }
+        }
+
+        return Task.CompletedTask;
+    }
     protected override Task OnDestroy()
     {
         ChatBot.ChatFinished -= OnChatFinished;
@@ -83,17 +115,26 @@ public class TodoService(
     string OnGuidance()
     {
         resendList = false;
-        string list = manager.Format();
-        return string.IsNullOrEmpty(list)
-            ? ""
-            : list + "\n(如果尚有代办事项未完成，请完成它们，否则请清理它们)";
+        return GetTodoGuidance();
+
+        string GetTodoGuidance()
+        {
+            string list = manager.Format();
+            if (string.IsNullOrEmpty(list))
+                return "";
+
+            return string.IsNullOrEmpty(list)
+                ? ""
+                : list + "\n(请完成你的代办事项，如果已全部完成，请清除他们)";
+        }
     }
+
     void OnChatFinished(ChatContext _)
     {
-        if (resendList == false)
-            return;
+        idleSeconds = 0;
 
-        interactor.Poke(OnGuidance());
+        if (resendList) //列表过时，需要立即重新发送
+            interactor.Poke(OnGuidance());
     }
 
     void LoadTodo()

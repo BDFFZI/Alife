@@ -59,30 +59,32 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
         return
         [
             //客户端
-            "Alife.Function.ChatWindow",
+            "Alife.Function.ChatWindowEnhancement",
             "Alife.Function.TokenStatistics",
-            //地基
-            "Alife.Function.FunctionCaller",
-            "Alife.Function.Mcp",
-            "Alife.Function.Skill",
             //环境
             "Alife.Function.Developer",
             "Alife.Function.Memory",
             "Alife.Function.MessageFilter",
             "Alife.Function.SystemEvent",
-            "Alife.Function.VirtualWorld",
+            //地基
+            "Alife.Function.FunctionCaller",
+            "Alife.Function.Mcp",
+            "Alife.Function.Skill",
             //工具
-            "Alife.Function.FileService",
+            "Alife.Function.ComputerUse",
             "Alife.Function.Execution",
             "Alife.Function.TimedTask",
             "Alife.Function.Todo",
             //交互
+            "Alife.Function.Auditory",
             "Alife.Function.DeskPet",
+            "Alife.Function.Speech",
+            "Alife.Function.VirtualWorld",
+            //模型
             "Alife.Function.Language.OpenAI",
             "Alife.Function.Auditory.SenseVoice",
             "Alife.Function.AuditoryKeyword.Zipformer",
             "Alife.Function.Speech.VITS",
-            "Alife.Function.Vision",
         ];
     }
 

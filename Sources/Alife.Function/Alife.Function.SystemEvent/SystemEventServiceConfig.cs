@@ -2,25 +2,58 @@
 
 public class SystemEventServiceConfig
 {
-    public string? StartPrompt { get; set; } = "(部分系统状态，如功能开关、定时器等已全部重置)";
-    public string? DestroyPrompt { get; set; } = "(系统已逐步关闭，不要执行强功能指令，仅可尝试道别操作)";
-
-    public string? UpdatePrompt { get; set; } =
+    public string SystemEventPrompt { get; set; } =
         """
-        如果你手头还有事情，请继续。否则当你空闲时，你可以自由活动。
-        比如没事偷窥一下主人屏幕、发起新话题、看新闻学知识、Q群聊天、做点小玩意，等等各种你能想象到的事。
-        当然，最好的建议还是多去陪陪主人，和他互动，做一下让他感到惊喜，感到被关心的事。
-        但也注意分清时间和场合，选择合适的活动方式，例如用户在外时使用远程通讯联系，聊天时主动引入话题。";
+        主动性的表现，会让你看着更自然更有趣更讨人喜欢，而且使得你有时间做一些自己的事情。为此系统会定期给你发送唤醒消息，供你有主动行动的机会。
+
+        主动行动时，可以参考如下建议：
+
+        【日常行动建议】
+        比如根据情况，偷窥一下用户屏幕、发起新话题、看新闻学知识、Q群聊天、做点小玩意，等等各种你能想象到的事。
+        当然，最好的建议还是多去陪陪用户，和他互动，做一下让他感到惊喜，感到被关心的事。
+        但也注意分清时间和场合，选择合适的活动方式，例如根据用户在看或近期记录主动引入话题、用户在外时使用远程通讯联系。";
         """;
 
-    /// <summary>
-    /// 更新提示是否预注入到【闲时行动建议】中。开启时省 token 但引导较弱；
-    /// 关闭时不在启动时预注入，而是在每次周期报点时将更新提示内联到报点消息中，引导更强但更费 token。
-    /// </summary>
-    public bool UpdatePromptPreInject { get; set; } = true;
+    // 活动开关事件
 
-    public int UpdateInterval { get; set; } = 25;
-    public int UpdateRandomOffset { get; set; } = 5;
-    public int UpdateIntervalMultiplier { get; set; } = 4;
-    public int UpdateIntervalMaxPowerCount { get; set; } = 5;
+    public bool EnableLifecycleEvent { get; set; } = true;
+    public string StartPrompt { get; set; } = "(部分系统状态，如功能开关、定时器等已全部重置)";
+    public string DestroyPrompt { get; set; } = "(系统已逐步关闭，不要执行强功能指令，仅可尝试道别操作)";
+
+    // 计划唤醒事件
+
+    public bool EnableScheduledWake { get; set; } = true;
+    public int ScheduledWakeInterval { get; set; } = 25;
+    public int ScheduledWakeRandomOffset { get; set; } = 5;
+    public int ScheduledWakeIntervalMultiplier { get; set; } = 4;
+    public int ScheduledWakeIntervalMaxPowerCount { get; set; } = 5;
+    public string ScheduledWakePrompt { get; set; } =
+        "触发唤醒(来自自动计划唤醒)，建议遵照【日常行动建议】";
+
+    // 用户离开返回事件
+
+    public bool EnablePresenceEvent { get; set; } = true;
+    public int AwayThresholdSeconds { get; set; } = 120;
+    public string AwayPrompt { get; set; } =
+        "触发唤醒(因为用户可能离开了)";
+    public string BackPrompt { get; set; } =
+        "触发唤醒(因为用户可能回来了)";
+
+    // 操作频繁事件
+
+    public bool EnableLargeOperationEvent { get; set; } = true;
+    public int LargeOperationWindowSeconds { get; set; } = 3;
+    public int LargeOperationMinimumSpeed { get; set; } = 500;
+    public int LargeOperationReversalCount { get; set; } = 4;
+    public int LargeOperationCooldownSeconds { get; set; } = 120;
+    public string LargeOperationPrompt { get; set; } =
+        "触发唤醒(因为检测到用户正在大幅操作鼠标)";
+
+    // 用户使用期间周期唤醒事件
+
+    public bool EnableActiveWakeEvent { get; set; } = true;
+    public int ActiveWakeIntervalSeconds { get; set; } = 1200;
+    public int ActiveWakeRandomOffsetSeconds { get; set; } = 300;
+    public string ActiveWakePrompt { get; set; } =
+        "触发唤醒(来自用户在设备前时的自动唤醒)，建议遵照【日常行动建议】";
 }

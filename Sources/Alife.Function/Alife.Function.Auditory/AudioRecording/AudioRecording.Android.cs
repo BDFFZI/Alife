@@ -131,7 +131,7 @@ public static partial class AudioRecording
                             {
                                 projection = await RequestProjectionAsync(cancellationToken);
                             }
-                            catch (OperationCanceledException)
+                            catch (System.OperationCanceledException)
                             {
                                 throw;
                             }

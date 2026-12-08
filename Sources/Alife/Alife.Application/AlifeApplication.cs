@@ -32,7 +32,6 @@ public static class AlifeApplication
 
         //添加前端功能
         services.AddSingletonChain<IAlifeApplication, TAlifeApplication>();
-        services.AddSingleton<UIAttributeSystem>();
         services.AddAntDesign(); //UI框架
     }
 
