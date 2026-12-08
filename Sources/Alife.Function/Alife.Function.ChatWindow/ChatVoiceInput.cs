@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Alife.Function.Auditory;
 
-namespace Alife.Function.ChatWindowEnhancement;
+namespace Alife.Function.ChatWindow;
 
 /// <summary>
 /// 对话语音输入使用的临时识别会话：录音复用共享麦克风流，识别器由听觉模型按会话创建。

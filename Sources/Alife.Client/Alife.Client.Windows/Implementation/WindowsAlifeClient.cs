@@ -48,7 +48,7 @@ class WindowsAlifeClient(WindowsAlifeFoundation windowsAlifeFoundation, WindowsE
     {
         return [
             //客户端
-            "Alife.Function.ChatWindowEnhancement",
+            "Alife.Function.ChatWindow",
             "Alife.Function.TokenStatistics",
             //环境
             "Alife.Function.Developer",

@@ -55,7 +55,7 @@
   </Folder>
   <Folder Name="/Sources/Alife.Function/Client/">
     <Project Path="Sources/Alife.Function/Alife.Function.AIModelUtility/Alife.Function.AIModelUtility.csproj" />
-    <Project Path="Sources/Alife.Function/Alife.Function.ChatWindowEnhancement/Alife.Function.ChatWindowEnhancement.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.ChatWindow/Alife.Function.ChatWindow.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.TokenStatistics/Alife.Function.TokenStatistics.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/Environment/">

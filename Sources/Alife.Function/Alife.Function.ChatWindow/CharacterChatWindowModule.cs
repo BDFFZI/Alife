@@ -6,7 +6,7 @@ using Alife.Framework;
 using Alife.Function.Auditory;
 using Microsoft.Extensions.Logging;
 
-namespace Alife.Function.ChatWindowEnhancement;
+namespace Alife.Function.ChatWindow;
 
 [Module("角色对话浮窗",
     "在桌面上为角色显示独立对话窗口，可直接收发消息并使用语音输入。",
