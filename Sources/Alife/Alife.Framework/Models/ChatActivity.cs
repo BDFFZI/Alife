@@ -23,6 +23,7 @@ public class ChatActivity(
     /// 为了支持插件热重载，请不要缓存其中的对象类型，因为重载后便会失效
     /// </summary>
     public ConstructContainer Container => container;
+    public SemaphoreSlim ContainerLock => containerLock;
 
     public async Task Awake(IProgress<(string, float)>? progress = null)
     {
@@ -167,7 +168,7 @@ public class ChatActivity(
                 await containerLock.WaitAsync(cancellationToken);
                 try
                 {
-                    foreach (ChatBehaviour behaviour in container.Instances.OfType<ChatBehaviour>())
+                    foreach (ChatBehaviour behaviour in container.Instances.OfType<ChatBehaviour>().ToArray())
                         await behaviour.StartOrUpdateAsync(context);
                 }
                 finally
@@ -179,7 +180,7 @@ public class ChatActivity(
         catch (OperationCanceledException) { }
         catch (Exception e)
         {
-            Console.WriteLine(e);
+            AlifeLog.LogError(e);
         }
     }
 
