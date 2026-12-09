@@ -6,7 +6,6 @@ using NuGet.Common;
 using NuGet.Configuration;
 using NuGet.Frameworks;
 using NuGet.LibraryModel;
-using NuGet.Packaging.Signing;
 using NuGet.ProjectModel;
 using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
@@ -114,7 +113,6 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             }
         };
 
-        ISettings settings = Settings.LoadDefaultSettings(packagesResolverOutput);
         SourceCacheContext cache = new();
         ILogger logger = new ProgressLogger(progress);
         RestoreCommandProviders providers = new RestoreCommandProvidersCache().GetOrCreate(
@@ -130,7 +128,9 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             spec,
             providers,
             cache,
-            ClientPolicyContext.GetClientPolicy(settings, logger),
+            // Android 没有微软代码签名根证书，旧包会因证书链校验失败（NU3037）而无法还原。
+            // 插件环境本身接受未受信任来源的包，这里不做签名校验。
+            clientPolicyContext: null!,
             new PackageSourceMapping(new Dictionary<string, IReadOnlyList<string>>()),
             logger,
             new LockFileBuilderCache())
@@ -149,9 +149,8 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
         {
             string messages = string.Join("\n", result.LogMessages
                 .Where(message => message.Level >= LogLevel.Warning)
-                .Select(message => $"{message.Level} {message.Code}"));
-            if (result.LockFile is null)
-                throw new InvalidOperationException($"NuGet restore failed.\n{messages}");
+                .Select(message => $"{message.Level} {message.Code} {message.Message}"));
+            throw new InvalidOperationException($"NuGet restore failed.\n{messages}");
         }
 
         new LockFileFormat().Write(lockFilePath, result.LockFile!);

@@ -26,7 +26,7 @@ public struct PluginManifest
         if (Environments != null)
         {
             foreach (KeyValuePair<string, Dictionary<string, string>> environment in Environments)
-                result[environment.Key] = environment.Value;
+                result[environment.Key] = new Dictionary<string, string>(environment.Value);
         }
 
         if (PlatformSections != null &&
@@ -36,7 +36,15 @@ public struct PluginManifest
             if (section.HasValue && section.Value.Environments != null)
             {
                 foreach (KeyValuePair<string, Dictionary<string, string>> environment in section.Value.Environments)
-                    result[environment.Key] = environment.Value;
+                {
+                    if (result.TryGetValue(environment.Key, out Dictionary<string, string>? current) == false)
+                    {
+                        result[environment.Key] = new Dictionary<string, string>(environment.Value);
+                        continue;
+                    }
+                    foreach (KeyValuePair<string, string> item in environment.Value)
+                        current[item.Key] = item.Value;
+                }
             }
         }
 
