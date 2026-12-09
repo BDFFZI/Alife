@@ -406,6 +406,8 @@
     }
     static string TruncateMessage(string message)
     {
+        if (string.IsNullOrWhiteSpace(message))
+            return "未知错误";
         int lineEnd = message.IndexOfAny(['\r', '\n']);
         string text = lineEnd >= 0 ? message[..lineEnd] : message;
         text = text.Trim();
