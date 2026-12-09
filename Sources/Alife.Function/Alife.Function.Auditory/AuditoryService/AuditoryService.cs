@@ -39,6 +39,7 @@ public partial class AuditoryService(
     public bool IsListening { get; private set; }
     public bool IsListeningActive => isSystemListening;
     public bool IsOverlayVisible => overlayWindow != null;
+    public bool IsAiActive => isSpeaking || ChatBot.IsChatOccupied;
 
     public string PendingPushText
     {
@@ -56,6 +57,19 @@ public partial class AuditoryService(
             if (isSystemListening == false || nextPushTime == DateTime.MinValue)
                 return 0;
             double seconds = (nextPushTime - DateTime.Now).TotalSeconds;
+            return seconds < 0 ? 0 : seconds;
+        }
+    }
+
+    public double SecondsUntilMicrophoneClose
+    {
+        get
+        {
+            if (IsRunning == false || Configuration.MicrophoneIdleTimeoutSeconds <= 0)
+                return 0;
+            if (IsAiActive)
+                return Configuration.MicrophoneIdleTimeoutSeconds;
+            double seconds = Configuration.MicrophoneIdleTimeoutSeconds - (DateTime.Now - lastActivityTime).TotalSeconds;
             return seconds < 0 ? 0 : seconds;
         }
     }
@@ -81,7 +95,7 @@ public partial class AuditoryService(
         if (IsRunning)
             return;
         IsRunning = true;
-        lastMicActivity = DateTime.Now;
+        lastActivityTime = DateTime.Now;
         SetListeningState(true);
     }
 
@@ -243,8 +257,11 @@ public partial class AuditoryService(
 
     protected override Task OnUpdate()
     {
-        if (IsRunning && Configuration.MicrophoneIdleTimeoutSeconds > 0 &&
-            (DateTime.Now - lastMicActivity).TotalSeconds >= Configuration.MicrophoneIdleTimeoutSeconds)
+        if (IsRunning && IsAiActive)
+            lastActivityTime = DateTime.Now;
+
+        if (IsRunning && Configuration.MicrophoneIdleTimeoutSeconds > 0 && IsAiActive == false &&
+            (DateTime.Now - lastActivityTime).TotalSeconds >= Configuration.MicrophoneIdleTimeoutSeconds)
         {
             StopMicrophoneRecognition();
         }
@@ -300,13 +317,15 @@ public partial class AuditoryService(
     readonly Lock pendingLock = new();
     readonly StringBuilder pendingPush = new();
     DateTime nextPushTime;
-    DateTime lastMicActivity;
+    DateTime lastActivityTime;
     bool isSystemListening;
+    volatile bool isSpeaking;
     ISpeechService? speechService;
 
-    static string[] ParseWakeKeywords(string value)
+    string[] ParseWakeKeywords(string value)
     {
-        return value
+        string expanded = value.Replace("{name}", Character.Name, StringComparison.Ordinal);
+        return expanded
             .Split([',', '，', ';', '；', '\n', '\r'],
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.Ordinal)
@@ -417,17 +436,19 @@ public partial class AuditoryService(
 
     void OnAudioStarted(SpeechContext context)
     {
+        isSpeaking = true;
         AudioRecording.SetPlaybackReference(context.Pcm);
     }
 
     void OnAudioStopped()
     {
+        isSpeaking = false;
         AudioRecording.ClearPlaybackReference();
     }
 
     void OnRecognized(string text)
     {
-        lastMicActivity = DateTime.Now;
+        lastActivityTime = DateTime.Now;
         interactor.Chat("语音识别内容：" + text);
     }
 
