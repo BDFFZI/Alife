@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Framework;
+using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace Alife.Function.MessageFilter;
 
@@ -126,30 +128,49 @@ public partial class MessageFilterService(
 
     void OnChatFinished(ChatContext chatContext)
     {
-        if (chatContext.UserMessage.Contains(GetReplyCorrectionTag()))
-            return;
         if (chatContext.CancellationToken.IsCancellationRequested)
             return;
 
-        bool needThinking = false;
-
-        foreach (var rule in messageReplyRules)
+        if (chatContext.UserMessage.Contains(GetReplyCorrectionTag()) == false)
         {
-            if (rule.InputMatching(chatContext.UserMessage) == false) continue; //非约束消息
-            if (rule.OutputMatching(chatContext.AIMessage)) continue; //符合约束条件
+            bool needThinking = false;
 
-            interactor.Poke(GetReplyCorrectionTag() + rule.CorrectionMessage());
-            needThinking = true;
+            foreach (var rule in messageReplyRules)
+            {
+                if (rule.InputMatching(chatContext.UserMessage) == false) continue; //非约束消息
+                if (rule.OutputMatching(chatContext.AIMessage)) continue; //符合约束条件
+
+                interactor.Poke(GetReplyCorrectionTag() + rule.CorrectionMessage());
+                needThinking = true;
+            }
+
+            if (needThinking && thinkingOccupationMarker == null)
+            {
+                thinkingOccupationMarker = languageModel.GetThinkingRequester().Rent("消息回复格式出错");
+            }
+            else if (thinkingOccupationMarker != null)
+            {
+                languageModel.GetThinkingRequester().Return(thinkingOccupationMarker);
+                thinkingOccupationMarker = null;
+            }
         }
 
-        if (needThinking && thinkingOccupationMarker == null)
+        if (Configuration.EnableRemovePureCommentReply && IsPureComment(chatContext.AIMessage))
+            RemoveCurrentConversation(chatContext);
+
+        static bool IsPureComment(string message)
         {
-            thinkingOccupationMarker = languageModel.GetThinkingRequester().Rent("消息回复格式出错");
+            return Regex.IsMatch(message, @"\A(?:\s*<!--[\s\S]*?-->)+\s*\z");
         }
-        else if (thinkingOccupationMarker != null)
+
+        void RemoveCurrentConversation(ChatContext chatContext)
         {
-            languageModel.GetThinkingRequester().Return(thinkingOccupationMarker);
-            thinkingOccupationMarker = null;
+            ChatBot.EditChatHistory(thread => {
+                if (thread.ChatHistory.Last().Content == chatContext.AIMessage)
+                {
+                    thread.ChatHistory.RemoveRange(thread.ChatHistory.Count - 2, 2);
+                }
+            }, "移除注释回复对话");
         }
     }
 

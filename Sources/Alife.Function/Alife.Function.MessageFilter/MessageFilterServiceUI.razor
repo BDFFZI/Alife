@@ -60,6 +60,13 @@
             </GridCol>
 
             <GridCol Span="24">
+                <Flex Align="FlexAlign.Center" Style="margin-bottom: 24px;">
+                    <Text Strong Style="margin-right: 12px;">移除纯注释回复 (RemovePureCommentReply)</Text>
+                    <Switch @bind-Checked="@Configuration.EnableRemovePureCommentReply"/>
+                </Flex>
+            </GridCol>
+
+            <GridCol Span="24">
                 <Flex Direction="FlexDirection.Vertical" Style="margin-bottom: 16px;">
                     <Text Strong Style="margin-bottom: 8px;">时间戳间隔 (TimestampInterval)</Text>
                     <Text Type="TextElementType.Secondary"
