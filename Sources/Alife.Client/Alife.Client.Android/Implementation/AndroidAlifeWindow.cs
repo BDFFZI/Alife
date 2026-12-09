@@ -138,7 +138,9 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     void Hide()
     {
         if (!visible) return;
-        manager.RemoveView(view);
+        // Removal must finish before the WebView is destroyed; the scheduled form leaves the
+        // view attached until the next traversal, which can call onLayout on a disposed peer.
+        manager.RemoveViewImmediate(view);
         visible = false;
         visibleWindows.Remove(this);
         if (topWindow == this) topWindow = null;
@@ -481,16 +483,21 @@ sealed class AndroidAlifeWindow : IAlifeWindow
                 Object.defineProperty(MouseEvent.prototype, name, { configurable: true,
                     get() { return getter.call(this) / scale; } });
             }
+            const textInputTypes = new Set(['text', 'search', 'email', 'number', 'password', 'tel', 'url']);
+            const isTextEntry = target =>
+                target?.isContentEditable === true ||
+                target?.tagName === 'TEXTAREA' ||
+                (target?.tagName === 'INPUT' && textInputTypes.has(target.type));
             document.addEventListener('focusin', event => {
-                if (event.target.matches('input,textarea,[contenteditable]')) host.setKeyboardFocus(true);
+                if (isTextEntry(event.target)) host.setKeyboardFocus(true);
             });
             document.addEventListener('focusout', () => {
                 setTimeout(() => {
-                    if (!document.activeElement?.matches('input,textarea,[contenteditable]')) host.setKeyboardFocus(false);
+                    if (isTextEntry(document.activeElement) === false) host.setKeyboardFocus(false);
                 }, 0);
             });
             document.addEventListener('pointerdown', event => {
-                if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+                if (isTextEntry(event.target?.closest?.('input, textarea, [contenteditable]') ?? event.target)) return;
                 document.activeElement?.blur?.();
             }, true);
         })();
