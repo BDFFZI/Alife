@@ -1,12 +1,14 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Alife.Function.Vision;
 
 namespace Alife.Function.GameCompanion;
 
 public struct GameContext
 {
     public ScreenFrame? Frame;
+    public IOcrModel Ocr;
 }
 
 /// <summary>

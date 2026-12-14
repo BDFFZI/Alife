@@ -1,9 +1,6 @@
-#if WINDOWS
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using SkiaSharp;
 
 namespace Alife.Function.ComputerUse;
 
@@ -12,7 +9,7 @@ static class ScreenAnnotation
     const int MaxImageWidth = 1280;
     const int MaxImageHeight = 1280;
 
-    static readonly PointF[] CursorShape = [
+    static readonly SKPoint[] CursorShape = [
         new(0, 0),
         new(0, 16),
         new(4, 12.5f),
@@ -22,26 +19,55 @@ static class ScreenAnnotation
         new(12, 11.5f)
     ];
 
-    public static Rectangle NormalizeRegion(Size screen, int x, int y, int width, int height)
+    public static Rectangle NormalizeRegion(Size bounds, int x, int y, int width, int height)
     {
-        if (x < 0 || x >= screen.Width)
-            throw new ArgumentOutOfRangeException(nameof(x), $"区域起点 x={x} 超出屏幕范围 0-{screen.Width - 1}");
-        if (y < 0 || y >= screen.Height)
-            throw new ArgumentOutOfRangeException(nameof(y), $"区域起点 y={y} 超出屏幕范围 0-{screen.Height - 1}");
+        if (x < 0 || x >= bounds.Width)
+            throw new ArgumentOutOfRangeException(nameof(x), $"区域起点 x={x} 超出范围 0-{bounds.Width - 1}");
+        if (y < 0 || y >= bounds.Height)
+            throw new ArgumentOutOfRangeException(nameof(y), $"区域起点 y={y} 超出范围 0-{bounds.Height - 1}");
         if (width < 0)
             throw new ArgumentOutOfRangeException(nameof(width), "区域宽度不能为负数");
         if (height < 0)
             throw new ArgumentOutOfRangeException(nameof(height), "区域高度不能为负数");
 
-        long right = width == 0 ? screen.Width : Math.Min((long)screen.Width, (long)x + width);
-        long bottom = height == 0 ? screen.Height : Math.Min((long)screen.Height, (long)y + height);
+        long right = width == 0 ? bounds.Width : Math.Min((long)bounds.Width, (long)x + width);
+        long bottom = height == 0 ? bounds.Height : Math.Min((long)bounds.Height, (long)y + height);
         if (right - x < 6 || bottom - y < 6)
             throw new ArgumentException("区域太小，至少需要 6×6 像素");
 
         return Rectangle.FromLTRB(x, y, (int)right, (int)bottom);
     }
 
-    public static Size FitSize(Rectangle region)
+    public static SKBitmap Render(SKBitmap screen, Rectangle region, Point? cursor)
+    {
+        Size size = FitSize(region);
+        SKBitmap image = new(new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        try
+        {
+            using SKCanvas canvas = new(image);
+            using SKImage source = SKImage.FromBitmap(screen);
+            canvas.DrawImage(
+                source,
+                new SKRect(region.Left, region.Top, region.Right, region.Bottom),
+                new SKRect(0, 0, size.Width, size.Height),
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None));
+            if (cursor.HasValue)
+                DrawCursor(canvas, ToImage(cursor.Value, region, (double)size.Width / region.Width));
+            return image;
+        }
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
+    }
+
+    public static string Describe(Size image)
+    {
+        return $"图片分辨率：{image.Width}×{image.Height}，坐标按图片像素。";
+    }
+
+    static Size FitSize(Rectangle region)
     {
         double scale = Math.Min(1.0, Math.Min((double)MaxImageWidth / region.Width, (double)MaxImageHeight / region.Height));
         return new Size(
@@ -49,140 +75,36 @@ static class ScreenAnnotation
             Math.Max(1, (int)Math.Round(region.Height * scale)));
     }
 
-    public static double ScaleOf(Rectangle region)
+    static SKPoint ToImage(Point screen, Rectangle region, double scale)
     {
-        return FitSize(region).Width / (double)region.Width;
+        return new SKPoint(
+            (float)((screen.X - region.X) * scale),
+            (float)((screen.Y - region.Y) * scale));
     }
 
-    public static Bitmap Render(Bitmap screen, Rectangle region, Point? cursor, Point? marker = null, Point? endMarker = null)
+    static void DrawCursor(SKCanvas canvas, SKPoint point)
     {
-        using Bitmap cropped = screen.Clone(region, screen.PixelFormat);
-        Size size = FitSize(region);
-        Bitmap image = size.Width == region.Width && size.Height == region.Height
-            ? (Bitmap)cropped.Clone()
-            : Downscale(cropped, size.Width, size.Height);
-        double actualScale = (double)image.Width / region.Width;
+        using SKPath path = new();
+        path.MoveTo(point.X + CursorShape[0].X, point.Y + CursorShape[0].Y);
+        for (int index = 1; index < CursorShape.Length; index++)
+            path.LineTo(point.X + CursorShape[index].X, point.Y + CursorShape[index].Y);
+        path.Close();
 
-        using Graphics graphics = Graphics.FromImage(image);
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        if (cursor.HasValue)
-            DrawCursor(graphics, ToImage(cursor.Value, region, actualScale));
-        if (marker.HasValue && endMarker.HasValue)
-            DrawDragPath(graphics, ToImage(marker.Value, region, actualScale), ToImage(endMarker.Value, region, actualScale));
-        if (marker.HasValue)
-            DrawMarker(graphics, ToImage(marker.Value, region, actualScale), Color.FromArgb(255, 255, 40, 40));
-        if (endMarker.HasValue)
-            DrawMarker(graphics, ToImage(endMarker.Value, region, actualScale), Color.FromArgb(40, 160, 255));
-        return image;
-    }
-
-    public static string Describe(Rectangle region)
-    {
-        return $"截图 Rect：(x={region.X}, y={region.Y}, width={region.Width}, height={region.Height})";
-    }
-
-    static Point ToImage(Point screen, Rectangle region, double scale)
-    {
-        return new Point(
-            (int)Math.Round((screen.X - region.X) * scale),
-            (int)Math.Round((screen.Y - region.Y) * scale));
-    }
-
-    static Bitmap Downscale(Bitmap source, int width, int height)
-    {
-        using Bitmap normalized = source.Clone(new Rectangle(0, 0, source.Width, source.Height), PixelFormat.Format32bppArgb);
-        Bitmap output = new(width, height, PixelFormat.Format32bppArgb);
-        BitmapData sourceData = normalized.LockBits(new Rectangle(0, 0, normalized.Width, normalized.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        BitmapData outputData = output.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
+        using SKPaint fill = new()
         {
-            int sourceStride = sourceData.Stride;
-            int outputStride = outputData.Stride;
-            byte[] sourcePixels = new byte[sourceStride * normalized.Height];
-            byte[] outputPixels = new byte[outputStride * height];
-            Marshal.Copy(sourceData.Scan0, sourcePixels, 0, sourcePixels.Length);
-
-            for (int outputY = 0; outputY < height; outputY++)
-            {
-                int sourceY0 = outputY * normalized.Height / height;
-                int sourceY1 = Math.Max(sourceY0 + 1, (outputY + 1) * normalized.Height / height);
-                for (int outputX = 0; outputX < width; outputX++)
-                {
-                    int sourceX0 = outputX * normalized.Width / width;
-                    int sourceX1 = Math.Max(sourceX0 + 1, (outputX + 1) * normalized.Width / width);
-                    int blue = 0;
-                    int green = 0;
-                    int red = 0;
-                    int count = 0;
-                    for (int sourceY = sourceY0; sourceY < sourceY1; sourceY++)
-                    {
-                        int index = sourceY * sourceStride + sourceX0 * 4;
-                        for (int sourceX = sourceX0; sourceX < sourceX1; sourceX++, index += 4)
-                        {
-                            blue += sourcePixels[index];
-                            green += sourcePixels[index + 1];
-                            red += sourcePixels[index + 2];
-                            count++;
-                        }
-                    }
-                    int target = outputY * outputStride + outputX * 4;
-                    outputPixels[target] = (byte)(blue / count);
-                    outputPixels[target + 1] = (byte)(green / count);
-                    outputPixels[target + 2] = (byte)(red / count);
-                    outputPixels[target + 3] = 255;
-                }
-            }
-            Marshal.Copy(outputPixels, 0, outputData.Scan0, outputPixels.Length);
-        }
-        finally
+            IsAntialias = true,
+            Style = SKPaintStyle.Fill,
+            Color = SKColors.Black
+        };
+        using SKPaint outline = new()
         {
-            normalized.UnlockBits(sourceData);
-            output.UnlockBits(outputData);
-        }
-        return output;
-    }
-
-    static void DrawCursor(Graphics graphics, Point point)
-    {
-        PointF[] shape = new PointF[CursorShape.Length];
-        for (int index = 0; index < CursorShape.Length; index++)
-            shape[index] = new PointF(CursorShape[index].X + point.X, CursorShape[index].Y + point.Y);
-        using SolidBrush fill = new(Color.Black);
-        using Pen outline = new(Color.White, 1.5f);
-        graphics.FillPolygon(fill, shape);
-        graphics.DrawPolygon(outline, shape);
-    }
-
-    static void DrawMarker(Graphics graphics, Point point, Color color)
-    {
-        using Pen outline = new(Color.White, 5f);
-        using Pen mark = new(color, 2f);
-        graphics.DrawLine(outline, point.X - 26, point.Y, point.X + 26, point.Y);
-        graphics.DrawLine(outline, point.X, point.Y - 26, point.X, point.Y + 26);
-        graphics.DrawEllipse(outline, point.X - 14, point.Y - 14, 28, 28);
-        graphics.DrawLine(mark, point.X - 26, point.Y, point.X + 26, point.Y);
-        graphics.DrawLine(mark, point.X, point.Y - 26, point.X, point.Y + 26);
-        graphics.DrawEllipse(mark, point.X - 14, point.Y - 14, 28, 28);
-    }
-
-    static void DrawDragPath(Graphics graphics, Point start, Point end)
-    {
-        using Pen outline = new(Color.White, 5f);
-        using Pen path = new(Color.FromArgb(220, 40, 160, 255), 2f);
-        graphics.DrawLine(outline, start, end);
-        graphics.DrawLine(path, start, end);
-
-        double angle = Math.Atan2(end.Y - start.Y, end.X - start.X);
-        PointF left = new(
-            (float)(end.X - 16 * Math.Cos(angle - 0.45)),
-            (float)(end.Y - 16 * Math.Sin(angle - 0.45)));
-        PointF right = new(
-            (float)(end.X - 16 * Math.Cos(angle + 0.45)),
-            (float)(end.Y - 16 * Math.Sin(angle + 0.45)));
-        graphics.DrawLine(outline, end, Point.Round(left));
-        graphics.DrawLine(outline, end, Point.Round(right));
-        graphics.DrawLine(path, end, Point.Round(left));
-        graphics.DrawLine(path, end, Point.Round(right));
+            IsAntialias = true,
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = 1.5f,
+            StrokeJoin = SKStrokeJoin.Round,
+            Color = SKColors.White
+        };
+        canvas.DrawPath(path, fill);
+        canvas.DrawPath(path, outline);
     }
 }
-#endif

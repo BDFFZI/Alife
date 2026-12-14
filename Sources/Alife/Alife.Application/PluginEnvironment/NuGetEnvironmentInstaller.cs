@@ -82,21 +82,18 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             })
             .ToList();
 
-        TargetFrameworkInformation target = new()
-        {
+        TargetFrameworkInformation target = new() {
             FrameworkName = framework,
             AssetTargetFallback = true,
             Dependencies = [.. dependencies]
         };
 
         string projectFile = Path.Combine(packagesResolverOutput, "Project.csproj");
-        PackageSpec spec = new([target])
-        {
+        PackageSpec spec = new([target]) {
             FilePath = projectFile,
             Name = "Project",
             Version = new NuGetVersion(1, 0, 0),
-            RestoreMetadata = new ProjectRestoreMetadata
-            {
+            RestoreMetadata = new ProjectRestoreMetadata {
                 ProjectStyle = ProjectStyle.PackageReference,
                 ProjectPath = projectFile,
                 ProjectName = "Project",
@@ -133,8 +130,7 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             clientPolicyContext: null!,
             new PackageSourceMapping(new Dictionary<string, IReadOnlyList<string>>()),
             logger,
-            new LockFileBuilderCache())
-        {
+            new LockFileBuilderCache()) {
             LockFilePath = lockFilePath,
             MSBuildProjectExtensionsPath = objDirectory,
             RestoreOutputPath = objDirectory,
@@ -145,14 +141,13 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
         };
 
         RestoreResult result = await new RestoreCommand(request).ExecuteAsync(CancellationToken.None);
-        if (!result.Success || result.LockFile is null)
-        {
-            string messages = string.Join("\n", result.LogMessages
-                .Where(message => message.Level >= LogLevel.Warning)
-                .Select(message => $"{message.Level} {message.Code} {message.Message}"));
-            throw new InvalidOperationException($"NuGet restore failed.\n{messages}");
-        }
+        string messages = string.Join("\n", result.LogMessages
+            .Where(message => message.Level >= LogLevel.Information)
+            .Select(message => $"{message.Level} {message.Code} {message.Message}"));
+        if (result.LockFile is null) //需要的只是清单，来确认程序集位置，而不是一定restore成功，所以不检测Success
+            throw new InvalidOperationException($"NuGet 环境解析失败。\n{messages}");
 
+        AlifeLog.LogInformation(messages);
         new LockFileFormat().Write(lockFilePath, result.LockFile!);
     }
 

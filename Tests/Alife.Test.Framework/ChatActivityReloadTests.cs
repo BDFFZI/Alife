@@ -54,13 +54,11 @@ public class ChatActivityReloadTests
     class FakeLanguageModel : ChatBehaviour, ILanguageModel
     {
         protected override Task OnAwake() => Task.CompletedTask;
-        public Task<string> ChatStreamingAsync(
+        public Task<ChatResult> ChatStreamingAsync(
             Microsoft.SemanticKernel.Agents.ChatHistoryAgentThread chatHistoryAgentThread,
             Action<string>? textReceived = null,
             Action<string>? thinkReceived = null,
-            Action<TokenUsage>? tokenUsed = null,
-            Action<Exception>? exceptionThrow = null,
-            CancellationToken cancellationToken = default) => Task.FromResult("");
+            CancellationToken cancellationToken = default) => Task.FromResult(new ChatResult());
     }
 
     [SetUp]

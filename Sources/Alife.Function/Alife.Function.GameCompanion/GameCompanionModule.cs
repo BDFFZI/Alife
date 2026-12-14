@@ -7,6 +7,7 @@ using Alife.Framework;
 using Alife.Function.Auditory;
 using Alife.Function.FunctionCaller;
 using Alife.Function.MessageFilter;
+using Alife.Function.Vision;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -29,7 +30,8 @@ public class GameCompanionModule(
     PluginSystem pluginSystem,
     MessageFilterService messageFilterService,
     IAlifeApplication alifeApplication,
-    IAuditoryModel? auditoryModel = null) :
+    IAuditoryModel auditoryModel,
+    IOcrModel ocrModel) :
     ChatBehaviour,
     IConfigurable<GameCompanionConfig>
 {
@@ -114,10 +116,7 @@ public class GameCompanionModule(
                 interactor.Poke($"未找到「{gameName}」的陪玩配置。请先在陪玩配置编辑器中配置该游戏。");
                 return Task.CompletedTask;
             }
-
-            // 无可采集目标时，拒绝启动并提示用户去配置
-            var enabledCollectors = game.Collectors.Where(c => c.IsEnable).ToList();
-            if (enabledCollectors.Count == 0)
+            if (game.Collectors.Any(c => c.IsEnable) == false)
             {
                 interactor.Poke($"「{game.GameName}」没有任何已启用的采集目标，无法开始陪玩。请在陪玩配置编辑器为该游戏添加至少一个采集目标后再开启。");
                 return Task.CompletedTask;
@@ -125,6 +124,7 @@ public class GameCompanionModule(
 
             var monitor = new GameMonitor(
                 logger,
+                ocrModel,
                 report: message => {
                     // 若 chatbot 恰好在对话中（AI 正在回话），返回 false 表示本次未真正推送，
                     // GameMonitor 会保留该值（不重置防抖/不记 lastPushed），等对话空闲后重试
@@ -202,7 +202,7 @@ public class GameCompanionModule(
             activeMonitor.Stop();
             activeMonitor = null;
             // 浮窗为唯一入口，停止陪玩时保持常驻
-            interactor.Poke("已停止陪玩，陪玩浮窗仍保持显示。");
+            interactor.Poke("陪玩已停止。");
         }
         return Task.CompletedTask;
     }
@@ -222,9 +222,6 @@ public class GameCompanionModule(
 
     protected override async Task OnAwake()
     {
-        // 确保进程按物理像素感知 DPI，使 Win32 坐标与 WGC 捕获一致
-        ScreenFrame.EnsureProcessDpiAware();
-
         // 语音识别器由语音采样器内部经共享池创建/复用/回收，这里只需注入模型
         VoiceDetectorPool.Initialize(auditoryModel);
 
@@ -284,7 +281,7 @@ public class GameCompanionModule(
             }
         };
         editorController.GetGamesList = () => Store.ListGames();
-        editorController.StartGame = gameName => StartCompanion(gameName);
+        editorController.StartGame = StartCompanion;
         editorController.StopGame = () => StopCompanion();
         editorController.ToggleCollector = SetCollectorEnabled;
 

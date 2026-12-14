@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <title>陪玩配置编辑器</title>
   <link rel="stylesheet" href="editor-style.css" />
+  <link rel="stylesheet" href="dropdown.css" />
 </head>
 <body>
   <header>
@@ -55,7 +56,9 @@
   </main>
 
   <script src="bridge.js"></script>
+  <script src="dropdown.js"></script>
   <script src="renderer.js"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => CompanionDropdown.Auto(document.body, 'dd-light'));</script>
 
   <!-- 游戏名输入弹窗 -->
   <div id="name-modal" class="modal-mask" style="display:none;">

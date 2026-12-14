@@ -10,7 +10,7 @@ using Alife.Function.FunctionCaller;
 namespace Alife.Function.ComputerUse;
 
 [Module("键鼠操作",
-    "让 AI 查看屏幕区域、按屏幕坐标操作鼠标键盘。",
+    "让 AI 查看屏幕、按截图坐标操作鼠标键盘。",
     defaultCategory: "Alife 官方/实用工具")]
 public partial class ComputerUseService(
     XmlFunctionCaller functionCaller,
@@ -31,20 +31,24 @@ public partial class ComputerUseService(
     public partial Task ListWindows();
 
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("按标题片段把窗口切到前台，并返回该窗口的截图和 Rect")]
+    [Description("按标题片段把窗口切到前台")]
     public partial Task FocusWindow([Description("窗口标题或其中一段")] string title, CancellationToken cancellationToken = default);
 
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("查看指定区域的屏幕画面（显式设置到具体的目标区域可以让你的视觉和操作更加精准，但也注意留一些容差）")]
-    public partial Task ObserveScreen(int x, int y, int width, int height, int delaySeconds = 0, CancellationToken cancellationToken = default);
+    [Description("查看全屏截图")]
+    public partial Task Screenshot(int delaySeconds = 0, CancellationToken cancellationToken = default);
 
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("模拟鼠标点击（返回的结果图片中会用红色准星标记上次点击位置，你可以借此修正坐标）")]
+    [Description("放大查看全屏截图中的指定区域。")]
+    public partial Task Zoom(int x, int y, int width, int height, CancellationToken cancellationToken = default);
+
+    [XmlFunction(FunctionMode.OneShot)]
+    [Description("模拟鼠标点击")]
     public partial Task MouseClick(int x, int y, MouseButton button = MouseButton.Left, int holdMilliseconds = 60, int clickCount = 1,
         CancellationToken cancellationToken = default);
 
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("模拟鼠标移动拖拽（返回的结果图片中会用红色和蓝色准星标记上次拖拽的开始和结束位置，你可以借此修正坐标）")]
+    [Description("模拟鼠标移动拖拽")]
     public partial Task MouseMove(int fromX, int fromY, int toX, int toY, MouseButton holdButton = MouseButton.None, int holdMilliseconds = 500,
         CancellationToken cancellationToken = default);
 
@@ -93,35 +97,62 @@ public partial class ComputerUseService(
         return $"\n焦点窗口已从“{beforeName ?? "未知"}”变为“{afterName}”。";
     }
 
-    Rectangle? lastViewRegion;
+    Size? lastScreenshotSize;
+    Size lastScreenshotScreen;
 
     protected override Task OnAwake()
     {
-        Size screen = alifeApplication.GetScreenSize();
         XmlHandler xmlHandler = new(this) {
             Description = "使你可以利用视觉并控制键鼠来实现设备操作",
-            Explanation = $"""
-                           当前设备屏幕分辨率：{screen.Width}×{screen.Height}。
-                           建议你先观察，然后聚焦目标区域，最后再操作。操作时根据准星及时修正坐标的偏差。
+            Explanation = """
+                           建议你先观察，统计好信息，再操作。操作后再根据返回的截图，修正误差。以此持续迭代。
 
                            注意事项：
-                           1. 每轮操作后系统会自动返回上次ObserveScreen区域或全屏画面，所以不需要你主动查看。
+                           1. 每轮操作后系统会自动返回全屏画面，所以不需要你主动查看。
                            2. 尽可能一口气执行多个操作，借此提高速度。
                            3. 优先使用快捷键来准确操作，而不是鼠标点击。
-                           4. 操作鼠标前一定要将ObserveScreen设置到目标附近，不要在全屏下操作鼠标。
+                           4. 看不清细节时，可以用Zoom放大最近一张全屏截图的局部。
                            """
         };
         functionCaller.RegisterHandler(xmlHandler, DocumentMode.Implicit, DestroyCancellationToken);
         return Task.CompletedTask;
     }
 
-    void RequirePreciseObservationRegion()
+    Point ToScreenPoint(int x, int y, string label)
     {
+        (Size image, Size screen) = RequireScreenshot();
+        if (x < 0 || y < 0 || x >= image.Width || y >= image.Height)
+            throw new ArgumentOutOfRangeException(nameof(x), $"{label} ({x},{y}) 超出图片范围 {image.Width}×{image.Height}；坐标必须用最近一张图片的像素");
+        return new Point(
+            (int)Math.Round(x * screen.Width / (double)image.Width),
+            (int)Math.Round(y * screen.Height / (double)image.Height));
+    }
+
+    Rectangle ToScreenRect(int x, int y, int width, int height)
+    {
+        (Size image, Size screen) = RequireScreenshot();
+        Rectangle region = ScreenAnnotation.NormalizeRegion(image, x, y, width, height);
+        return Rectangle.FromLTRB(
+            (int)Math.Round(region.X * screen.Width / (double)image.Width),
+            (int)Math.Round(region.Y * screen.Height / (double)image.Height),
+            (int)Math.Round(region.Right * screen.Width / (double)image.Width),
+            (int)Math.Round(region.Bottom * screen.Height / (double)image.Height));
+    }
+
+    void RecordScreenshot(Size image)
+    {
+        lastScreenshotSize = image;
+        lastScreenshotScreen = alifeApplication.GetScreenSize();
+        interactor.Poke(ScreenAnnotation.Describe(image));
+    }
+
+    (Size Image, Size Screen) RequireScreenshot()
+    {
+        if (lastScreenshotSize is not Size image)
+            throw new InvalidOperationException("还没有任何截图，请先调用 Screenshot");
         Size screen = alifeApplication.GetScreenSize();
-        if (lastViewRegion is Rectangle region &&
-            (region.Width < screen.Width || region.Height < screen.Height))
-            return;
-        throw new InvalidOperationException(
-            "当前没有精确的观察区域（尚未观察或仍是全屏）。请先调用 ObserveScreen 指定目标附近的小区域，再执行鼠标操作。");
+        if (screen != lastScreenshotScreen)
+            throw new InvalidOperationException("屏幕分辨率或方向已变化，请先调用 Screenshot");
+        return (image, screen);
     }
 }

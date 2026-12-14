@@ -2,7 +2,7 @@ using System;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Web.WebView2.Core;
+using Alife.Framework;
 
 namespace Alife.Function.Browser;
 
@@ -14,46 +14,22 @@ public class NavigateResult
 
 public class BrowserEngine : IAsyncDisposable
 {
-    public async Task WaitToLoadedAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    public BrowserEngine(IAlifeApplication alifeApplication) => host = BrowserHostFactory.Create(alifeApplication);
+
+    public Task WaitToLoadedAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(timeout);
-        while (!worker.IsLaunched)
-        {
-            await Task.Delay(100, cts.Token);
-        }
+        return host.WaitToLoadedAsync(timeout, cancellationToken);
     }
 
-    public async Task<NavigateResult> OpenWebsiteAsync(string url, CancellationToken cancellationToken = default)
+    public Task<NavigateResult> OpenWebsiteAsync(string url, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await worker.ClearPopupWindows();//跳转操作总是使用主窗口
-        return await worker.ExecuteTaskAsync(async webView => {
-            var tcs = new TaskCompletionSource<NavigateResult>();
-            webView.CoreWebView2.NavigationCompleted += OnCompleted;
-            webView.CoreWebView2.Navigate(url);
-
-            var completed = await Task.WhenAny(tcs.Task, Task.Delay(TimeSpan.FromSeconds(10), cancellationToken));
-            webView.CoreWebView2.NavigationCompleted -= OnCompleted;
-            if (completed != tcs.Task)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                return new NavigateResult { Success = true, StatusCode = 0 };
-            }
-            return await tcs.Task;
-
-            void OnCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
-            {
-                webView.CoreWebView2.NavigationCompleted -= OnCompleted;
-                tcs.TrySetResult(new NavigateResult { Success = e.IsSuccess, StatusCode = (int)e.WebErrorStatus });
-            }
-        });
+        return host.NavigateAsync(url, cancellationToken);
     }
     public async Task<string> ReadWebsiteAsync(int page, int maxLength = 700, CancellationToken cancellationToken = default)
     {
         //等待页面稳定
-        while (worker.IsNavigating)
-            await Task.Delay(300, cancellationToken);
+        await host.WaitForStableAsync(cancellationToken);
 
         string jsCode = $$"""
                           (function () {
@@ -195,11 +171,10 @@ public class BrowserEngine : IAsyncDisposable
                           """;
         return RunWebsiteJsAsync(jsCode, cancellationToken);
     }
-    public Task<string> RunWebsiteJsAsync(string code, CancellationToken cancellationToken = default)
+    public async Task<string> RunWebsiteJsAsync(string code, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Task<string> task = worker.ExecuteTaskAsync(async webView => {
-            string wrapperScript =
+        string wrapperScript =
                 $$$"""
                    (function() {
                        const logs = [];
@@ -246,24 +221,11 @@ public class BrowserEngine : IAsyncDisposable
                        }
                    })();
                    """;
-            var result = await webView.CoreWebView2.ExecuteScriptWithResultAsync(wrapperScript);
-            if (result.Succeeded)
-            {
-                result.TryGetResultAsString(out string stringResult, out int isSuccess);
-                stringResult = isSuccess == 1 ? stringResult : result.ResultAsJson;
-                return $"[Success] Return:\n{stringResult}";
-            }
-
-            var ex = result.Exception;
-            return $"[Error]\nName: {ex.Name}\nMessage: {ex.Message}\nDetail: {ex.ToJson}\nLocation: Line {ex.LineNumber}, Column {ex.ColumnNumber}";
-        });
-        return cancellationToken.CanBeCanceled ? task.WaitAsync(cancellationToken) : task;
+        JsExecutionResult result = await host.ExecuteScriptAsync(wrapperScript, cancellationToken);
+        return result.Success ? $"[Success] Return:\n{result.Value}" : $"[Error]\n{result.Error}";
     }
 
-    readonly BrowserWorker worker = new();
+    readonly IBrowserHost host;
 
-    public async ValueTask DisposeAsync()
-    {
-        await worker.DisposeAsync();
-    }
+    public ValueTask DisposeAsync() => host.DisposeAsync();
 }

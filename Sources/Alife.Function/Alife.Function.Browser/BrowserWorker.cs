@@ -1,3 +1,4 @@
+#if WINDOWS
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -174,3 +175,4 @@ public class BrowserWorker : IAsyncDisposable
         }
     }
 }
+#endif

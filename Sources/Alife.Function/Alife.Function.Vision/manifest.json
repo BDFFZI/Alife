@@ -1,14 +1,28 @@
 {
-  "Version": "5.0.2",
+  "Version": "5.0.4",
   "Dependencies": {
-    "Alife.Function.FunctionCaller": ""
+    "Alife.Function.AIModelUtility": ">=5.1.1",
+    "Alife.Function.FunctionCaller": "",
+    "Alife.Function.Language.OpenAI": ""
+  },
+  "Environments": {
+    "nuget": {
+      "SkiaSharp": ">=3.119.1"
+    }
   },
   "Windows": {
     "Environments": {
       "nuget": {
-        "System.Drawing.Common": ">=9.0.0",
         "Vortice.Direct3D11": ">=3.8.1",
-        "Microsoft.Windows.SDK.NET.Ref": ""
+        "Microsoft.Windows.SDK.NET.Ref": "",
+        "SkiaSharp.NativeAssets.Win32": ">=3.119.1"
+      }
+    }
+  },
+  "Android": {
+    "Environments": {
+      "nuget": {
+        "SkiaSharp.NativeAssets.Android": ">=3.119.1"
       }
     }
   }

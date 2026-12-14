@@ -22,7 +22,6 @@
     <Project Path="Sources/Alife.Function/Alife.Function.Vision.MiniCPM/Alife.Function.Vision.MiniCPM.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Vision.OpenAI/Alife.Function.Vision.OpenAI.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Vision.Qwen/Alife.Function.Vision.Qwen.csproj" />
-    <Project Path="Sources/Alife.Function/Alife.Function.Vision/Alife.Function.Vision.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife/">
     <Project Path="sources/Alife/Alife.Application/Alife.Application.csproj" />
@@ -53,7 +52,7 @@
     <Project Path="Sources/Alife.Function/Alife.Function.Mindustry/Alife.Function.Mindustry.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.TableGame/Alife.Function.TableGame.csproj" />
   </Folder>
-  <Folder Name="/Sources/Alife.Function/Client/">
+  <Folder Name="/Sources/Alife.Function/ClientEnhancement/">
     <Project Path="Sources/Alife.Function/Alife.Function.AIModelUtility/Alife.Function.AIModelUtility.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.ChatWindow/Alife.Function.ChatWindow.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.TokenStatistics/Alife.Function.TokenStatistics.csproj" />
@@ -82,6 +81,7 @@
     <Project Path="Sources/Alife.Function/Alife.Function.QChat/Alife.Function.QChat.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Speech/Alife.Function.Speech.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.VirtualWorld/Alife.Function.VirtualWorld.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.Vision/Alife.Function.Vision.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/Model/">
     <Project Path="Sources/Alife.Function/Alife.Function.Language.OpenAI/Alife.Function.Language.OpenAI.csproj" />
@@ -89,6 +89,7 @@
     <Project Path="Sources/Alife.Function/Alife.Function.AuditoryKeyword.Zipformer/Alife.Function.AuditoryKeyword.Zipformer.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Speech.EdgeTTS/Alife.Function.Speech.EdgeTTS.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Speech.VITS/Alife.Function.Speech.VITS.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.Ocr.Rapid/Alife.Function.Ocr.Rapid.csproj" />
   </Folder>
 
   <Folder Name="/Sources/" />

@@ -2,7 +2,6 @@
 const api = window.companion;
 const ball = document.getElementById('ball');
 const panel = document.getElementById('panel');
-const panelHead = document.getElementById('panel-head');
 const titleEl = document.getElementById('float-title');
 const valuesEl = document.getElementById('float-values');
 const dotEl = document.getElementById('ball-dot');
@@ -13,6 +12,7 @@ const btnEdit = document.getElementById('btn-edit');
 const btnOpenConfig = document.getElementById('btn-open-config');
 const btnRefreshConfig = document.getElementById('btn-refresh-config');
 const statusEl = document.getElementById('float-status');
+const gameDropdown = CompanionDropdown(gameSelect, document.getElementById('game-dd-btn'), document.getElementById('game-dd-list'));
 
 function updateStatus() {
   if (!statusEl) return;
@@ -89,8 +89,8 @@ async function init() {
   api.onConfigSaved(() => refreshCollectors());
   // 球：JS 拖动移动窗口，轻点展开（原生 drag 会显示方形背景，故用 JS）
   setupDrag(ball, expand);
-  // 面板头：JS 拖动移动窗口，轻点标题收起（与球同位置，两下收展）
-  setupDrag(panelHead, (target) => {
+  // 整个面板都可拖动；按钮、输入框和下拉列表保留原有点击交互，轻点标题收起
+  setupDrag(panel, (target) => {
     if (target.closest('.panel-title')) collapse();
   });
 
@@ -130,6 +130,7 @@ async function refreshCollectors() {
       gameSelect.value = exists ? currentVal : games[0].name;
       localStorage.setItem('companionLastGame', gameSelect.value);
     }
+    gameDropdown.render();
     refreshLocalCollectors();
     if (!running) render();
   } catch (e) {
@@ -162,6 +163,7 @@ async function loadGames() {
       updatePanelTitle();
       render();
     });
+    gameDropdown.render();
     refreshLocalCollectors();
     updatePanelTitle();
     updateStatus();
@@ -221,50 +223,60 @@ function refreshRunningState() {
   gameSelect.disabled = running;
   btnStart.disabled = running || !hasGame;
   btnStop.disabled = !running;
+  gameDropdown.setEnabled();
 }
 
-// JS 拖动：mousedown 时从主进程获取窗口基准位置(GetPosition，DIP)，
-// mousemove 用「基准 + 鼠标位移」绝对坐标调用 SetPosition（仅移动，不带宽高），
-// 无位移的放开视为点击触发 clickAction
+// JS 拖动：pointerdown 时从主进程获取窗口基准位置(GetPosition，DIP)，
+// pointermove 用「基准 + 累计屏幕位移」绝对定位（仅移动，不带宽高）。
+// 必须用 pointer + setPointerCapture：Android WebView 在手指拖动时不会补发 mousemove，
+// 且窗口跟着手指移动后只有捕获中的指针才能继续收到事件。
+// 无位移的放开视为点击触发 clickAction。
 function setupDrag(el, clickAction) {
-  let dragging = false;
+  let pointerId = null;
   let moved = false;
   let downTarget = null;
   let baseX = 0, baseY = 0, sx = 0, sy = 0;
 
-  el.addEventListener('mousedown', async (e) => {
-    if (e.target.closest('button, input, select')) return;
-    dragging = true;
+  el.addEventListener('pointerdown', (e) => {
+    if (pointerId !== null || e.isPrimary === false || e.button !== 0) return;
+    if (e.target.closest('button, input, select, label, a, textarea, .dd-list, .ctrl-help')) return;
+    pointerId = e.pointerId;
     moved = false;
     downTarget = e.target;
     sx = e.screenX;
     sy = e.screenY;
+    // 先用浏览器报告的窗口位置，避免等主进程返回前指针移动会跳到 (0,0)
+    baseX = window.screenX;
+    baseY = window.screenY;
+    el.setPointerCapture(e.pointerId);
     e.preventDefault();
-    try {
-      const base = await api.floatGetPos();
+    api.floatGetPos().then((base) => {
+      if (pointerId !== e.pointerId) return;
       baseX = base.x;
       baseY = base.y;
-    } catch (err) {
-      baseX = window.screenX;
-      baseY = window.screenY;
-    }
+    }).catch(() => {});
   });
 
-  window.addEventListener('mousemove', (e) => {
-    if (!dragging) return;
+  el.addEventListener('pointermove', (e) => {
+    if (pointerId !== e.pointerId) return;
     const dx = e.screenX - sx;
     const dy = e.screenY - sy;
-    if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-    if (moved) {
-      api.floatMove(baseX + dx, baseY + dy);
-    }
+    if (moved === false && Math.abs(dx) + Math.abs(dy) <= 3) return;
+    moved = true;
+    api.floatMove(baseX + dx, baseY + dy);
   });
 
-  window.addEventListener('mouseup', () => {
-    if (!dragging) return;
-    const wasClick = !moved;
-    dragging = false;
-    if (wasClick && clickAction) clickAction(downTarget);
+  function end(e, cancelled) {
+    if (pointerId !== e.pointerId) return;
+    pointerId = null;
+    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    if (cancelled === false && moved === false && clickAction) clickAction(downTarget);
+  }
+
+  el.addEventListener('pointerup', (e) => end(e, false));
+  el.addEventListener('pointercancel', (e) => end(e, true));
+  el.addEventListener('lostpointercapture', (e) => {
+    if (pointerId === e.pointerId) pointerId = null;
   });
 }
 
