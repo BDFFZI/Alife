@@ -37,7 +37,7 @@ public sealed class TextContentCollector(TextContentConfig config) : CollectorBa
         if (crop is null)
             return;
 
-        string? text = await OcrService.RecognizeAsync(crop, ct);
+        string? text = await ImageOcr.RecognizeAsync(ctx.Ocr, crop, ct);
         if (text is null)
             return;
 

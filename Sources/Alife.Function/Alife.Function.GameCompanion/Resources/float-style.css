@@ -9,6 +9,7 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
   background: radial-gradient(circle at 35% 30%, #4096ff, #1677ff 70%, #0958d9);
   display: flex; align-items: center; justify-content: center;
   cursor: grab; z-index: 20;
+  touch-action: none;
 }
 .ball:active { cursor: grabbing; }
 .ball-icon {
@@ -35,7 +36,9 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
   box-shadow: 0 4px 20px rgba(0,0,0,.45);
   display: none; flex-direction: column;
   overflow: hidden; z-index: 20;
+  cursor: grab;
 }
+.panel:active { cursor: grabbing; }
 .show {
   display: flex !important;
   background: rgba(22, 30, 42, 0.92) !important;
@@ -47,7 +50,7 @@ body { font-family: "Microsoft YaHei", sans-serif; user-select: none; }
 .panel-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,.08);
-  cursor: grab;
+  cursor: grab; touch-action: none;
 }
 .panel-head:active { cursor: grabbing; }
 .panel-title {

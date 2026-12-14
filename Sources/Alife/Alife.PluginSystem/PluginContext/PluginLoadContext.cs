@@ -88,31 +88,51 @@ public partial class PluginLoadContext(string name, string[] unmanagedDirectorie
     }
     protected override IntPtr LoadUnmanagedDll(string unmanagedDllName)
     {
-        if (Path.HasExtension(unmanagedDllName) == false)
-            unmanagedDllName += ".dll";
+        if (unmanagedDllName == "__Internal")
+            return IntPtr.Zero;
 
         IEnumerable<string> queryUnmanagedDirectories = unmanagedDirectories;
         if (RootPluginContext != null && this != RootPluginContext)
             queryUnmanagedDirectories = queryUnmanagedDirectories.Concat(RootPluginContext.unmanagedDirectories);
 
+        List<string> fileNames = GetUnmanagedDllFileNames(unmanagedDllName);
         foreach (string dir in queryUnmanagedDirectories)
         {
-            string[] candidatePaths = [
-                Path.Combine(dir, "runtimes", rid, "native", unmanagedDllName),
-                Path.Combine(dir, unmanagedDllName)
-            ];
-
-            foreach (string path in candidatePaths)
+            foreach (string fileName in fileNames)
             {
-                if (File.Exists(path))
-                    return LoadUnmanagedDllFromPath(path);
+                string[] candidatePaths = [
+                    Path.Combine(dir, fileName),
+                    Path.Combine(dir, "runtimes", rid, "native", fileName)
+                ];
+
+                foreach (string path in candidatePaths)
+                {
+                    if (File.Exists(path))
+                        return LoadUnmanagedDllFromPath(path);
+                }
             }
         }
 
-        if (NativeLibrary.TryLoad(unmanagedDllName, out IntPtr handle))
-            return handle;
+        foreach (string fileName in fileNames)
+        {
+            if (NativeLibrary.TryLoad(fileName, out IntPtr handle))
+                return handle;
+        }
 
         return IntPtr.Zero;
+    }
+
+    static List<string> GetUnmanagedDllFileNames(string unmanagedDllName)
+    {
+        string extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
+        string fileName = Path.HasExtension(unmanagedDllName) ? unmanagedDllName : unmanagedDllName + extension;
+        List<string> fileNames = [fileName];
+
+        string name = Path.GetFileName(fileName);
+        if (name.StartsWith("lib", StringComparison.OrdinalIgnoreCase) == false)
+            fileNames.Add(Path.Combine(Path.GetDirectoryName(fileName) ?? string.Empty, "lib" + name));
+
+        return fileNames;
     }
 
     readonly HashSet<PluginLoadContext> childContexts = new();
@@ -120,9 +140,11 @@ public partial class PluginLoadContext(string name, string[] unmanagedDirectorie
     readonly string[] unmanagedDirectories = unmanagedDirectories;
     bool isDisposed;
 
-    readonly string rid = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+    readonly string rid = OperatingSystem.IsWindows()
         ? $"win-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
-        : RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
-            ? $"linux-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
-            : $"osx-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}";
+        : OperatingSystem.IsAndroid()
+            ? $"android-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
+            : OperatingSystem.IsMacOS()
+                ? $"osx-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}"
+                : $"linux-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}";
 }

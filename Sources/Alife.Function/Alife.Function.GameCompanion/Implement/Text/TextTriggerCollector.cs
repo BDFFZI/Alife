@@ -52,7 +52,7 @@ public sealed class TextTriggerCollector(TextTriggerConfig config) : CollectorBa
             return;
         }
 
-        string? text = await OcrService.RecognizeAsync(crop, ct);
+        string? text = await ImageOcr.RecognizeAsync(ctx.Ocr, crop, ct);
         string normalized = text == null ? "" : Normalize(text);
         lastRawOcr = normalized;
 

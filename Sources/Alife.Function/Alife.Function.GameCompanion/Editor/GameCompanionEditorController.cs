@@ -48,7 +48,7 @@ public sealed class GameCompanionEditorController : IDisposable
     public Func<List<GameConfig>>? GetGamesList;
 
     /// <summary>启动指定游戏陪玩（由模块注册）。</summary>
-    public Action<string>? StartGame;
+    public Func<string, Task>? StartGame;
 
     /// <summary>停止当前陪玩（由模块注册）。</summary>
     public Action? StopGame;
@@ -245,6 +245,15 @@ public sealed class GameCompanionEditorController : IDisposable
         if (id == 0)
             return;
 
+        // 关闭窗口、取消取色等请求会在处理过程中销毁发起请求的窗口，此时已无处回传响应
+        bool isWindowOpen = ReferenceEquals(editorWindow, window)
+            || ReferenceEquals(floatWindow, window)
+            || ReferenceEquals(overlayWindow, window)
+            || ReferenceEquals(viewOverlayWindow, window)
+            || ReferenceEquals(testSceneWindow, window);
+        if (isWindowOpen == false)
+            return;
+
         try
         {
             string json = JsonConvert.SerializeObject(new { kind = "response", id, result, error }, Formatting.None);
@@ -282,7 +291,7 @@ public sealed class GameCompanionEditorController : IDisposable
         "companion:float-get-pos" => Task.FromResult<object?>(FloatGetPos()),
         "companion:float-pause" => Task.FromResult<object?>(FloatPauseToggle()),
         "companion:float-games" => Task.FromResult<object?>(FloatGames()),
-        "companion:float-start" => Task.FromResult<object?>(FloatStart(payload)),
+        "companion:float-start" => FloatStart(payload),
         "companion:float-stop" => Task.FromResult<object?>(FloatStop()),
         "companion:float-toggle" => Task.FromResult<object?>(FloatToggle(payload)),
         "companion:float-overlay-view" => FloatOverlayViewAsync(payload),
@@ -556,13 +565,13 @@ public sealed class GameCompanionEditorController : IDisposable
     }
 
     /// <summary>启动指定游戏陪玩。</summary>
-    object FloatStart(JToken? payload)
+    async Task<object?> FloatStart(JToken? payload)
     {
         try
         {
             string? name = PayloadString(payload);
-            if (!string.IsNullOrWhiteSpace(name))
-                StartGame?.Invoke(name);
+            if (!string.IsNullOrWhiteSpace(name) && StartGame != null)
+                await StartGame(name);
         }
         catch (Exception ex)
         {

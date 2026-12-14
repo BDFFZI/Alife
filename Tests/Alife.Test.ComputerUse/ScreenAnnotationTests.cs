@@ -1,6 +1,7 @@
 using System.Drawing;
 using Alife.Function.ComputerUse;
 using NUnit.Framework;
+using SkiaSharp;
 
 namespace Alife.Test.ComputerUse;
 
@@ -36,28 +37,36 @@ public class ScreenAnnotationTests
     }
 
     [Test]
-    public void FitSizeKeepsAspectRatioAndDoesNotUpscale()
+    public void RenderDownscalesLongEdgeTo1280()
     {
-        Assert.That(ScreenAnnotation.FitSize(new Rectangle(0, 0, 1920, 1080)), Is.EqualTo(new Size(1280, 720)));
-        Assert.That(ScreenAnnotation.FitSize(new Rectangle(0, 0, 800, 600)), Is.EqualTo(new Size(800, 600)));
+        using SKBitmap screen = new(new SKImageInfo(1920, 1080, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using SKBitmap image = ScreenAnnotation.Render(screen, new Rectangle(0, 0, 1920, 1080), null);
+        Assert.That(image.Width, Is.EqualTo(1280));
+        Assert.That(image.Height, Is.EqualTo(720));
     }
 
     [Test]
-    public void FitSizeCapsLongEdgeOnPortraitScreens()
+    public void RenderKeepsSmallRegionUnscaled()
     {
-        Assert.That(ScreenAnnotation.FitSize(new Rectangle(0, 0, 1080, 1920)), Is.EqualTo(new Size(720, 1280)));
+        using SKBitmap screen = new(new SKImageInfo(1920, 1080, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using SKBitmap image = ScreenAnnotation.Render(screen, new Rectangle(100, 100, 800, 600), null);
+        Assert.That(image.Width, Is.EqualTo(800));
+        Assert.That(image.Height, Is.EqualTo(600));
     }
 
     [Test]
-    public void ScaleOfMatchesRenderedImageWidth()
+    public void RenderCapsLongEdgeOnPortraitScreens()
     {
-        Assert.That(ScreenAnnotation.ScaleOf(new Rectangle(0, 0, 1600, 1000)), Is.EqualTo(0.8).Within(0.0001));
+        using SKBitmap screen = new(new SKImageInfo(1080, 1920, SKColorType.Bgra8888, SKAlphaType.Opaque));
+        using SKBitmap image = ScreenAnnotation.Render(screen, new Rectangle(0, 0, 1080, 1920), null);
+        Assert.That(image.Width, Is.EqualTo(720));
+        Assert.That(image.Height, Is.EqualTo(1280));
     }
 
     [Test]
-    public void DescribeReturnsOnlyRegionRect()
+    public void DescribeReturnsImageResolution()
     {
-        string description = ScreenAnnotation.Describe(new Rectangle(100, 200, 800, 600));
-        Assert.That(description, Is.EqualTo("截图 Rect：(x=100, y=200, width=800, height=600)"));
+        string description = ScreenAnnotation.Describe(new Size(1280, 720));
+        Assert.That(description, Is.EqualTo("图片分辨率：1280×720，坐标按图片像素。"));
     }
 }

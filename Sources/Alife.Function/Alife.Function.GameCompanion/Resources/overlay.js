@@ -1,12 +1,13 @@
 // 全屏悬浮区域编辑器 - 覆盖层逻辑
 // 组件类型：point(点) / rect(矩形) / triangle(三角面)
-// 覆盖层渲染不参与 DPR 缩放换算：窗口本身是 1:1 物理像素，直接用坐标。
+// 画布按物理像素绘制，指针坐标按宿主屏幕分辨率换算为物理像素。
 const api = window.companion;
 
 const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const itemSelect = document.getElementById('item-select');
 const coordEl = document.getElementById('coord');
+const itemDropdown = CompanionDropdown(itemSelect, document.getElementById('item-dd-btn'), document.getElementById('item-dd-list'));
 
 let items = [];
 let selectedId = null;
@@ -20,20 +21,37 @@ const viewMode = new URLSearchParams(location.search).get('view') === '1';
 // 拖拽状态：{ id, kind, mode:'move'|'vertex'|'resize', index, handle, startX, startY, startData }
 let drag = null;
 
-const HANDLE = 7; // 命中范围
+const HANDLE = 7; // 绘制半径（物理像素）
+const TOUCH_HIT_CSS = 18; // 触摸命中半径（CSS 像素），约 36px 直径的触控目标
 
 async function init() {
   // 截图/采样为物理像素(如1920x1080)，覆盖层也用物理像素坐标系；
-  // 鼠标 clientX 为 CSS 逻辑像素，需乘 DPR 转物理，保证与配置坐标一致。
-  scaleFactor = window.devicePixelRatio || 1;
-  const physW = window.screen.width * scaleFactor;
-  const physH = window.screen.height * scaleFactor;
+  // 指针 clientX 为 CSS 像素，需换算为物理像素。
+  // 不能直接用 devicePixelRatio：Android 宿主会给 WebView 设 viewport 缩放，
+  // devicePixelRatio 仍是系统值，与实际「物理像素/CSS 像素」比例不一致。
+  // 以宿主截图返回的真实物理分辨率除以窗口 CSS 尺寸，Windows / Android 都成立。
+  let physW = window.screen.width * (window.devicePixelRatio || 1);
+  let physH = window.screen.height * (window.devicePixelRatio || 1);
+  try {
+    const size = await api.getScreenSize();
+    if (size && size.width > 0 && size.height > 0) {
+      physW = size.width;
+      physH = size.height;
+    }
+  } catch (e) {
+    console.error('[overlay] 获取物理分辨率失败', e);
+  }
+  scaleFactor = physW / (window.innerWidth || window.screen.width);
+  const physHScale = physH / (window.innerHeight || window.screen.height);
+  if (Math.abs(physHScale - scaleFactor) > 0.01) {
+    api.debugSend(JSON.stringify({ evt: 'scale-mismatch', scaleFactor, physHScale, physW, physH }));
+  }
   canvas.width = physW;
   canvas.height = physH;
-  canvas.style.width = (physW / scaleFactor) + 'px';
-  canvas.style.height = (physH / scaleFactor) + 'px';
+  canvas.style.width = '100%';
+  canvas.style.height = '100%';
 
-  api.debugSend(JSON.stringify({ evt: 'init', scaleFactor, screenW: window.screen.width, screenH: window.screen.height, physW, physH, viewMode }));
+  api.debugSend(JSON.stringify({ evt: 'init', scaleFactor, dpr: window.devicePixelRatio, screenW: window.screen.width, screenH: window.screen.height, innerW: window.innerWidth, innerH: window.innerHeight, physW, physH, viewMode }));
 
   if (viewMode) {
     // 只读查看：隐藏 HUD，画布不拦截鼠标，直接绘制所有区域
@@ -84,10 +102,12 @@ async function init() {
 
   setupHudDrag();
 
-  canvas.addEventListener('mousedown', onMouseDown);
-  window.addEventListener('mousemove', onMouseMove);
-  window.addEventListener('mouseup', onMouseUp);
-  window.addEventListener('mousemove', onPickMove);
+  canvas.addEventListener('pointerdown', onPointerDown);
+  canvas.addEventListener('pointermove', onPointerMove);
+  canvas.addEventListener('pointerup', onPointerUp);
+  canvas.addEventListener('pointercancel', onPointerCancel);
+  canvas.addEventListener('lostpointercapture', onPointerCancel);
+  window.addEventListener('pointermove', onPickMove);
   draw();
 }
 
@@ -122,21 +142,26 @@ let hudDrag = null;
 function setupHudDrag() {
   const hud = document.getElementById('hud');
   const title = document.querySelector('.hud-title');
-  title.addEventListener('mousedown', (e) => {
+  title.addEventListener('pointerdown', (e) => {
+    if (hudDrag !== null || e.isPrimary === false || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     const rect = hud.getBoundingClientRect();
-    hudDrag = { startX: e.clientX, startY: e.clientY, origLeft: rect.left, origTop: rect.top };
-    window.addEventListener('mousemove', onHudDragMove);
+    hudDrag = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, origLeft: rect.left, origTop: rect.top };
+    title.setPointerCapture(e.pointerId);
   });
-  window.addEventListener('mouseup', () => {
-    if (!hudDrag) return;
-    hudDrag = null;
-    window.removeEventListener('mousemove', onHudDragMove);
-  });
+  title.addEventListener('pointermove', onHudDragMove);
+  title.addEventListener('pointerup', endHudDrag);
+  title.addEventListener('pointercancel', endHudDrag);
+  title.addEventListener('lostpointercapture', endHudDrag);
+}
+function endHudDrag(e) {
+  if (!hudDrag || hudDrag.pointerId !== e.pointerId) return;
+  hudDrag = null;
+  e.target.releasePointerCapture?.(e.pointerId);
 }
 function onHudDragMove(e) {
-  if (!hudDrag) return;
+  if (!hudDrag || hudDrag.pointerId !== e.pointerId) return;
   const hud = document.getElementById('hud');
   const dx = e.clientX - hudDrag.startX;
   const dy = e.clientY - hudDrag.startY;
@@ -176,6 +201,7 @@ function renderItemSelect() {
     opt.textContent = '（暂无区域）';
     itemSelect.appendChild(opt);
   }
+  itemDropdown.render();
 }
 
 // ---- 绘制 ----
@@ -333,28 +359,31 @@ function drawLabel(it, x, y) {
 }
 
 // ---- 交互 ----
-function onMouseDown(e) {
-  document.body.dataset.editing = '1'; // 标记正在编辑，监控采样时可跳过隐藏覆盖层避免闪烁
+function onPointerDown(e) {
+  if (drag !== null || e.isPrimary === false || e.button !== 0) return;
   const mx = e.clientX * scaleFactor, my = e.clientY * scaleFactor;
   if (pickMode) { doPickAt(mx, my); e.preventDefault(); return; }
-  const hit = hitTest(mx, my);
+  const hit = hitTest(mx, my, e.pointerType === 'touch');
   if (!hit) return;
+  document.body.dataset.editing = '1'; // 标记正在编辑，监控采样时可跳过隐藏覆盖层避免闪烁
   selectedId = hit.id;
   const it = items.find((i) => i.id === hit.id);
   drag = {
+    pointerId: e.pointerId,
     id: hit.id, kind: it.kind, mode: hit.mode, index: hit.index, handle: hit.handle,
     startX: mx, startY: my,
     startRegion: it.region ? { ...it.region } : null,
     startTriangle: it.triangle ? it.triangle.map(normPt) : null,
     startSector: it.sector ? { ...it.sector } : null
   };
+  canvas.setPointerCapture(e.pointerId);
   renderItemSelect();
   draw();
   e.preventDefault();
 }
 
-function onMouseMove(e) {
-  if (!drag) return;
+function onPointerMove(e) {
+  if (!drag || drag.pointerId !== e.pointerId) return;
   const it = items.find((i) => i.id === drag.id);
   if (!it) return;
   const mx = e.clientX * scaleFactor, my = e.clientY * scaleFactor;
@@ -415,13 +444,21 @@ function onMouseMove(e) {
   draw();
 }
 
-function onMouseUp() {
+function onPointerUp(e) {
+  if (!drag || drag.pointerId !== e.pointerId) return;
   document.body.dataset.editing = ''; // 编辑结束，恢复监控采样时的覆盖层隐藏
-  if (drag) {
-    const it = items.find((i) => i.id === drag.id);
-    if (it) api.reportRegionChange(it.id, dataOf(it));
-    drag = null;
-  }
+  const it = items.find((i) => i.id === drag.id);
+  drag = null;
+  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  if (it) api.reportRegionChange(it.id, dataOf(it));
+}
+
+function onPointerCancel(e) {
+  if (!drag || drag.pointerId !== e.pointerId) return;
+  document.body.dataset.editing = '';
+  const it = items.find((i) => i.id === drag.id);
+  drag = null;
+  if (it) api.reportRegionChange(it.id, dataOf(it));
 }
 
 function dataOf(it) {
@@ -431,17 +468,18 @@ function dataOf(it) {
   return it.region;
 }
 
-function hitTest(mx, my) {
+function hitTest(mx, my, isTouch) {
+  const handleHit = isTouch ? Math.round(TOUCH_HIT_CSS * scaleFactor) : HANDLE + 3;
   // 仅让已选中的目标可交互（拖拽/缩放），未选中的虚线只读；无选中时仍可点选任一
   const candidates = selectedId ? items.filter((i) => i.id === selectedId) : items;
   for (let i = candidates.length - 1; i >= 0; i--) {
     const it = candidates[i];
     if (it.kind === 'point') {
-      if (Math.hypot(mx - it.region.X, my - it.region.Y) <= 14) return { id: it.id, mode: 'move' };
+      if (Math.hypot(mx - it.region.X, my - it.region.Y) <= Math.max(14, handleHit)) return { id: it.id, mode: 'move' };
     } else if (it.kind === 'triangle') {
       // 顶点
       for (let vi = 0; vi < it.triangle.length; vi++) {
-        if (Math.hypot(mx - it.triangle[vi].X, my - it.triangle[vi].Y) <= HANDLE + 3) return { id: it.id, mode: 'vertex', index: vi };
+        if (Math.hypot(mx - it.triangle[vi].X, my - it.triangle[vi].Y) <= handleHit) return { id: it.id, mode: 'vertex', index: vi };
       }
       if (pointInTri(mx, my, it.triangle)) return { id: it.id, mode: 'move' };
     } else if (it.kind === 'sector') {
@@ -449,20 +487,20 @@ function hitTest(mx, my) {
       const cx = s.X, cy = s.Y, r = Math.max(1, s.Radius);
       const rad0 = s.StartAngle * Math.PI / 180, rad1 = (s.StartAngle + s.SweepAngle) * Math.PI / 180;
       // 圆心
-      if (Math.hypot(mx - cx, my - cy) <= HANDLE + 3) return { id: it.id, mode: 'sector-move' };
+      if (Math.hypot(mx - cx, my - cy) <= handleHit) return { id: it.id, mode: 'sector-move' };
       // 半径端点（起边）
       const e0x = cx + r * Math.cos(rad0), e0y = cy + r * Math.sin(rad0);
-      if (Math.hypot(mx - e0x, my - e0y) <= HANDLE + 3) return { id: it.id, mode: 'sector-radius' };
+      if (Math.hypot(mx - e0x, my - e0y) <= handleHit) return { id: it.id, mode: 'sector-radius' };
       // 角度端点（终边）
       const e1x = cx + r * Math.cos(rad1), e1y = cy + r * Math.sin(rad1);
-      if (Math.hypot(mx - e1x, my - e1y) <= HANDLE + 3) return { id: it.id, mode: 'sector-angle' };
+      if (Math.hypot(mx - e1x, my - e1y) <= handleHit) return { id: it.id, mode: 'sector-angle' };
       // 扇面内部移动
       if (pointInSector(mx, my, s)) return { id: it.id, mode: 'sector-move' };
     } else {
       const r = it.region;
       const corners = { nw: [r.X, r.Y], ne: [r.X + r.Width, r.Y], sw: [r.X, r.Y + r.Height], se: [r.X + r.Width, r.Y + r.Height] };
       for (const [h, [cx, cy]] of Object.entries(corners)) {
-        if (Math.hypot(mx - cx, my - cy) <= HANDLE + 3) return { id: it.id, mode: 'resize', handle: h };
+        if (Math.hypot(mx - cx, my - cy) <= handleHit) return { id: it.id, mode: 'resize', handle: h };
       }
       if (mx >= r.X && mx <= r.X + r.Width && my >= r.Y && my <= r.Y + r.Height) return { id: it.id, mode: 'move' };
     }
@@ -543,7 +581,7 @@ function onPickMove(e) {
   draw();
 }
 
-// 取色点击：由 onMouseDown 在 pickMode 时调用
+// 取色点击：由 onPointerDown 在 pickMode 时调用
 function doPickAt(x, y) {
   api.pickAt(x, y).then((hex) => {
     pickMode = false;

@@ -1,3 +1,4 @@
+using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.Provider;
@@ -58,7 +59,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             layout.FitInsetsTypes = 0;
         if (OperatingSystem.IsAndroidVersionAtLeast(28))
             layout.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
-        SetBounds(options.Bounds ?? DefaultBounds());
+        SetBounds(options.Bounds ?? DefaultBounds(), true);
     }
 
     public event Action<string>? MessageReceived;
@@ -67,8 +68,12 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     public string WindowId { get; }
     public Task Launch() => RunOnUi(Show);
     public Task ShowAsync() => RunOnUi(Show);
+    public Task ActivateAsync() => RunOnUi(() => {
+        Show();
+        Raise(true);
+    });
     public Task HideAsync() => RunOnUi(Hide);
-    public Task SetBoundsAsync(Rectangle bounds) => RunOnUi(() => SetBounds(bounds));
+    public Task SetBoundsAsync(Rectangle bounds) => RunOnUi(() => SetBounds(bounds, true));
     public Task SetTopMostAsync(bool topMost) => RunOnUi(() => {
         ObjectDisposedException.ThrowIf(disposed, this);
         // ApplicationOverlay already stays above activities (including after Home).
@@ -76,6 +81,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         // never detach/re-add every 500ms: that resets pointer capture, focus and rendering.
         if (visible) manager.UpdateViewLayout(view, layout);
     });
+    public Task SetActivationNotificationAsync(string? title, string text = "") =>
+        RunOnUi(() => SetActivationNotification(title, text));
     public Task SetInputRegionsAsync(Rectangle[]? regions)
     {
         var snapshot = regions?.ToArray();
@@ -116,7 +123,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             view.Context.StartActivity(request);
             throw new UnauthorizedAccessException("请授予 Alife 悬浮窗权限后重试。");
         }
-        SetBounds(bounds);
+        ApplyRelativeBounds();
         manager.AddView(view, layout);
         visible = true;
         visibleWindows.Add(this);
@@ -138,16 +145,19 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     void Hide()
     {
         if (!visible) return;
-        manager.RemoveView(view);
+        // Removal must finish before the WebView is destroyed; the scheduled form leaves the
+        // view attached until the next traversal, which can call onLayout on a disposed peer.
+        manager.RemoveViewImmediate(view);
         visible = false;
         visibleWindows.Remove(this);
         if (topWindow == this) topWindow = null;
         UpdateOverlayOpacity();
     }
 
-    void Raise()
+    void Raise(bool force = false)
     {
-        if (disposed || visible == false || topWindow == this) return;
+        if (disposed || visible == false) return;
+        if (!force && topWindow == this) return;
         // Overlay windows have no public raise API; re-adding moves this window above the others.
         manager.RemoveViewImmediate(view);
         manager.AddView(view, layout);
@@ -157,7 +167,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         topWindow = this;
     }
 
-    void SetBounds(Rectangle requested)
+    void SetBounds(Rectangle requested, bool remember)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         var screen = AndroidDisplay.GetSize();
@@ -180,6 +190,15 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         Rectangle applied = new((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
             (int)Math.Round(width / dpi), (int)Math.Round(height / dpi));
         bounds = applied;
+        screenWidth = screen.Width;
+        screenHeight = screen.Height;
+        if (remember) {
+            // 只记录用户/插件指定的位置；旋转时的夹取结果不能覆盖它，否则转回去无法还原。
+            preferredWidth = Math.Max(1, requested.Width);
+            preferredHeight = Math.Max(1, requested.Height);
+            centerXRatio = (x + width / 2.0) / screen.Width;
+            centerYRatio = (y + height / 2.0) / screen.Height;
+        }
         if (visible) manager.UpdateViewLayout(view, layout);
         ApplyMouseInputRegions();
         bool wasClamped = applied != requested;
@@ -194,7 +213,24 @@ sealed class AndroidAlifeWindow : IAlifeWindow
 
     internal void OnConfigurationChanged()
     {
-        if (!disposed) SetBounds(bounds);
+        if (!disposed) ApplyRelativeBounds();
+    }
+
+    void ApplyRelativeBounds()
+    {
+        var screen = AndroidDisplay.GetSize();
+        if (screen.Width == screenWidth && screen.Height == screenHeight) {
+            SetBounds(bounds, false);
+            return;
+        }
+
+        float dpi = AndroidDisplay.Density;
+        int width = Math.Clamp((int)Math.Round(preferredWidth * dpi), 1, screen.Width);
+        int height = Math.Clamp((int)Math.Round(preferredHeight * dpi), 1, screen.Height);
+        int x = (int)Math.Round(centerXRatio * screen.Width - width / 2.0);
+        int y = (int)Math.Round(centerYRatio * screen.Height - height / 2.0);
+        SetBounds(new Rectangle((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
+            (int)Math.Round(width / dpi), (int)Math.Round(height / dpi)), false);
     }
 
     void PublishGeometry(Rectangle? actualOverride = null, bool force = false)
@@ -267,6 +303,61 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         }
     }
 
+    void SetActivationNotification(string? title, string text)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (string.IsNullOrEmpty(title)) {
+            HideActivationNotification();
+            return;
+        }
+
+        Context context = view.Context!;
+        NotificationManager notifications = (NotificationManager)context.GetSystemService(Context.NotificationService)!;
+        if (notificationChannelCreated == false) {
+            notifications.CreateNotificationChannel(
+                new NotificationChannel(ActivationChannelId, "Alife 窗口", NotificationImportance.Low));
+            notificationChannelCreated = true;
+        }
+
+        if (activationReceiver == null) {
+            activationNotificationId = Interlocked.Increment(ref nextNotificationId);
+            activationAction = $"{context.PackageName}.activate.{WindowId}";
+            WindowActivationReceiver receiver = new(() => _ = ActivateAsync());
+            IntentFilter filter = new(activationAction);
+            if (OperatingSystem.IsAndroidVersionAtLeast(33))
+                context.RegisterReceiver(receiver, filter, ReceiverFlags.NotExported);
+            else
+                context.RegisterReceiver(receiver, filter);
+            activationReceiver = receiver;
+        }
+
+        Intent intent = new(activationAction);
+        intent.SetPackage(context.PackageName);
+        PendingIntent pendingIntent = PendingIntent.GetBroadcast(context, activationNotificationId, intent,
+            PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
+        Notification notification = new Notification.Builder(context, ActivationChannelId)
+            .SetContentTitle(title)
+            .SetContentText(text)
+            .SetSmallIcon(context.ApplicationInfo!.Icon)
+            .SetContentIntent(pendingIntent)
+            .SetOngoing(true)
+            .SetOnlyAlertOnce(true)
+            .Build();
+        notifications.Notify(activationNotificationId, notification);
+    }
+
+    void HideActivationNotification()
+    {
+        if (activationReceiver == null)
+            return;
+
+        Context context = view.Context!;
+        NotificationManager notifications = (NotificationManager)context.GetSystemService(Context.NotificationService)!;
+        notifications.Cancel(activationNotificationId);
+        context.UnregisterReceiver(activationReceiver);
+        activationReceiver = null;
+    }
+
     void BlurEditor()
     {
         if (disposed) return;
@@ -289,6 +380,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     {
         if (disposed) return;
         Hide();
+        HideActivationNotification();
         disposed = true;
         documentScript?.Remove();
         inputRegion.Detach();
@@ -334,7 +426,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             // Re-adding cancels the gesture in flight, so raise only after the touch ends,
             // and never while an editor holds the keyboard (re-adding drops window focus).
             if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
-                Post(owner.Raise);
+                Post(() => owner.Raise());
             if (e != null) {
                 var position = new System.Drawing.Point((int)Math.Round(e.RawX), (int)Math.Round(e.RawY));
                 bool pressed = e.ActionMasked == MotionEventActions.Down;
@@ -396,6 +488,11 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         public void OnReceiveValue(Java.Lang.Object? value) => completion.TrySetResult(value?.ToString());
     }
 
+    sealed class WindowActivationReceiver(Action activate) : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent) => activate();
+    }
+
     sealed class JsBridge(AndroidAlifeWindow window) : Java.Lang.Object
     {
         [JavascriptInterface, Java.Interop.Export("postMessage")]
@@ -433,6 +530,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     }
 
     const string BridgeName = "AlifeAndroidHost";
+    const string ActivationChannelId = "alife-window";
     const string BridgeScript = """
         (() => {
             if (window !== window.top || window.alifeWindow) return;
@@ -481,16 +579,21 @@ sealed class AndroidAlifeWindow : IAlifeWindow
                 Object.defineProperty(MouseEvent.prototype, name, { configurable: true,
                     get() { return getter.call(this) / scale; } });
             }
+            const textInputTypes = new Set(['text', 'search', 'email', 'number', 'password', 'tel', 'url']);
+            const isTextEntry = target =>
+                target?.isContentEditable === true ||
+                target?.tagName === 'TEXTAREA' ||
+                (target?.tagName === 'INPUT' && textInputTypes.has(target.type));
             document.addEventListener('focusin', event => {
-                if (event.target.matches('input,textarea,[contenteditable]')) host.setKeyboardFocus(true);
+                if (isTextEntry(event.target)) host.setKeyboardFocus(true);
             });
             document.addEventListener('focusout', () => {
                 setTimeout(() => {
-                    if (!document.activeElement?.matches('input,textarea,[contenteditable]')) host.setKeyboardFocus(false);
+                    if (isTextEntry(document.activeElement) === false) host.setKeyboardFocus(false);
                 }, 0);
             });
             document.addEventListener('pointerdown', event => {
-                if (event.target?.closest?.('input, textarea, [contenteditable]')) return;
+                if (isTextEntry(event.target?.closest?.('input, textarea, [contenteditable]') ?? event.target)) return;
                 document.activeElement?.blur?.();
             }, true);
         })();
@@ -502,17 +605,28 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     const int MinVisibleDip = 50;
     readonly AndroidInputRegion inputRegion;
     static readonly HashSet<AndroidAlifeWindow> visibleWindows = [];
+    static int nextNotificationId = 1000;
+    static bool notificationChannelCreated;
     static AndroidAlifeWindow? topWindow;
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
     Rectangle bounds;
     Rectangle? publishedBounds;
     string geometryJson = "{}";
+    double centerXRatio = 0.5;
+    double centerYRatio = 0.5;
+    int preferredWidth = 1;
+    int preferredHeight = 1;
+    int screenWidth;
+    int screenHeight;
     bool visible;
     bool navigated;
     bool disposed;
     bool ignoreInput;
     bool keyboardFocus;
+    string activationAction = "";
+    BroadcastReceiver? activationReceiver;
+    int activationNotificationId;
     Rectangle[]? mouseInputRegions;
 }
 

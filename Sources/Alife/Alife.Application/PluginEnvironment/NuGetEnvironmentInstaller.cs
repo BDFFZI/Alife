@@ -6,7 +6,6 @@ using NuGet.Common;
 using NuGet.Configuration;
 using NuGet.Frameworks;
 using NuGet.LibraryModel;
-using NuGet.Packaging.Signing;
 using NuGet.ProjectModel;
 using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
@@ -83,21 +82,18 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             })
             .ToList();
 
-        TargetFrameworkInformation target = new()
-        {
+        TargetFrameworkInformation target = new() {
             FrameworkName = framework,
             AssetTargetFallback = true,
             Dependencies = [.. dependencies]
         };
 
         string projectFile = Path.Combine(packagesResolverOutput, "Project.csproj");
-        PackageSpec spec = new([target])
-        {
+        PackageSpec spec = new([target]) {
             FilePath = projectFile,
             Name = "Project",
             Version = new NuGetVersion(1, 0, 0),
-            RestoreMetadata = new ProjectRestoreMetadata
-            {
+            RestoreMetadata = new ProjectRestoreMetadata {
                 ProjectStyle = ProjectStyle.PackageReference,
                 ProjectPath = projectFile,
                 ProjectName = "Project",
@@ -114,7 +110,6 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             }
         };
 
-        ISettings settings = Settings.LoadDefaultSettings(packagesResolverOutput);
         SourceCacheContext cache = new();
         ILogger logger = new ProgressLogger(progress);
         RestoreCommandProviders providers = new RestoreCommandProvidersCache().GetOrCreate(
@@ -130,11 +125,12 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
             spec,
             providers,
             cache,
-            ClientPolicyContext.GetClientPolicy(settings, logger),
+            // Android 没有微软代码签名根证书，旧包会因证书链校验失败（NU3037）而无法还原。
+            // 插件环境本身接受未受信任来源的包，这里不做签名校验。
+            clientPolicyContext: null!,
             new PackageSourceMapping(new Dictionary<string, IReadOnlyList<string>>()),
             logger,
-            new LockFileBuilderCache())
-        {
+            new LockFileBuilderCache()) {
             LockFilePath = lockFilePath,
             MSBuildProjectExtensionsPath = objDirectory,
             RestoreOutputPath = objDirectory,
@@ -145,15 +141,13 @@ public abstract class NuGetEnvironmentInstaller : IEnvironmentInstaller
         };
 
         RestoreResult result = await new RestoreCommand(request).ExecuteAsync(CancellationToken.None);
-        if (!result.Success || result.LockFile is null)
-        {
-            string messages = string.Join("\n", result.LogMessages
-                .Where(message => message.Level >= LogLevel.Warning)
-                .Select(message => $"{message.Level} {message.Code}"));
-            if (result.LockFile is null)
-                throw new InvalidOperationException($"NuGet restore failed.\n{messages}");
-        }
+        string messages = string.Join("\n", result.LogMessages
+            .Where(message => message.Level >= LogLevel.Information)
+            .Select(message => $"{message.Level} {message.Code} {message.Message}"));
+        if (result.LockFile is null) //需要的只是清单，来确认程序集位置，而不是一定restore成功，所以不检测Success
+            throw new InvalidOperationException($"NuGet 环境解析失败。\n{messages}");
 
+        AlifeLog.LogInformation(messages);
         new LockFileFormat().Write(lockFilePath, result.LockFile!);
     }
 

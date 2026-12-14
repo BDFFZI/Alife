@@ -1,3 +1,4 @@
+#if WINDOWS
 using System;
 using System.Drawing;
 using System.Linq;
@@ -200,3 +201,4 @@ class ToolStripSpringTextBox : ToolStripTextBox
         return base.GetPreferredSize(constrainingSize);
     }
 }
+#endif

@@ -51,6 +51,7 @@ Alife.Function.*（插件）
 - `Resources/` 只放随插件分发、运行必需的文件；缓存、`bin` / `obj`、临时产物和备份不进源码或资源目录，需要留档交给 git。
 - 资源文件和类型目录用英文、名称能自解释，类型目录用复数，同一目录保持同一种语言；资源变多时先按模块、再按类型分目录，多个模块共用的资源放共同父级，不要复制多份。
 - 第三方依赖优先用 NuGet / `manifest.json` 声明，不把 DLL 随手丢进源码目录。
+- 插件清单里的 NuGet 版本写下界（`>=x.y.z`），不写 `==`：精确锁定会与其他插件对同一包的更高要求合并成矛盾，导致环境安装失败。只有任意版本都可用的引用（如 `Microsoft.Windows.SDK.NET.Ref`）才留空；留空等价于 `>=0.0.0`，会解析到最低可用版本。
 - 核心逻辑尽量能单独验证：优先放进 `Demos/` 或 `Tests/`，不要只能靠手工点整个应用确认。
 - 开发插件前端（Blazor UI）前先完整阅读 `.agents/skills/alife-blazor-plugin-ui/SKILL.md`。
 - 发布新版本前先完整阅读 `.agents/skills/alife-publish/SKILL.md`。

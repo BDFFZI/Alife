@@ -35,6 +35,7 @@ public static partial class AudioRecording
         AudioStream.PlaybackReference.OnStopped();
         SystemStream.Stop();
         MicrophoneStream.Stop();
+        _ = ReleaseSystemPlaybackConsentAsync();
     }
 
     internal static partial void SetPlaybackReference(float[] pcm)
@@ -42,6 +43,93 @@ public static partial class AudioRecording
 
     internal static partial void ClearPlaybackReference()
         => AudioStream.PlaybackReference.OnStopped();
+
+    static readonly SemaphoreSlim systemPlaybackGate = new(1, 1);
+    static MediaProjection? systemPlaybackProjection;
+    static IDisposable? systemPlaybackForeground;
+
+    static MediaProjection? SystemPlaybackProjection => Volatile.Read(ref systemPlaybackProjection);
+
+    static async Task EnsureSystemPlaybackConsentAsync(CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(29) == false)
+            return;
+        if (SystemPlaybackProjection != null)
+            return;
+
+        await systemPlaybackGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (SystemPlaybackProjection != null)
+                return;
+
+            (MediaProjectionManager manager, Android.App.Result resultCode, Intent? data) =
+                await RequestProjectionConsentAsync(cancellationToken);
+            if (resultCode != Android.App.Result.Ok || data == null)
+                throw new UnauthorizedAccessException($"未授权系统播放采集：{resultCode}，数据{(data == null ? "为空" : "非空")}。");
+
+            IDisposable foreground = await AndroidAlifePlatform.AcquireForegroundServiceAsync(
+                "Alife 语音识别", microphone: true, mediaProjection: true, cancellationToken);
+            MediaProjection projection;
+            try
+            {
+                projection = CreateProjection(manager, resultCode, data);
+            }
+            catch
+            {
+                foreground.Dispose();
+                throw;
+            }
+
+            systemPlaybackProjection = projection;
+            systemPlaybackForeground = foreground;
+        }
+        finally
+        {
+            systemPlaybackGate.Release();
+        }
+    }
+
+    static async Task ReleaseSystemPlaybackConsentAsync()
+    {
+        await systemPlaybackGate.WaitAsync();
+        try
+        {
+            MediaProjection? projection = systemPlaybackProjection;
+            systemPlaybackProjection = null;
+            IDisposable? foreground = systemPlaybackForeground;
+            systemPlaybackForeground = null;
+            projection?.Stop();
+            projection?.Dispose();
+            foreground?.Dispose();
+        }
+        finally
+        {
+            systemPlaybackGate.Release();
+        }
+    }
+
+    static async Task<(MediaProjectionManager Manager, Android.App.Result ResultCode, Intent? Data)> RequestProjectionConsentAsync(
+        CancellationToken cancellationToken)
+    {
+        MediaProjectionManager manager = await MainThread.InvokeOnMainThreadAsync(() => {
+            Android.App.Activity activity = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity
+                ?? throw new InvalidOperationException("请先打开 Alife 主界面。");
+            return (MediaProjectionManager)activity.GetSystemService(Context.MediaProjectionService)!;
+        });
+        Intent intent = manager.CreateScreenCaptureIntent();
+        (Android.App.Result resultCode, Intent? data) =
+            await AndroidAlifePlatform.RequestActivityResultAsync(intent, cancellationToken);
+        return (manager, resultCode, data);
+    }
+
+    static MediaProjection CreateProjection(MediaProjectionManager manager, Android.App.Result resultCode, Intent? data)
+    {
+        if (resultCode != Android.App.Result.Ok || data == null)
+            throw new UnauthorizedAccessException($"未授权系统音频采集：{resultCode}，数据{(data == null ? "为空" : "非空")}。");
+        return manager.GetMediaProjection((int)resultCode, data)
+               ?? throw new InvalidOperationException("系统音频授权已失效。");
+    }
 
     /// <summary>跨平台录音器的 Android 实现：AudioRecord 采集系统播放或麦克风。</summary>
     sealed partial class AudioStream
@@ -52,9 +140,8 @@ public static partial class AudioRecording
 
         sealed class AccessLease : IDisposable
         {
-            public AccessLease(MediaProjection? projection, IDisposable foreground)
+            public AccessLease(IDisposable foreground)
             {
-                this.projection = projection;
                 this.foreground = foreground;
             }
 
@@ -62,12 +149,9 @@ public static partial class AudioRecording
             {
                 if (Interlocked.Exchange(ref disposed, 1) != 0)
                     return;
-                projection?.Stop();
-                projection?.Dispose();
                 foreground.Dispose();
             }
 
-            readonly MediaProjection? projection;
             readonly IDisposable foreground;
             int disposed;
         }
@@ -104,49 +188,43 @@ public static partial class AudioRecording
                 if (permission != PermissionStatus.Granted)
                     throw new UnauthorizedAccessException("需要麦克风权限才能录音。");
 
-                MediaProjection? projection = null;
+                if (source == RecordingSource.System && OperatingSystem.IsAndroidVersionAtLeast(29) == false)
+                    throw new PlatformNotSupportedException("系统音频采集需要 Android 10 或更高版本。");
+
+                try
+                {
+                    await EnsureSystemPlaybackConsentAsync(cancellationToken);
+                }
+                catch (Exception ex) when (ex is not System.OperationCanceledException)
+                {
+                    AlifeLog.LogWarning("系统播放采集不可用，麦克风将使用系统回声消除：" + ex.Message);
+                }
+
+                MediaProjection? projection = SystemPlaybackProjection;
                 IDisposable? foreground = null;
                 AccessLease? lease = null;
-                bool canUseSoftwareEchoCancellation = source == RecordingSource.Microphone
-                                                      && OperatingSystem.IsAndroidVersionAtLeast(29)
-                                                      && EchoCancellation.IsAvailable;
                 try
                 {
                     if (source == RecordingSource.System)
                     {
-                        if (OperatingSystem.IsAndroidVersionAtLeast(29) == false)
-                            throw new PlatformNotSupportedException("系统音频采集需要 Android 10 或更高版本。");
-
+                        if (projection == null)
+                            throw new InvalidOperationException("系统播放采集未授权，无法采集系统音频。");
                         foreground = await AndroidAlifePlatform.AcquireForegroundServiceAsync(
                             "Alife 系统音频采集", microphone: false, mediaProjection: true, cancellationToken);
-                        projection = await RequestProjectionAsync(cancellationToken);
                     }
                     else
                     {
+                        if (projection != null && EchoCancellation.IsAvailable == false)
+                            projection = null;
                         foreground = await AndroidAlifePlatform.AcquireForegroundServiceAsync(
-                            "Alife 麦克风录音", microphone: true, mediaProjection: canUseSoftwareEchoCancellation, cancellationToken);
-                        if (canUseSoftwareEchoCancellation)
-                        {
-                            try
-                            {
-                                projection = await RequestProjectionAsync(cancellationToken);
-                            }
-                            catch (System.OperationCanceledException)
-                            {
-                                throw;
-                            }
-                            catch (Exception ex)
-                            {
-                                AlifeLog.LogWarning("系统播放回声参考未启用：" + ex.Message);
-                            }
-                        }
+                            "Alife 麦克风录音", microphone: true, mediaProjection: false, cancellationToken);
                     }
 
-                    bool useSoftwareEchoCancellation = canUseSoftwareEchoCancellation && projection != null;
+                    bool useSoftwareEchoCancellation = source == RecordingSource.Microphone && projection != null;
                     bool useSystemEchoCancellation = source == RecordingSource.Microphone
                                                      && useSoftwareEchoCancellation == false
                                                      && global::Android.Media.Audiofx.AcousticEchoCanceler.IsAvailable;
-                    lease = new AccessLease(projection, foreground);
+                    lease = new AccessLease(foreground);
                     lock (sync)
                     {
                         access = lease;
@@ -205,11 +283,7 @@ public static partial class AudioRecording
                         access = null;
                     lease?.Dispose();
                     if (lease == null)
-                    {
-                        projection?.Stop();
-                        projection?.Dispose();
                         foreground?.Dispose();
-                    }
                     Stop();
                     throw;
                 }
@@ -381,22 +455,6 @@ public static partial class AudioRecording
                 echoProcessor?.Dispose();
                 isRecording = false;
             }
-        }
-
-        static async Task<MediaProjection> RequestProjectionAsync(CancellationToken cancellationToken)
-        {
-            MediaProjectionManager manager = await MainThread.InvokeOnMainThreadAsync(() => {
-                Android.App.Activity activity = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity
-                    ?? throw new InvalidOperationException("请先打开 Alife 主界面。");
-                return (MediaProjectionManager)activity.GetSystemService(Context.MediaProjectionService)!;
-            });
-            Intent intent = manager.CreateScreenCaptureIntent();
-            (Android.App.Result resultCode, Intent? data) =
-                await AndroidAlifePlatform.RequestActivityResultAsync(intent, cancellationToken);
-            if (resultCode != Android.App.Result.Ok || data == null)
-                throw new UnauthorizedAccessException($"未授权系统音频采集：{resultCode}，数据{(data == null ? "为空" : "非空")}。");
-            return manager.GetMediaProjection((int)resultCode, data)
-                   ?? throw new InvalidOperationException("系统音频授权已失效。");
         }
 
         /// <summary>

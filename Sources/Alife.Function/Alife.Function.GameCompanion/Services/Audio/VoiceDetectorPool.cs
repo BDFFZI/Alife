@@ -11,10 +11,10 @@ public static class VoiceDetectorPool
     static AudioService? audioService;
     static int refCount;
     static readonly object Gate = new();
-    static IAuditoryModel? auditoryModel;
+    static IAuditoryModel auditoryModel = null!;
 
     /// <summary>初始化语音识别模型（由模块 OnAwake 调用）。</summary>
-    public static void Initialize(IAuditoryModel? model)
+    public static void Initialize(IAuditoryModel model)
     {
         auditoryModel = model;
     }

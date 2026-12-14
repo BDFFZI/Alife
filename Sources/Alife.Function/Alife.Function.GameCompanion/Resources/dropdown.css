@@ -1,0 +1,50 @@
+.dd { position: relative; flex: 1; min-width: 0; }
+.dd-native { display: block; width: 100%; }
+.dd-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 5px 6px; border: none; border-radius: 6px;
+  background: rgba(255, 255, 255, .12); color: #fff;
+  font-size: 12px; font-family: inherit; text-align: left; cursor: pointer;
+}
+.dd-btn:disabled { opacity: .5; cursor: default; }
+.dd-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-arrow { flex: none; opacity: .7; }
+.dd-list {
+  display: none; position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40;
+  max-height: 180px; overflow-y: auto; padding: 4px;
+  background: rgba(20, 26, 38, .98); border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, .5);
+}
+.dd-list.open { display: block; }
+.dd.up .dd-list { top: auto; bottom: calc(100% + 4px); }
+.dd-item { padding: 6px 8px; border-radius: 4px; color: #cdd6e5; font-size: 12px; cursor: pointer; }
+.dd-item:hover, .dd-item.selected { background: rgba(64, 150, 255, .25); color: #fff; }
+
+/* 桌面保留原生 select（键盘可达）；Android 换成自绘列表，原生弹层在悬浮窗里不显示。 */
+.dd-btn { display: none; }
+html.touch-ui .dd-native { display: none; }
+html.touch-ui .dd-btn { display: flex; }
+
+/* 编辑器里的自动下拉：用隐藏的原生 select 保留宽度，按钮绝对覆盖在其上。 */
+.dd-auto { position: relative; display: inline-block; flex: none; }
+.dd-auto .dd-native { display: block; }
+html.touch-ui .dd-auto .dd-native { visibility: hidden; }
+html.touch-ui .dd-auto .dd-btn { position: absolute; inset: 0; display: flex; }
+
+.dd-auto.dd-light .dd-btn {
+  background: #fff; color: #333; border: 1px solid #d9d9d9; border-radius: 4px;
+  font-size: 13px; padding: 5px 8px;
+}
+.dd-auto.dd-light .dd-btn:focus { outline: none; border-color: #1677ff; }
+.dd-auto.dd-light .dd-arrow { opacity: .45; }
+.dd-auto.dd-light .dd-list {
+  right: auto; min-width: 100%; width: max-content; max-width: 320px;
+  background: #fff; border: 1px solid #d9d9d9; border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .12); max-height: 240px;
+}
+.dd-auto.dd-light .dd-item {
+  color: #333; font-size: 13px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.dd-auto.dd-light .dd-item:hover,
+.dd-auto.dd-light .dd-item.selected { background: #e6f4ff; color: #1677ff; }

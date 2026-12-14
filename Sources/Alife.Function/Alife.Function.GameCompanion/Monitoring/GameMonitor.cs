@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Alife.Function.Vision;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 
@@ -38,6 +39,7 @@ public sealed class GameMonitor
     readonly Func<string, bool> reportForce;
     readonly Action<string> announce;
     readonly Action<MonitorSnapshot>? onData;
+    readonly IOcrModel ocrModel;
     readonly Dictionary<string, CollectorEntry> cachedCollectors = new();
     Func<GameConfig?> getGame = () => null;
     List<CollectorState>? currentStates;
@@ -65,12 +67,14 @@ public sealed class GameMonitor
 
     public GameMonitor(
         ILogger logger,
+        IOcrModel ocrModel,
         Func<string, bool> report,
         Action<string> announce,
         Action<MonitorSnapshot>? onData = null,
         Func<string, bool>? reportForce = null)
     {
         this.logger = logger;
+        this.ocrModel = ocrModel;
         this.report = report;
         this.announce = announce;
         this.onData = onData;
@@ -160,7 +164,7 @@ public sealed class GameMonitor
                 PushData();
                 return;
             }
-            var ctx = new GameContext { Frame = frame };
+            var ctx = new GameContext { Frame = frame, Ocr = ocrModel };
 
             // 构建名称→状态查找表（供前置采样器判断）
             var stateByName = new Dictionary<string, CollectorState>(StringComparer.Ordinal);
@@ -366,25 +370,24 @@ public sealed class GameMonitor
 
         foreach (CollectConfigBase config in game.Collectors)
         {
-            CollectorBase? collector = CollectorRegistry.Create(config);
-            if (collector == null)
-                continue;
-
             string signature = SignatureOf(config);
             if (cachedCollectors.TryGetValue(config.Name, out CollectorEntry? old) && old.Signature == signature)
             {
                 // 配置未变：复用旧实例（含其状态）
                 next[config.Name] = old;
                 builders.Add(old.State);
+                continue;
             }
-            else
-            {
-                if (old != null)
-                    DisposeSafe(old.State.Collector);
-                var state = new CollectorState { Collector = collector };
-                next[config.Name] = new CollectorEntry { Signature = signature, State = state };
-                builders.Add(state);
-            }
+
+            CollectorBase? collector = CollectorRegistry.Create(config);
+            if (collector == null)
+                continue;
+
+            if (old != null)
+                DisposeSafe(old.State.Collector);
+            var state = new CollectorState { Collector = collector };
+            next[config.Name] = new CollectorEntry { Signature = signature, State = state };
+            builders.Add(state);
         }
 
         // 释放已移除配置对应实例

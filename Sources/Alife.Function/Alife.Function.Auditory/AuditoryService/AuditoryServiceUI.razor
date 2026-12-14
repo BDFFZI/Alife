@@ -57,9 +57,15 @@
 
                 <Flex Direction="FlexDirection.Horizontal" Align="FlexAlign.Start" Gap="@("24")">
                     <div style="text-align: center; min-width: 130px;">
-                        <Progress Type="ProgressType.Circle" Percent="@CountdownPercent" Width="96"
-                                  Format="@((_) => FormatCountdown(Module.SecondsUntilNextPush))"/>
+                        <Progress Type="ProgressType.Circle" Percent="@PushCountdownPercent" Width="96"
+                                  Format="@((_) => FormatPushCountdown(Module.SecondsUntilNextPush))"/>
                         <Text Type="TextElementType.Secondary" Style="font-size: 12px;">下次推送倒计时</Text>
+                    </div>
+
+                    <div style="text-align: center; min-width: 130px;">
+                        <Progress Type="ProgressType.Circle" Percent="@MicrophoneCountdownPercent" Width="96"
+                                  Format="@((_) => FormatMicrophoneCountdown(Module.SecondsUntilMicrophoneClose))"/>
+                        <Text Type="TextElementType.Secondary" Style="font-size: 12px;">麦克风自动关闭</Text>
                     </div>
 
                     <div style="flex: 1; min-width: 0;">
@@ -110,22 +116,23 @@
                 </FormItem>
             </GridCol>
             <GridCol Span="12">
-                <FormItem Label="空闲自动关闭（秒）">
+                <FormItem Label="语音唤醒词">
+                    <Input @bind-Value="Configuration.WakeKeywords" Placeholder="{name}{name}" Style="width: 100%;"/>
+                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                        支持 {name} 通配角色名称；听到唤醒词后自动开启麦克风识别，多个用逗号分隔，留空则关闭唤醒；修改唤醒词后需重载插件生效。
+                    </Text>
+                </FormItem>
+            </GridCol>
+            <GridCol Span="12">
+                <FormItem Label="AI 不活跃自动关闭（秒）">
                     <InputNumber @bind-Value="@Configuration.MicrophoneIdleTimeoutSeconds" Min="0" Step="10"
                                  Style="width: 100%;"/>
                     <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        连续无识别结果达到该时长后自动关闭麦克风识别；0 表示不自动关闭。
+                        AI 连续不活跃达到该时长后自动关闭麦克风识别；0 表示不自动关闭。
                     </Text>
                 </FormItem>
             </GridCol>
         </GridRow>
-
-        <FormItem Label="语音唤醒词">
-            <Input @bind-Value="Configuration.WakeKeywords" Placeholder="在不在" Style="width: 100%;"/>
-            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                听到唤醒词后自动开启麦克风识别，多个用逗号分隔，留空则关闭唤醒；修改唤醒词后需重载插件生效。
-            </Text>
-        </FormItem>
 
         <Title Level="5" Style="margin-top: 16px;">系统声音</Title>
         <GridRow Gutter="16">
@@ -196,7 +203,7 @@
         refreshTimer.Start();
     }
 
-    int CountdownPercent
+    int PushCountdownPercent
     {
         get
         {
@@ -210,7 +217,7 @@
         }
     }
 
-    string FormatCountdown(double seconds)
+    string FormatPushCountdown(double seconds)
     {
         if (Module?.IsListeningActive != true)
             return "未监听";
@@ -218,6 +225,32 @@
             return "待推送";
         if (seconds >= 60)
             return $"{(int)seconds / 60}m{(int)seconds % 60}s";
+        return $"{seconds:F0}s";
+    }
+
+    int MicrophoneCountdownPercent
+    {
+        get
+        {
+            if (Module?.IsRunning != true)
+                return 0;
+            double max = Module.Configuration.MicrophoneIdleTimeoutSeconds;
+            if (max <= 0)
+                return 0;
+            return (int)Math.Clamp(Module.SecondsUntilMicrophoneClose / max * 100, 0, 100);
+        }
+    }
+
+    string FormatMicrophoneCountdown(double seconds)
+    {
+        if (Module?.IsRunning != true)
+            return "未开启";
+        if (Module.Configuration.MicrophoneIdleTimeoutSeconds <= 0)
+            return "不关闭";
+        if (Module.IsAiActive)
+            return "活跃中";
+        if (seconds <= 0)
+            return "即将关闭";
         return $"{seconds:F0}s";
     }
 

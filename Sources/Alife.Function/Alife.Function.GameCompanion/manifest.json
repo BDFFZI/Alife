@@ -1,5 +1,5 @@
 {
-  "Version": "5.0.4",
+  "Version": "5.0.5",
   "Dependencies": {
     "Alife.Function.AIModelUtility": "",
     "Alife.Function.FunctionCaller": "",
@@ -7,10 +7,5 @@
     "Alife.Function.Speech": ">=5.1.0",
     "Alife.Function.Vision": "",
     "Alife.Function.MessageFilter": ""
-  },
-  "Environments": {
-    "nuget": {
-      "Microsoft.Windows.SDK.NET.Ref": ""
-    }
   }
 }

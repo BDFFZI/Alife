@@ -12,7 +12,7 @@ namespace Alife.Function.AuditoryKeyword.Zipformer;
 
 [Module("Zipformer关键词识别",
     "基于 sherpa-onnx Zipformer KWS 的轻量中文关键词检测模型。启用后，听觉服务可在麦克风识别关闭时用唤醒词开启识别；需与听觉模型、听觉能力一起启用。",
-    defaultCategory: "Alife 官方/模型接入/听觉模型")]
+    defaultCategory: "Alife 官方/模型接入/关键词监听")]
 public class ZipformerAuditoryKeywordModel(IAlifeApplication alifeApplication) :
     ChatBehaviour,
     IAuditoryKeywordModel

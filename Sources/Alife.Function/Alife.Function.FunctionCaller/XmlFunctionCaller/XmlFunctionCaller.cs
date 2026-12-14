@@ -240,12 +240,7 @@ public partial class XmlFunctionCaller(
             {
                 if (implicitHandlers.Contains(handler))
                 {
-                    string documentTag = GetDocumentTag(handler);
-                    bool hasDocumentTag = ChatBot.ChatHistory
-                        .Where(content => content.Role == AuthorRole.User)
-                        .Any(content => content.Content?.Contains(documentTag) ?? false);
-
-                    if (hasDocumentTag == false)
+                    if (HasDocument(handler) == false)
                     {
                         interactor.Poke(GetExplicitDocument(handler));
                         thinkingReasons.Add("重新激活隐式功能");
@@ -288,12 +283,23 @@ public partial class XmlFunctionCaller(
         xmlHandler.Functions.Add(new XmlFunction {
             Name = source.Name,
             Invoker = (_, _) => {
+                if (HasDocument(source))
+                    throw new Exception($"当前隐式文档「{source.Name}」已经打开过，请直接使用，不要重复加载。直到你的上下文确实没有此文档后再尝试加载。");
+
                 interactor.Poke(GetExplicitDocument(source));
                 thinkingReasons.Add("即将使用隐式功能");
                 return Task.CompletedTask;
             }
         });
         handlerTable.Register(xmlHandler);
+    }
+
+    bool HasDocument(XmlHandler handler)
+    {
+        string documentTag = GetDocumentTag(handler);
+        return ChatBot.ChatHistory
+            .Where(content => content.Role == AuthorRole.User)
+            .Any(content => content.Content?.Contains(documentTag) ?? false);
     }
 
     void UpdatePrompt()
@@ -325,7 +331,7 @@ public partial class XmlFunctionCaller(
              os.startfile('cheer.png')
              <Python>
 
-       
+
              <Speak>主人你看我画的好不好看，
                 <!-- 开闭标签中可以嵌套其他函数，例如穿插表情动作来实现更加生动有趣演出效果，但注意先说话再表演 -->
                 今天特意给你画的噢！<Expression option="开心" />
@@ -339,11 +345,9 @@ public partial class XmlFunctionCaller(
 
              ## 隐式可用功能
 
-             有些功能是渐进式加载的，你需要显式阅读他们文档，来学习如何使用。读取隐式服务的文档非常简单，直接输出xml来调用如下标签即可：
+             如下还存在一些默认隐藏文档的特种功能，你需要显式调用他们的文档函数来查看其提供的新功能函数：
 
              {(implicitHandlers.Count == 0 ? "暂无隐式功能" : string.Join("\n", implicitHandlers.Select(GetImplicitDocument)))}
-
-             隐式工具通常专精于特定的任务，你要根据实际情况，积极的去调用他们，因为他们可以大幅提高你的工作效率和成功率。例如需要写代码就使用文件工具，需要查资料就使用浏览器工具。
 
              ## 原始字符串区域
 
