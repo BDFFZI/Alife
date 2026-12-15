@@ -1,4 +1,3 @@
-using Android.App;
 using Android.Content;
 using Android.Graphics;
 using Android.Provider;
@@ -68,10 +67,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     public string WindowId { get; }
     public Task Launch() => RunOnUi(Show);
     public Task ShowAsync() => RunOnUi(Show);
-    public Task ActivateAsync() => RunOnUi(() => {
-        Show();
-        Raise(true);
-    });
     public Task HideAsync() => RunOnUi(Hide);
     public Task SetBoundsAsync(Rectangle bounds) => RunOnUi(() => SetBounds(bounds, true));
     public Task SetTopMostAsync(bool topMost) => RunOnUi(() => {
@@ -81,8 +76,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         // never detach/re-add every 500ms: that resets pointer capture, focus and rendering.
         if (visible) manager.UpdateViewLayout(view, layout);
     });
-    public Task SetActivationNotificationAsync(string? title, string text = "") =>
-        RunOnUi(() => SetActivationNotification(title, text));
     public Task SetInputRegionsAsync(Rectangle[]? regions)
     {
         var snapshot = regions?.ToArray();
@@ -154,10 +147,9 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         UpdateOverlayOpacity();
     }
 
-    void Raise(bool force = false)
+    void Raise()
     {
-        if (disposed || visible == false) return;
-        if (!force && topWindow == this) return;
+        if (disposed || visible == false || topWindow == this) return;
         // Overlay windows have no public raise API; re-adding moves this window above the others.
         manager.RemoveViewImmediate(view);
         manager.AddView(view, layout);
@@ -303,61 +295,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         }
     }
 
-    void SetActivationNotification(string? title, string text)
-    {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (string.IsNullOrEmpty(title)) {
-            HideActivationNotification();
-            return;
-        }
-
-        Context context = view.Context!;
-        NotificationManager notifications = (NotificationManager)context.GetSystemService(Context.NotificationService)!;
-        if (notificationChannelCreated == false) {
-            notifications.CreateNotificationChannel(
-                new NotificationChannel(ActivationChannelId, "Alife 窗口", NotificationImportance.Low));
-            notificationChannelCreated = true;
-        }
-
-        if (activationReceiver == null) {
-            activationNotificationId = Interlocked.Increment(ref nextNotificationId);
-            activationAction = $"{context.PackageName}.activate.{WindowId}";
-            WindowActivationReceiver receiver = new(() => _ = ActivateAsync());
-            IntentFilter filter = new(activationAction);
-            if (OperatingSystem.IsAndroidVersionAtLeast(33))
-                context.RegisterReceiver(receiver, filter, ReceiverFlags.NotExported);
-            else
-                context.RegisterReceiver(receiver, filter);
-            activationReceiver = receiver;
-        }
-
-        Intent intent = new(activationAction);
-        intent.SetPackage(context.PackageName);
-        PendingIntent pendingIntent = PendingIntent.GetBroadcast(context, activationNotificationId, intent,
-            PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable)!;
-        Notification notification = new Notification.Builder(context, ActivationChannelId)
-            .SetContentTitle(title)
-            .SetContentText(text)
-            .SetSmallIcon(context.ApplicationInfo!.Icon)
-            .SetContentIntent(pendingIntent)
-            .SetOngoing(true)
-            .SetOnlyAlertOnce(true)
-            .Build();
-        notifications.Notify(activationNotificationId, notification);
-    }
-
-    void HideActivationNotification()
-    {
-        if (activationReceiver == null)
-            return;
-
-        Context context = view.Context!;
-        NotificationManager notifications = (NotificationManager)context.GetSystemService(Context.NotificationService)!;
-        notifications.Cancel(activationNotificationId);
-        context.UnregisterReceiver(activationReceiver);
-        activationReceiver = null;
-    }
-
     void BlurEditor()
     {
         if (disposed) return;
@@ -380,7 +317,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     {
         if (disposed) return;
         Hide();
-        HideActivationNotification();
         disposed = true;
         documentScript?.Remove();
         inputRegion.Detach();
@@ -426,7 +362,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             // Re-adding cancels the gesture in flight, so raise only after the touch ends,
             // and never while an editor holds the keyboard (re-adding drops window focus).
             if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
-                Post(() => owner.Raise());
+                Post(owner.Raise);
             if (e != null) {
                 var position = new System.Drawing.Point((int)Math.Round(e.RawX), (int)Math.Round(e.RawY));
                 bool pressed = e.ActionMasked == MotionEventActions.Down;
@@ -488,11 +424,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         public void OnReceiveValue(Java.Lang.Object? value) => completion.TrySetResult(value?.ToString());
     }
 
-    sealed class WindowActivationReceiver(Action activate) : BroadcastReceiver
-    {
-        public override void OnReceive(Context? context, Intent? intent) => activate();
-    }
-
     sealed class JsBridge(AndroidAlifeWindow window) : Java.Lang.Object
     {
         [JavascriptInterface, Java.Interop.Export("postMessage")]
@@ -530,7 +461,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     }
 
     const string BridgeName = "AlifeAndroidHost";
-    const string ActivationChannelId = "alife-window";
     const string BridgeScript = """
         (() => {
             if (window !== window.top || window.alifeWindow) return;
@@ -605,8 +535,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     const int MinVisibleDip = 50;
     readonly AndroidInputRegion inputRegion;
     static readonly HashSet<AndroidAlifeWindow> visibleWindows = [];
-    static int nextNotificationId = 1000;
-    static bool notificationChannelCreated;
     static AndroidAlifeWindow? topWindow;
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
@@ -624,9 +552,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     bool disposed;
     bool ignoreInput;
     bool keyboardFocus;
-    string activationAction = "";
-    BroadcastReceiver? activationReceiver;
-    int activationNotificationId;
     Rectangle[]? mouseInputRegions;
 }
 

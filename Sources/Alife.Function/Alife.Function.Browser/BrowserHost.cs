@@ -22,12 +22,12 @@ interface IBrowserHost : IAsyncDisposable
 
 static class BrowserHostFactory
 {
-    public static IBrowserHost Create(IAlifeApplication alifeApplication)
+    public static IBrowserHost Create(IAlifeApplication alifeApplication, PluginSystem pluginSystem)
     {
 #if WINDOWS
-        return new WindowsBrowserHost();
+        return new WindowsBrowserHost(alifeApplication);
 #elif ANDROID
-        return new AndroidBrowserHost(alifeApplication);
+        return new AndroidBrowserHost(alifeApplication, pluginSystem);
 #endif
     }
 }

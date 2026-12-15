@@ -56,8 +56,7 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
 
     public IReadOnlyList<string> GetRecommendedPluginIds()
     {
-        return
-        [
+        return [
             //客户端
             "Alife.Function.ChatWindow",
             "Alife.Function.TokenStatistics",
@@ -77,11 +76,13 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
             "Alife.Function.Todo",
             //交互
             "Alife.Function.Auditory",
-            "Alife.Function.DeskPet",
+            "Alife.Function.Vision",
             "Alife.Function.Speech",
+            "Alife.Function.DeskPet",
             "Alife.Function.VirtualWorld",
             //模型
             "Alife.Function.Language.OpenAI",
+            "Alife.Function.Ocr.Rapid",
             "Alife.Function.Auditory.SenseVoice",
             "Alife.Function.AuditoryKeyword.Zipformer",
             "Alife.Function.Speech.VITS",

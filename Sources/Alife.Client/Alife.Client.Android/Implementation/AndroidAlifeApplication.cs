@@ -67,6 +67,8 @@ sealed class AndroidAlifeApplication(
         ArgumentNullException.ThrowIfNull(options);
         return await AndroidWindowManager.RunOnUi(() => windowManager.Create(options));
     }
+    public Task<IAsyncDisposable> CreateTrayAsync(string title, Func<Task> onClick) =>
+        Task.FromResult<IAsyncDisposable>(new AndroidAlifeTray(title, onClick));
 
     #endregion
 

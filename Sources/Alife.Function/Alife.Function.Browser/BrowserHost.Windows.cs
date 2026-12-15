@@ -2,12 +2,15 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Alife.Framework;
 using Microsoft.Web.WebView2.Core;
 
 namespace Alife.Function.Browser;
 
 sealed class WindowsBrowserHost : IBrowserHost
 {
+    public WindowsBrowserHost(IAlifeApplication alifeApplication) => worker = new(alifeApplication);
+
     public async Task WaitToLoadedAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         using CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -65,6 +68,6 @@ sealed class WindowsBrowserHost : IBrowserHost
     }
     public ValueTask DisposeAsync() => worker.DisposeAsync();
 
-    readonly BrowserWorker worker = new();
+    readonly BrowserWorker worker;
 }
 #endif

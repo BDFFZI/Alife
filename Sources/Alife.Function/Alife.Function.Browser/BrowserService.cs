@@ -19,6 +19,7 @@ public class BrowserConfig
 public class BrowserService(
     XmlFunctionCaller functionService,
     IAlifeApplication alifeApplication,
+    PluginSystem pluginSystem,
     Interactor<BrowserService> interactor) :
     ChatBehaviour,
     IConfigurable<BrowserConfig>
@@ -59,7 +60,7 @@ public class BrowserService(
         }
     }
 
-    readonly BrowserEngine browser = new(alifeApplication);
+    readonly BrowserEngine browser = new(alifeApplication, pluginSystem);
 
     protected override async Task OnAwake()
     {
@@ -77,7 +78,7 @@ public class BrowserService(
 
                             使用提示
                             1. 此浏览器叫`Alife Browser`，注意区分
-                            2. 遇到验证或登录，可请求用户人工操作来绕过反爬（Windows 可从托盘、Android 可从通知栏打开浏览器，需要告知用户）
+                            2. 遇到验证或登录，可请求用户人工操作来绕过反爬（Windows 可从托盘、Android 可从通知栏显示或隐藏浏览器，需要告知用户）
                             3. 优先使用高质量搜索引擎，开源、个人网站，并跳过收费网站（如爱给网、百度文库等）
                             4. 找到可疑元素后务必调用{{nameof(GetElementInfo)}}来确认其真实结构，然后再根据情况进行下一步
                             5. 每次交互后要检查结果，比如输入文本后文本是否变化，借此确保交互成功或弄清楚网站的行为，以便进一步处理

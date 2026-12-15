@@ -27,14 +27,10 @@ public interface IAlifeWindow : IAsyncDisposable
     Task Launch();
 
     Task ShowAsync();
-    /// <summary>显示窗口并把它带到最前，用于通知栏等外部入口。</summary>
-    Task ActivateAsync() => ShowAsync();
     Task HideAsync();
 
     Task SetBoundsAsync(Rectangle bounds) => throw new NotSupportedException();
     Task SetTopMostAsync(bool topMost) => throw new NotSupportedException();
-    /// <summary>在系统通知栏/托盘显示点击后激活本窗口的常驻入口；title 为 null 时移除。</summary>
-    Task SetActivationNotificationAsync(string? title, string text = "") => throw new NotSupportedException();
     /// <summary>
     /// 设置接收鼠标/触摸输入的区域，采用客户区内的 DPI 逻辑坐标。
     /// null 表示整窗接收输入，空数组表示整窗穿透，否则仅指定区域接收输入。
