@@ -16,7 +16,6 @@ public class BrowserWindow : Form
 
     readonly string userDataFolder;
     readonly Action launched;
-    readonly NotifyIcon notifyIcon;
     readonly WebView2 webView2;
     CoreWebView2Environment? coreWebView2Environment;
 
@@ -62,27 +61,8 @@ public class BrowserWindow : Form
             Controls.Add(CreateToolStrip());
         };
 
-        //使用托盘形窗口
-        notifyIcon = CreateNotifyIcon();
+        //启动后先隐藏，通过托盘入口显示
         this.launched += HideWindow;
-
-        NotifyIcon CreateNotifyIcon()
-        {
-            NotifyIcon trayIcon = new();
-            trayIcon.Text = "Alife Browser";
-            trayIcon.Icon = SystemIcons.Application;
-            trayIcon.Visible = true;
-            trayIcon.MouseClick += (_, e) => {
-                if (e.Button == MouseButtons.Left)
-                {
-                    if (ShowInTaskbar)
-                        HideWindow();
-                    else
-                        ShowWindow();
-                }
-            };
-            return trayIcon;
-        }
 
         ToolStrip CreateToolStrip()
         {
@@ -148,13 +128,17 @@ public class BrowserWindow : Form
             return toolStrip;
         }
     }
-    protected override void Dispose(bool disposing)
+    public void ToggleWindow()
     {
-        if (disposing)
-        {
-            notifyIcon.Dispose();
+        if (InvokeRequired) {
+            BeginInvoke(ToggleWindow);
+            return;
         }
-        base.Dispose(disposing);
+
+        if (ShowInTaskbar)
+            HideWindow();
+        else
+            ShowWindow();
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

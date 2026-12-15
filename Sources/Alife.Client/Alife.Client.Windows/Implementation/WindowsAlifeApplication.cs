@@ -117,6 +117,14 @@ partial class WindowsAlifeApplication(AlifeClientConfig config) : IAlifeApplicat
         thread.Start();
         return await tcs.Task;
     }
+    public Task<IAsyncDisposable> CreateTrayAsync(string title, Func<Task> onClick)
+    {
+        Form? owner = Application.OpenForms.OfType<MainForm>().FirstOrDefault()
+                      ?? Application.OpenForms.Cast<Form>().FirstOrDefault();
+        if (owner == null)
+            throw new InvalidOperationException("主窗口尚未创建。");
+        return owner.InvokeAsync<IAsyncDisposable>(() => new WindowsAlifeTray(owner, title, onClick));
+    }
 
     public IAlifeProcess StartPython(string scriptPath, string? pythonExe = null)
     {

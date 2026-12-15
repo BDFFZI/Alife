@@ -14,7 +14,7 @@ public class NavigateResult
 
 public class BrowserEngine : IAsyncDisposable
 {
-    public BrowserEngine(IAlifeApplication alifeApplication) => host = BrowserHostFactory.Create(alifeApplication);
+    public BrowserEngine(IAlifeApplication alifeApplication, PluginSystem pluginSystem) => host = BrowserHostFactory.Create(alifeApplication, pluginSystem);
 
     public Task WaitToLoadedAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {

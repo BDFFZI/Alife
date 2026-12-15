@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Alife.Foundation;
+using Alife.Framework;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
@@ -50,6 +51,8 @@ public class BrowserWorker : IAsyncDisposable
     }
 
     BrowserWindow? browserWindow;
+    readonly IAlifeApplication alifeApplication;
+    Task<IAsyncDisposable>? trayTask;
     readonly Stack<(WebView2 WebView, Form Form)> popupStack = new();
     bool isNavigating;
     bool isLaunched;
@@ -57,8 +60,9 @@ public class BrowserWorker : IAsyncDisposable
     WebView2? ActiveWebView =>
         popupStack.Count > 0 ? popupStack.Peek().WebView : browserWindow?.WebView2;
 
-    public BrowserWorker()
+    public BrowserWorker(IAlifeApplication alifeApplication)
     {
+        this.alifeApplication = alifeApplication;
         var thread = new Thread(() => {
             browserWindow = new(
                 Path.Combine(AlifePath.RuntimeFolderPath, "WebView2Data"),
@@ -72,13 +76,15 @@ public class BrowserWorker : IAsyncDisposable
     }
     public async ValueTask DisposeAsync()
     {
+        if (trayTask != null)
+            await (await trayTask).DisposeAsync();
         await ExecuteTaskAsync(_ => {
             Application.ExitThread();
             return Task.FromResult(0);
         });
     }
 
-    void OnBrowserLaunched()
+    async void OnBrowserLaunched()
     {
         try
         {
@@ -86,11 +92,19 @@ public class BrowserWorker : IAsyncDisposable
             browserWindow.CoreWebView2.NavigationStarting += OnWebViewNavigationStarting;
             browserWindow.CoreWebView2.NavigationCompleted += OnWebViewNavigationCompleted;
             isLaunched = true;
+            trayTask = alifeApplication.CreateTrayAsync("Alife Browser", ToggleWindowAsync);
+            await trayTask;
         }
         catch (Exception ex)
         {
-            Console.WriteLine(ex);
+            AlifeLog.LogError(ex);
         }
+    }
+
+    Task ToggleWindowAsync()
+    {
+        browserWindow!.ToggleWindow();
+        return Task.CompletedTask;
     }
 
     void OnWebViewNavigationStarting(object? _, CoreWebView2NavigationStartingEventArgs ev)

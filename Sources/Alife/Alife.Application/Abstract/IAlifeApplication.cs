@@ -42,6 +42,13 @@ public interface IAlifeApplication
 
     #endregion
 
+    #region 托盘功能
+
+    /// <summary>创建系统托盘入口：Windows 使用托盘图标，Android 使用通知栏；点击时调用 onClick。</summary>
+    Task<IAsyncDisposable> CreateTrayAsync(string title, Func<Task> onClick) => throw new NotSupportedException();
+
+    #endregion
+
     #region Python执行功能
 
     /// <summary>启动一个 Python 脚本进程。</summary>

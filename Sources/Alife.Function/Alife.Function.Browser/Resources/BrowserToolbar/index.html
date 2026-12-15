@@ -1,0 +1,47 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:#202124;color:#e8eaed;font:14px/1.2 system-ui,sans-serif;overflow:hidden}
+  .bar{display:flex;align-items:center;gap:6px;height:100%;padding:0 6px;box-sizing:border-box}
+  button{flex:none;width:34px;height:30px;border:none;border-radius:6px;background:#3c4043;color:#e8eaed;font-size:16px}
+  button:active{background:#5f6368}
+  input{flex:1;min-width:0;height:30px;border:none;border-radius:6px;background:#303134;color:#e8eaed;padding:0 10px;font-size:14px}
+  .close{width:34px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="back">&#8592;</button>
+  <button id="forward">&#8594;</button>
+  <button id="reload">&#8635;</button>
+  <input id="url" type="text" enterkeyhint="go" autocomplete="off" spellcheck="false">
+  <button id="go">&#10148;</button>
+  <button id="close" class="close">&#10005;</button>
+</div>
+<script>
+  const aw = window.alifeWindow;
+  const urlBox = document.getElementById('url');
+  function send(msg){ aw.postMessage(msg); }
+  document.getElementById('back').onclick = () => send({action:'back'});
+  document.getElementById('forward').onclick = () => send({action:'forward'});
+  document.getElementById('reload').onclick = () => send({action:'reload'});
+  document.getElementById('close').onclick = () => send({action:'close'});
+  document.getElementById('go').onclick = () => send({action:'goto',url:urlBox.value});
+  urlBox.addEventListener('keydown', e => { if(e.key==='Enter') send({action:'goto',url:urlBox.value}); });
+  urlBox.addEventListener('focus', () => {
+    send({action:'request_url'});
+    setTimeout(() => urlBox.select(), 0);
+  });
+  aw.onMessage(m => {
+    if(m && typeof m.href==='string') {
+      urlBox.value = m.href;
+      if(document.activeElement === urlBox) urlBox.select();
+    }
+  });
+  send({action:'request_url'});
+</script>
+</body>
+</html>
