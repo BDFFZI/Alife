@@ -1,7 +1,6 @@
-using Alife.Framework;
 using Microsoft.AspNetCore.Components;
 
-namespace Alife.Client.Components.Pages.CharacterWorkspacePage;
+namespace Alife.Framework;
 
 /// <summary>
 /// 声明一个角色工作区的左侧菜单项；标记的组件类本身就是菜单内容，须继承 <see cref="CharacterMenu"/> 以接收宿主喂的参数。
