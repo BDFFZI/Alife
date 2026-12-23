@@ -1,0 +1,9 @@
+{
+  "Version": "5.0.0",
+  "RequiresUI": true,
+  "Dependencies": {
+    "Alife.Function.DeskPet.Video": ">=5.0.0",
+    "Alife.Function.Speech": ">=5.2.0",
+    "Alife.Function.Speech.BertVITS2": ">=5.0.0"
+  }
+}

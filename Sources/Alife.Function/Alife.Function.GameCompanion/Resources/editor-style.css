@@ -20,15 +20,16 @@ header {
   padding: 10px 16px; background: #fff; border-bottom: 1px solid #e8e8e8;
 }
 .game-bar label { color: #555; flex-shrink: 0; }
-.game-bar select {
+.game-bar select, .game-field input, .game-field textarea {
   padding: 5px 8px; border: 1px solid #d9d9d9; border-radius: 4px; min-width: 140px; font-size: 13px;
 }
-.game-field { display: flex; align-items: center; gap: 6px; }
-.game-field input {
-  width: 180px; padding: 5px 8px; border: 1px solid #d9d9d9; border-radius: 4px; font-size: 13px;
-}
+.game-info { display: flex; align-items: baseline; gap: 12px 20px; flex-wrap: wrap; }
+.game-field { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.game-field:last-child { flex: 1 1 320px; min-width: 0; }
+.game-field input { width: 180px; }
+.game-field textarea { flex: 1; min-width: 0; font: inherit; field-sizing: content; max-height: 8em; resize: vertical; white-space: pre-wrap; }
 .bar-hint { color: #999; font-size: 12px; }
-input:focus, select:focus { outline: none; border-color: #1677ff; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: #1677ff; }
 
 /* 分辨率信息条 */
 .res-info {

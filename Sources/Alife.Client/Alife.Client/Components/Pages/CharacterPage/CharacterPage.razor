@@ -1,0 +1,368 @@
+@page "/agent/{name}"
+@inject CharacterSystem CharacterSystem
+@inject ClientDataStore ClientDataStore
+@inject IJSRuntime JsRuntime
+@inject ChatActivitySystem ChatActivitySystem
+@inject ConfirmService ConfirmService
+@inject INotificationService NotificationService
+@inject NavigationManager Navigation
+@inject IAlifeApplication AlifeApplication
+@inject ExtensionSystem ExtensionSystem
+@using System.IO
+@implements IDisposable
+
+@if (character == null)
+{
+    <div class="workspace-loading">
+        <Icon Type="@IconType.Outline.Loading" Style="font-size: 28px;"/>
+        <span>正在寻找角色喵...</span>
+    </div>
+}
+else
+{
+    string? avatar = ClientDataStore.GetAvatar(character);
+    <div class="alife-shell" style="@(avatar == null ? null : $"--character-avatar: url({avatar}); --character-initial: transparent")">
+        <header class="alife-heading">
+            <label class="workspace-avatar" title="更换头像">
+                <Avatar Size="@AvatarSize.Large" Src="@avatar">
+                    @(character.Name.FirstOrDefault())
+                </Avatar>
+                @if (avatar == null)
+                {
+                    <Icon Type="@IconType.Outline.Camera"/>
+                }
+                <input type="file" @ref="avatarInput" accept="image/png,image/jpeg,image/webp" aria-label="更换头像"
+                       @onchange="@(() => ChangeAvatarAsync(character, avatarInput))"/>
+            </label>
+            <h1>@character.Name</h1>
+            <span class="workspace-state">
+                <StatusDot Online="@(activity != null)"/>
+                @(activity != null ? "在线" : "待机中")
+            </span>
+            <span class="alife-spacer"></span>
+            @if (activity == null)
+            {
+                <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.PlayCircle" OnClick="@ActivateCharacter">激活角色</Button>
+            }
+            else if (isStopping)
+            {
+                <Button Danger Disabled="@activity.ChatBot.ChatBreakTokenSource.IsCancellationRequested"
+                        OnClick="@(() => activity.ChatBot.ChatBreakTokenSource.Cancel())">打断对话</Button>
+            }
+            else
+            {
+                <Button Danger Icon="@IconType.Outline.Poweroff" OnClick="@DeactivateCharacter">停止角色</Button>
+            }
+            <Popover Trigger="@([Trigger.Click])" Placement="@Placement.BottomRight">
+                <ChildContent>
+                    <button class="workspace-more" aria-label="角色操作"><Icon Type="@IconType.Outline.Ellipsis"/></button>
+                </ChildContent>
+                <ContentTemplate>
+                    <div class="workspace-actions">
+                        <Button Type="@ButtonType.Text" Icon="@IconType.Outline.FolderOpen" OnClick="@OpenStorageDirectory">打开存储目录</Button>
+                        @if (avatar != null)
+                        {
+                            <Button Type="@ButtonType.Text" Icon="@IconType.Outline.User" OnClick="@(() => ChangeAvatarAsync(character, null))">恢复默认头像</Button>
+                        }
+                        <Button Type="@ButtonType.Text" Icon="@IconType.Outline.Delete" Danger OnClick="@DeleteCharacter">删除角色</Button>
+                    </div>
+                </ContentTemplate>
+            </Popover>
+        </header>
+        <nav class="workspace-menu" aria-label="角色工作区">
+            @foreach (MenuItem item in menuItems)
+            {
+                string key = item.Id;
+                <button class="@(activeMenuKey == key ? "active" : null)" @onclick="@(() => activeMenuKey = key)">
+                    @item.Menu.Name
+                </button>
+            }
+        </nav>
+
+        <div class="alife-shell-body" @key="@Name">
+            @if (activeItem != null)
+            {
+                <PluginErrorBoundary @key="@((Name, activeItem.ComponentType, boundaryRevision))">
+                    <ChildContent>
+                        <DynamicComponent Type="@activeItem.ComponentType"
+                                          Parameters="@(MenuParameters())"/>
+                    </ChildContent>
+                    <ErrorContent Context="ex">
+                        <PluginErrorPanel Value="ex" OnRetry="@(() => boundaryRevision++)"/>
+                    </ErrorContent>
+                </PluginErrorBoundary>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .workspace-loading {
+        height: calc(100vh - 24px);
+        margin: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        color: var(--alife-text-tertiary);
+    }
+
+    .workspace-avatar {
+        flex: none;
+        display: inline-block;
+        position: relative;
+        border-radius: 50%;
+    }
+
+    .workspace-avatar:focus-within {
+        outline: 2px solid var(--alife-primary);
+        outline-offset: 3px;
+    }
+
+    .workspace-avatar > .anticon {
+        position: absolute;
+        right: -3px;
+        bottom: -2px;
+        padding: 4px;
+        border-radius: 50%;
+        background: var(--alife-bg-container);
+        color: var(--alife-primary);
+        box-shadow: var(--alife-shadow-card);
+    }
+
+    .workspace-avatar input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        cursor: pointer;
+    }
+
+    .workspace-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        flex: none;
+        color: var(--alife-text-secondary);
+    }
+
+    .workspace-more, .workspace-menu button {
+        background: transparent;
+        border: 0;
+        color: var(--alife-text-secondary);
+        cursor: pointer;
+    }
+    .workspace-more { font-size: 24px; padding: 0 6px; }
+    .workspace-actions { display: grid; gap: 4px; }
+    .workspace-actions .ant-btn { text-align: left; }
+    .workspace-menu {
+        flex: none;
+        display: flex;
+        overflow-x: auto;
+        gap: clamp(16px, 3vw, 36px);
+        padding: 0 var(--alife-gutter);
+        border-bottom: 1px solid var(--alife-border);
+        scrollbar-width: none;
+    }
+    .workspace-menu button {
+        flex: none;
+        font-size: 15px;
+        padding: 12px 2px;
+        border-bottom: 2px solid transparent;
+    }
+    .workspace-menu button:hover, .workspace-more:hover { color: var(--alife-primary); }
+    .workspace-menu button.active {
+        color: var(--alife-primary-text);
+        font-weight: 600;
+        border-bottom-color: var(--alife-primary);
+    }
+    @@media (max-width: 480px) {
+        .workspace-state { font-size: 0; gap: 0; }
+        .workspace-menu { gap: 12px; }
+        .workspace-menu button { font-size: 14px; }
+    }
+</style>
+
+@code {
+    [Parameter] public string Name { get; set; } = "";
+
+    Character? character;
+    ChatActivity? activity;
+    ElementReference avatarInput;
+
+    bool isStopping;
+    int boundaryRevision;
+    string activeMenuKey = typeof(BasicChatWindow).FullName!;
+
+    sealed record MenuItem(CharacterMenuAttribute Menu, string Id, Type ComponentType);
+
+    /// <summary>角色菜单项（内置 + 插件，已按开关过滤）。</summary>
+    IReadOnlyList<MenuItem> menuItems = [];
+
+    MenuItem? activeItem => menuItems.FirstOrDefault(item => item.Id == activeMenuKey);
+
+    protected override void OnInitialized()
+    {
+        ChatActivitySystem.Activated += OnChatActivityActivated;
+        ChatActivitySystem.Deactivated += OnChatActivityDeactivated;
+        ChatActivitySystem.Deactivating += OnChatActivityDeactivating;
+        ExtensionSystem.RegistrationsChanged += OnRegistrationsChanged;
+        RefreshMenuItems();
+    }
+    protected override void OnParametersSet()
+    {
+        character = CharacterSystem.GetAllCharacters().FirstOrDefault(c => c.Name == Name);
+        activity = character != null ? ChatActivitySystem.GetChatActivity(character) : null;
+    }
+    public void Dispose()
+    {
+        ChatActivitySystem.Activated -= OnChatActivityActivated;
+        ChatActivitySystem.Deactivated -= OnChatActivityDeactivated;
+        ChatActivitySystem.Deactivating -= OnChatActivityDeactivating;
+        ExtensionSystem.RegistrationsChanged -= OnRegistrationsChanged;
+    }
+
+    void OnRegistrationsChanged()
+    {
+        InvokeAsync(() =>
+        {
+            RefreshMenuItems();
+            StateHasChanged();
+        });
+    }
+    /// <summary>
+    /// 重新取用菜单项。插件界面被关闭或卸载后，当前选中的菜单可能已经不存在，此时退回第一个可用菜单。
+    /// </summary>
+    void RefreshMenuItems()
+    {
+        menuItems = ExtensionSystem.GetEnabledRegistrations<CharacterMenuAttribute>()
+            .Select(registration => new MenuItem((CharacterMenuAttribute)registration.Attribute, registration.Id, registration.ImplementationType))
+            .OrderByDescending(item => item.Menu.Order)
+            .ThenBy(item => item.Id, StringComparer.Ordinal)
+            .ToList();
+        if (menuItems.Count == 0 || menuItems.Any(item => item.Id == activeMenuKey))
+            return;
+
+        activeMenuKey = menuItems[0].Id;
+    }
+    /// <summary>
+    /// 按 CharacterMenu 基类的约定喂给菜单内容组件的参数：DynamicComponent 只认 Parameters 字典，不接受同名属性。
+    /// 渲染到此处时 character 必然存在（外层已按空角色分支）。
+    /// </summary>
+    Dictionary<string, object?> MenuParameters()
+    {
+        return new Dictionary<string, object?> {
+            { "Character", character! },
+            { "ChatActivity", activity },
+        };
+    }
+    void OnChatActivityActivated(ChatActivity chatActivity)
+    {
+        if (chatActivity.Character != character)
+            return;
+
+        activity = chatActivity;
+        InvokeAsync(StateHasChanged);
+    }
+    void OnChatActivityDeactivating(ChatActivity obj)
+    {
+        if (activity != obj)
+            return;
+
+        isStopping = true;
+        InvokeAsync(StateHasChanged);
+    }
+    void OnChatActivityDeactivated(ChatActivity obj)
+    {
+        if (activity != obj)
+            return;
+
+        isStopping = false;
+        activity = null;
+        InvokeAsync(StateHasChanged);
+    }
+
+    async Task ChangeAvatarAsync(Character target, ElementReference? input)
+    {
+        try
+        {
+            byte[]? image = null;
+            if (input != null)
+            {
+                await using IJSObjectReference module = await JsRuntime.InvokeAsync<IJSObjectReference>(
+                    "import", "./_content/Alife.Client/alife-avatar.js");
+                image = await module.InvokeAsync<byte[]?>("createAvatar", input);
+                if (image == null)
+                {
+                    await NotificationService.Warning(new NotificationConfig { Message = "请选择有效的 PNG、JPEG 或 WebP 图片。" });
+                    return;
+                }
+            }
+            await ClientDataStore.SetAvatarAsync(target, image);
+        }
+        catch (Exception ex)
+        {
+            AlifeLog.LogError(ex);
+            await NotificationService.Error(new NotificationConfig { Message = "更换头像失败", Description = ex.Message });
+        }
+    }
+
+    async Task OpenStorageDirectory()
+    {
+        if (character == null)
+            return;
+
+        try
+        {
+            string path = Path.GetFullPath($"{AlifePath.StorageFolderPath}/{character.StorageKey}");
+            await AlifeApplication.RevealFolderAsync(path);
+        }
+        catch (Exception ex)
+        {
+            await NotificationService.Error(new NotificationConfig { Message = "打开存储目录失败", Description = ex.Message });
+        }
+    }
+    void ActivateCharacter()
+    {
+        if (character == null || activity != null)
+            return;
+
+        //角色设定直接绑在 Character 实例上，激活前落盘一次，避免未点“应用设定”的改动只留在内存里
+        Task.Run(async () => {
+            await CharacterSystem.SaveCharacter(character);
+            await ChatActivitySystem.Activate(character);
+        });
+    }
+    void DeactivateCharacter()
+    {
+        if (character == null || activity == null)
+            return;
+
+        Task.Run(() => ChatActivitySystem.Deactivate(character));
+    }
+    async Task DeleteCharacter()
+    {
+        if (character == null)
+            return;
+
+        ConfirmResult confirmResult = await ConfirmService.Show(
+            $"确认要删除角色 [{character.Name}] 吗？此操作不可撤销！",
+            "警告",
+            ConfirmButtons.YesNo,
+            ConfirmIcon.Warning);
+
+        if (confirmResult == ConfirmResult.Yes)
+        {
+            if (activity != null)
+                await ChatActivitySystem.Deactivate(character);
+
+            if (ClientDataStore.GetAvatar(character) != null)
+                await ClientDataStore.SetAvatarAsync(character, null);
+            CharacterSystem.DeleteCharacter(character);
+            _ = NotificationService.Success(new NotificationConfig { Message = $"角色 [{character.Name}] 已删除喵。" });
+            Navigation.NavigateTo("/system");
+        }
+    }
+}

@@ -1,0 +1,807 @@
+@attribute [SystemMenu("插件市场", "shop", 30, Closable = false)]
+@inject PluginSystem PluginSystem
+@inject PluginCommunityService PluginCommunityService
+@inject IAlifeApplication AlifeApplication
+@inject StorageSystem StorageSystem
+@inject INotificationService NotificationService
+@implements IDisposable
+
+<div class="alife-pane-fill market-page">
+    <div class="market-bar">
+        <div class="market-search">
+            <Icon Type="@IconType.Outline.Search"/>
+            <input type="search" aria-label="搜索插件" placeholder="搜索插件名称、ID 或介绍"
+                   @bind="searchText" @bind:event="oninput" @bind:after="FilterPlugins"/>
+        </div>
+        @if (viewMode != "local")
+        {
+            <Button Class="filter-trigger" Icon="@IconType.Outline.Filter" OnClick="@(() => showFilters = true)">
+                筛选@(FilterCount > 0 ? $" · {FilterCount}" : "")
+            </Button>
+        }
+        <Badge Count="@cartItems.Count">
+            <Button Type="@ButtonType.Primary" OnClick="@(() => showCartModal = true)">
+                <WrenchIcon/>批量操作
+            </Button>
+        </Badge>
+    </div>
+    <div class="market-browse">
+        <div class="market-scopes" aria-label="插件范围">
+            @foreach ((string value, string label) in Scopes)
+            {
+                <button class="@(viewMode == value ? "chosen" : null)" @onclick="@(() => ChangeViewMode(value))">
+                    @label
+                </button>
+            }
+        </div>
+        <span class="market-count">@VisiblePluginCount 个插件</span>
+        <PluginUpgradeButton/>
+        <div class="market-tools">
+            <Tooltip Title="使用须知">
+                <button class="@("notice-btn" + (showNoticeModal || hideNoticeAnimation ? " notice-paused" : ""))"
+                        aria-label="使用须知" @onclick="@(() => showNoticeModal = true)"><Icon Type="@IconType.Outline.InfoCircle"/></button>
+            </Tooltip>
+            <Tooltip Title="刷新插件市场">
+                <button aria-label="刷新插件市场" disabled="@isFetching" @onclick="FetchOnlinePlugin">
+                    <Icon Type="@(isFetching ? IconType.Outline.Loading : IconType.Outline.Reload)"/>
+                </button>
+            </Tooltip>
+            <Tooltip Title="打开市场目录">
+                <button aria-label="打开市场目录" @onclick="OpenPluginFolder"><Icon Type="@IconType.Outline.FolderOpen"/></button>
+            </Tooltip>
+        </div>
+    </div>
+    @* 插件列表 *@
+    <div class="market-results">
+        <div id="pluginMarketContainer" @key="(currentPage, filteredPlugins, filteredLocalPlugins)"
+             style="flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 calc(var(--alife-gutter) - 4px) 12px; min-width: 0;">
+            @if (isFetching)
+            {
+                <Spin Tip="加载中..." Style="display: flex; justify-content: center; padding: 48px;"/>
+            }
+            else if (VisiblePluginCount == 0)
+            {
+                @if (allPlugins.Length == 0 && viewMode != "local")
+                {
+                    <div
+                        style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; opacity: 0.6;">
+                        <Icon Type="@IconType.Outline.CloudDownload" Style="font-size: 48px; margin-bottom: 16px;"/>
+                        <AntDesign.Text Style="font-size: 14px; margin-bottom: 8px;">暂无插件信息</AntDesign.Text>
+                        <AntDesign.Text Type="@TextElementType.Secondary" Style="font-size: 12px;">
+                            点击刷新按钮获取插件列表
+                        </AntDesign.Text>
+                    </div>
+                }
+                else
+                {
+                    <div style="text-align: center; padding-block: 20px;">
+                        <Empty Description="@(viewMode == "local" && allLocalPlugins.Length == 0 ? "没有未在市场注册的本地插件" : "未找到匹配的插件")"/>
+                        @if (FilterCount > 0 || searchText.Length > 0)
+                        {
+                            <Button OnClick="@(() => { searchText = ""; ResetFilters(); })">清空搜索与筛选</Button>
+                        }
+                    </div>
+                }
+            }
+            else
+            {
+                <div id="pluginMarketGrid">
+                    @if (viewMode == "local")
+                    {
+                        @foreach ((string pluginId, PluginManifest manifest) in pagedLocalPlugins)
+                        {
+                            <LocalPluginCardUI PluginId="@pluginId" Version="@manifest.Version"
+                                               OnClick="@(() => inspectingLocalPluginId = pluginId)"/>
+                        }
+                    }
+                    else
+                    {
+                        @foreach (PluginPackage plugin in pagedPlugins)
+                        {
+                            <PluginCardUI PluginPackage="plugin" IsInCart="@(cartItems.Any(p => p.Id == plugin.Id))"
+                                          OnClick="@(() => OnShowDetail(plugin))"
+                                          OnToggleCart="@((val) => ToggleCart(plugin, val))"/>
+                        }
+                    }
+                </div>
+            }
+        </div>
+
+        @if (!isFetching && VisiblePluginCount > 0 && TotalPages > 1)
+        {
+            <div class="market-pagination">
+                <Pagination Current="currentPage" Total="VisiblePluginCount" PageSize="PageSize"
+                            OnChange="@ChangePageIndex" ShowSizeChanger="false"/>
+            </div>
+        }
+    </div>
+</div>
+
+<Drawer Title="@("筛选与排序")" Visible="@showFilters" Placement="@DrawerPlacement.Right"
+        Width="min(400px, 100vw)" OnClose="@(() => showFilters = false)"
+        BodyStyle="display: flex; flex-direction: column; padding: 0;">
+    <div class="market-filter-body">
+        <strong>排序</strong>
+        <RadioGroup TValue="string" Value="@sortMode" ValueChanged="@((string value) => ChangeSortMode(value))">
+            <Radio RadioButton Value="@("time")">最新发布</Radio>
+            <Radio RadioButton Value="@("votes")">净赞数</Radio>
+            <Radio RadioButton Value="@("hot")">综合热度</Radio>
+        </RadioGroup>
+        @if (sortMode != "time")
+        {
+            <div class="market-hint">净赞数为赞减去踩，数据来自社区快照。
+                @if (sortMode == "hot")
+                {
+                    <span>热度按 (非负净赞数 + 1) ÷ (发布天数 + 2)<sup>1.3</sup> 计算。</span>
+                }
+            </div>
+        }
+        <strong>运行平台</strong>
+        <Select TItemValue="string" TItem="string" DataSource="@platformOptions"
+                @bind-Value="platformFilter" @bind-Value:after="FilterPlugins"
+                Placeholder="全部平台" AllowClear="true" ValueOnClear="@("")"/>
+        <strong>作者</strong>
+        <AutoComplete @bind-Value="authorSearchText" Options="authorOptions" Placeholder="搜索作者"
+                      AllowClear="true" AllowFilter="true"
+                      OnSelectionChange="@(e => FilterAuthor(e.Value?.ToString()))"
+                      OnInput="@(e => FilterAuthor(e.Value?.ToString()))"/>
+        <strong>标签</strong>
+        <div class="market-hint">点击选中，再点排除，第三次取消。多个已选标签需同时匹配。</div>
+        <input class="market-tag-search" type="search" aria-label="搜索标签" placeholder="搜索标签"
+               @bind="tagSearchText" @bind:event="oninput"/>
+        <div class="market-tags">
+            @foreach (string tag in allTags.Where(t => t.Contains(tagSearchText, StringComparison.OrdinalIgnoreCase)))
+            {
+                bool selected = selectedTags.TryGetValue(tag, out bool include);
+                <button class="@(selected ? (include ? "included" : "excluded") : null)" @onclick="@(() => ToggleTag(tag))">
+                    @if (selected)
+                    {
+                        <Icon Type="@(include ? IconType.Outline.Check : IconType.Outline.Close)"/>
+                    }
+                    @tag
+                </button>
+            }
+        </div>
+    </div>
+    <div class="market-filter-actions">
+        <Button OnClick="ResetFilters">重置</Button>
+        <Button Type="@ButtonType.Primary" OnClick="@(() => showFilters = false)">查看 @VisiblePluginCount 个插件</Button>
+    </div>
+</Drawer>
+
+@* 插件详情弹窗 *@
+<Modal Title="插件详情"
+       Visible="@(inspectingPlugin != null || inspectingLocalPluginId != null)"
+       OnCancel="@CloseDetail"
+       Footer="null"
+       Width="640"
+       Centered="true">
+    @if (inspectingPlugin != null)
+    {
+        <PluginDetailView PluginPackage="inspectingPlugin"
+                          IsInCart="@(cartItems.Any(p => p.Id == inspectingPlugin?.Id))"
+                          OnToggleCart="@((val) => ToggleCart(inspectingPlugin!, val))"
+                          OnBack="@(() => inspectingPlugin = null)"/>
+    }
+    else if (inspectingLocalPluginId != null)
+    {
+        <div style="padding: 8px 0;">
+            <Flex Align="FlexAlign.Center" Gap="@("12")">
+                <Title Level="4" Style="margin: 0;">@inspectingLocalPluginId</Title>
+                <Tag>本地</Tag>
+            </Flex>
+            <AntDesign.Text Type="@TextElementType.Secondary" Style="display: block; margin-top: 8px;">
+                未在插件市场注册，当前版本：@InspectingLocalPlugin?.Version
+            </AntDesign.Text>
+            <Popconfirm Title="@($"确定要卸载 {inspectingLocalPluginId} 吗？")"
+                        OkText="卸载" CancelText="取消"
+                        OnConfirm="@UninstallLocalPlugin">
+                <Button Danger Loading="isOperatingLocal" Style="margin-top: 20px;">
+                    <Icon Type="@IconType.Outline.Delete"/>
+                    卸载
+                </Button>
+            </Popconfirm>
+        </div>
+    }
+</Modal>
+
+@* 插件操作弹窗 *@
+<Modal Title="@($"批量操作 ({cartItems.Count})")"
+       Visible="showCartModal"
+       OnCancel="@(() => showCartModal = false)"
+       Footer="null"
+       Width="480"
+       Centered="true">
+    <PluginCartView @bind-CartItems="cartItems" OnOperationComplete="@(() => showCartModal = false)"/>
+</Modal>
+
+<style>
+    .market-glyph {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 46px;
+        height: 46px;
+        font-size: 23px;
+        border-radius: 14px;
+        color: var(--alife-primary-text);
+        background: var(--alife-primary-bg);
+    }
+    img.market-glyph { object-fit: contain; }
+    .market-cart .market-glyph { width: 32px; height: 32px; border-radius: 8px; font-size: 16px; }
+    .market-glyph.mint { color: var(--alife-success); background: var(--alife-success-bg); }
+    .market-glyph.amber { color: var(--alife-warning); background: var(--alife-warning-bg); }
+    .market-glyph.rose { color: var(--alife-error); background: var(--alife-error-bg); }
+    .plugin-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        padding: 16px;
+        gap: 12px;
+        min-width: 0;
+        background: var(--alife-bg-container);
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius-lg);
+        box-shadow: var(--alife-shadow-card);
+        transition: border-color .18s, box-shadow .18s;
+    }
+    .plugin-card:is(:hover,:focus-within) {
+        border-color: var(--alife-primary-border);
+        box-shadow: var(--alife-shadow-float);
+    }
+    .plugin-card:has(.selected) { border-color: var(--alife-primary); }
+    .plugin-card-header, .market-footer, .plugin-votes { display: flex; align-items: center; gap: 10px; }
+    .plugin-info { flex: 1; min-width: 0; }
+    .plugin-name, .plugin-author { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .plugin-name { font-size: 16px; font-weight: 600; color: var(--alife-text); }
+    .plugin-author, .plugin-votes { color: var(--alife-text-tertiary); font-size: 13px; }
+    .plugin-summary {
+        font-size: 14px;
+        line-height: 1.75;
+        color: var(--alife-text-secondary);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+    }
+    .market-footer { margin-top: auto; flex-wrap: wrap; }
+    .market-select, .market-open {
+        cursor: pointer;
+        border: none;
+        border-radius: var(--alife-radius-sm);
+        background: var(--alife-primary-bg);
+        color: var(--alife-primary-text);
+        height: 34px;
+        padding: 0 12px;
+        font-weight: 600;
+    }
+    .market-footer .plugin-votes { margin-right: auto; }
+    .market-open .anticon { font-size: 11px; }
+    .market-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--alife-radius-lg); }
+    .market-open.installed { color: var(--alife-success); background: var(--alife-success-bg); }
+    .market-select {
+        flex: none;
+        position: relative;
+        z-index: 1;
+        width: 34px;
+        padding: 0;
+        font-size: 17px;
+        background: var(--alife-bg-subtle);
+        color: var(--alife-text-secondary);
+    }
+    .market-select:is(:hover,.selected), .market-open:hover { color: var(--alife-text-inverse); background: var(--alife-action); }
+    @@media (pointer: coarse) {
+        .market-select, .market-open { min-width: 40px; height: 40px; }
+        .market-footer, .plugin-votes { gap: 6px; }
+    }
+    .market-bar, .market-browse {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 var(--alife-gutter);
+    }
+    .market-bar { padding-top: 18px; }
+    .market-bar .ant-btn { height: 42px; padding: 0 16px; }
+    .market-search, .market-tag-search {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 14px;
+        font-size: 15px;
+        border-radius: var(--alife-radius);
+        background: var(--alife-bg-container);
+        border: 1px solid var(--alife-border-strong);
+        color: var(--alife-text-secondary);
+        height: 42px;
+        min-width: 0;
+    }
+    .market-search { flex: 1; }
+    .market-search input { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; color: var(--alife-text); outline: none; }
+    .market-search:focus-within { border-color: var(--alife-primary); }
+    .market-browse { flex-wrap: wrap; padding-block: 14px; gap: 6px 12px; }
+    .market-tools, .market-scopes { display: flex; align-items: center; gap: 2px; }
+    .market-scopes { padding: 3px; border-radius: var(--alife-radius); background: var(--alife-bg-hover); }
+    .market-browse button:not(.ant-btn), .market-tags button {
+        background: transparent;
+        color: var(--alife-text-secondary);
+        padding: 0 14px;
+        min-height: 34px;
+        border: none;
+        border-radius: var(--alife-radius-sm);
+        cursor: pointer;
+    }
+    .market-browse .market-tools button { width: 38px; height: 38px; padding: 0; font-size: 17px; position: relative; }
+    .market-tools button:hover { background: var(--alife-bg-hover); }
+    .market-browse .market-scopes .chosen { background: var(--alife-bg-container); color: var(--alife-primary-text); font-weight: 600; box-shadow: var(--alife-shadow-card); }
+    .market-count { color: var(--alife-text-secondary); margin-right: auto; font-variant-numeric: tabular-nums; }
+    .market-filter-body {
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        padding: 0 20px 18px;
+        gap: 9px;
+    }
+    .market-filter-body > * { flex: none; min-width: 0; }
+    .market-filter-body strong { margin-top: 16px; color: var(--alife-text); }
+    .market-filter-actions { display: flex; gap: 12px; margin-top: auto; padding: 16px 20px; border-top: 1px solid var(--alife-border); }
+    .market-filter-actions .ant-btn { height: 40px; }
+    .market-filter-actions .ant-btn-primary { flex: 1; }
+    .market-hint { font-size: 13px; color: var(--alife-text-secondary); }
+    .market-tags { display: flex; flex-wrap: wrap; gap: 8px; }
+    .market-tags button { background: var(--alife-bg-subtle); padding-inline: 10px; }
+    .market-tags button:hover { box-shadow: inset 0 0 0 1px var(--alife-primary-border); }
+    .market-tags .included { background: var(--alife-primary-bg); color: var(--alife-primary-text); }
+    .market-tags .excluded { background: var(--alife-error-bg); color: var(--alife-error); text-decoration: line-through; }
+    #pluginMarketGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(244px, 100%), 1fr)); gap: 14px; padding: 4px; }
+    .market-results { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+    .market-pagination { flex: none; display: flex; justify-content: center; padding: 10px; }
+    .market-page .ant-pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+    .market-page .ant-pagination-item { border-radius: var(--alife-radius-sm); }
+    .market-page .ant-pagination-item-active { border-color: var(--alife-primary); }
+    .market-page .ant-pagination-item-active a { color: var(--alife-primary-text); }
+    .notice-btn:not(.notice-paused)::after {
+        content: "";
+        position: absolute;
+        top: 6px;
+        right: 5px;
+        width: 6px;
+        height: 6px;
+        background: var(--alife-warning);
+        border-radius: 50%;
+    }
+    @@media (max-width: 740px) {
+        .market-bar { gap: 8px; padding-top: 12px; }
+        .market-bar .ant-btn { padding-inline: 10px; }
+        .market-browse { padding-block: 10px; gap: 6px; }
+        .market-browse .market-scopes button { padding-inline: 10px; }
+        .market-page .ant-pagination > li { min-width: 26px; margin: 0; }
+        .market-page .ant-pagination-item a { padding: 0 3px; }
+        #pluginMarketGrid { gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(228px, 100%), 1fr)); }
+    }
+    @@media (max-width: 525px) {
+        .market-bar { flex-wrap: wrap; justify-content: space-between; }
+        .market-search { flex-basis: 100%; }
+        .market-scopes { width: 100%; }
+        .market-scopes button { flex: 1; white-space: nowrap; }
+    }
+    @@media (max-height: 540px) {
+        .market-bar { padding-top: 8px; }
+        .market-browse { padding-block: 6px; }
+    }
+    @@media (max-height: 340px) {
+        .market-page { overflow-y: auto; }
+        .market-results { min-height: 140px; }
+        .market-page:has(.market-search input:focus) :is(.market-browse, .market-pagination) { display: none; }
+        .market-page:has(.market-search input:focus) .market-bar { padding-block: 5px; }
+        .market-page:has(.market-search input:focus) .market-results { min-height: 0; }
+    }
+</style>
+
+@* 使用须知弹窗 *@
+<Modal Title="使用须知"
+       Visible="showNoticeModal"
+       OnCancel="@(() => showNoticeModal = false)"
+       Footer="null"
+       Width="560"
+       Centered="true">
+    <div style="height: 420px; overflow-y: auto; line-height: 1.9; font-size: 14px;">
+        <Alert Message="插件极其危险"
+               Description="任何人都可以开发插件，因此要小心存在不法分子的情况。优先选择熟知，来源可信，结构干净的插件。同时，使用前一定要先让 AI 分析其源码，然后再谨慎使用。如果遇到有问题的插件，请及时在 Github 页或用其他途径向官方反馈。"
+               Type="@AlertType.Error" ShowIcon="true" Style="margin-bottom: 16px;"/>
+        <Divider Style="margin: 16px 0;"/>
+        <div style="padding: 4px 0;">
+            <div style="font-weight: 600; font-size: 15px; margin-bottom: 8px;">自己开发和贡献插件</div>
+            <div style="color: var(--alife-text-secondary);">
+                如果想自己开发和贡献插件，请参考：
+                <br/>
+                <a href="https://github.com/BDFFZI/Alife#-%E6%8F%92%E4%BB%B6%E5%BC%80%E5%8F%91-plugin-development"
+                   target="_blank" style="color: var(--alife-primary-text); word-break: break-all;">
+                    https://github.com/BDFFZI/Alife#-插件开发-plugin-development
+                </a>
+            </div>
+        </div>
+        <Divider Style="margin: 16px 0;"/>
+        <Checkbox @bind-Value="hideNoticeAnimation" OnChange="@OnHideNoticeAnimationChanged"
+                  Style="color: var(--alife-text-secondary);">
+            我已知晓，不再提醒
+        </Checkbox>
+    </div>
+    <div style="display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--alife-border);">
+        <Button Type="@ButtonType.Primary" OnClick="@(() => showNoticeModal = false)">我知道了</Button>
+    </div>
+</Modal>
+
+<PluginOperationUI @ref="operation"/>
+<ErrorWindowUI @bind-Value="@operException"/>
+
+@code {
+    const string UndeclaredPlatform = "未声明";
+    const string IncompatiblePlatform = "不兼容";
+    PluginOperationUI operation = null!;
+    bool isFetching => operation?.IsRunning == true;
+    bool isOperatingLocal;
+    bool showFilters;
+    int FilterCount => selectedTags.Count + (string.IsNullOrEmpty(platformFilter) ? 0 : 1) +
+        (string.IsNullOrWhiteSpace(authorSearchText) ? 0 : 1);
+    static readonly (string Value, string Label)[] Scopes = [("all", "全部插件"), ("installed", "已安装"), ("local", "仅本地")];
+    Exception? operException;
+    PluginPackage? inspectingPlugin;
+    string? inspectingLocalPluginId;
+
+    //筛选输入条件
+    string viewMode = "all";
+    string sortMode = "time";
+    string searchText = "";
+    string authorSearchText = "";
+    string platformFilter = "";
+    readonly Dictionary<string, bool> selectedTags = []; // true=include, false=exclude
+    string tagSearchText = "";
+    int currentPage = 1;
+    const int PageSize = 24;
+
+    //筛选源和结果
+    string[] allTags = [];
+    string[] authorOptions = [];
+    string[] platformOptions = [];
+    int VisiblePluginCount => viewMode == "local" ? filteredLocalPlugins.Length : filteredPlugins.Length;
+    int TotalPages => (int)Math.Ceiling(VisiblePluginCount / (double)PageSize);
+    static string CurrentPlatform => OperatingSystem.IsAndroid() ? "Android" : "Windows";
+    PluginPackage[] allPlugins = [];
+    PluginPackage[] filteredPlugins = [];
+    PluginPackage[] pagedPlugins = [];
+    KeyValuePair<string, PluginManifest>[] allLocalPlugins = [];
+    KeyValuePair<string, PluginManifest>[] filteredLocalPlugins = [];
+    KeyValuePair<string, PluginManifest>[] pagedLocalPlugins = [];
+    PluginManifest? InspectingLocalPlugin =>
+        inspectingLocalPluginId != null &&
+        PluginSystem.GetAllLocalPlugins().TryGetValue(inspectingLocalPluginId, out PluginManifest manifest)
+            ? manifest
+            : null;
+
+    List<PluginPackage> cartItems = [];
+    bool showCartModal;
+    bool showNoticeModal;
+    bool hideNoticeAnimation;
+
+    protected override void OnInitialized()
+    {
+        hideNoticeAnimation = StorageSystem.GetObject("Settings/PluginNoticeConfig", new NoticeAnimationConfig())?.HideNoticeAnimation ?? false;
+        sortMode = StorageSystem.GetObject("Settings/PluginMarketSort", "time") ?? "time";
+        UpdatePluginOptions();
+        PluginSystem.PluginSynced += OnPluginSynced;
+        PluginCommunityService.SnapshotUpdated += OnCommunityUpdated;
+        _ = PluginCommunityService.RefreshSnapshotAsync();
+    }
+    public void Dispose()
+    {
+        PluginSystem.PluginSynced -= OnPluginSynced;
+        PluginCommunityService.SnapshotUpdated -= OnCommunityUpdated;
+    }
+
+    void OnPluginSynced() => InvokeAsync(UpdatePluginOptions);
+    void OnCommunityUpdated()
+    {
+        _ = InvokeAsync(UpdatePluginOptions);
+    }
+    void UpdatePluginOptions()
+    {
+        if (viewMode == "local")
+        {
+            IReadOnlyDictionary<string, PluginPackage> marketPlugins = PluginSystem.GetAllOnlinePlugins();
+            allPlugins = [];
+            allLocalPlugins = PluginSystem.GetAllLocalPlugins()
+                .Where(pair => marketPlugins.ContainsKey(pair.Key) == false)
+                .OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+        }
+        else
+        {
+            allLocalPlugins = [];
+            IEnumerable<PluginPackage> candidatePlugins = PluginSystem.GetAllOnlinePlugins().Values
+                .Where(package => package.Releases != null && package.Releases.Count != 0);
+            IEnumerable<PluginPackage> onlinePlugins = sortMode switch
+            {
+                "votes" => candidatePlugins
+                    .OrderByDescending(plugin => GetNetVotes(plugin.Id))
+                    .ThenByDescending(GetLatestReleaseDate),
+                "hot" => candidatePlugins
+                    .OrderByDescending(GetHotScore)
+                    .ThenByDescending(GetLatestReleaseDate),
+                _ => candidatePlugins.OrderByDescending(GetLatestReleaseDate)
+            };
+
+            if (viewMode == "installed")
+            {
+                IReadOnlyDictionary<string, PluginManifest> installed = PluginSystem.GetAllLocalPlugins();
+                allPlugins = onlinePlugins
+                    .Where(p => installed.ContainsKey(p.Id))
+                    .ToArray();
+            }
+            else
+            {
+                allPlugins = onlinePlugins.ToArray();
+            }
+        }
+
+        allTags = allPlugins
+            .Where(p => p.Tags != null)
+            .SelectMany(p => p.Tags!)
+            .GroupBy(t => t, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .ToArray();
+
+        authorOptions = allPlugins
+            .Select(p => p.Author)
+            .Where(p => !string.IsNullOrEmpty(p))
+            .GroupBy(author => author, StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(g => g.Count())
+            .Select(g => g.Key)
+            .ToArray();
+
+        List<string> platforms = allPlugins
+            .SelectMany(GetPlatformCategories)
+            .GroupBy(platform => platform, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(g => g.Key == UndeclaredPlatform ? 1 : 0)
+            .ThenBy(g => g.Key, StringComparer.CurrentCultureIgnoreCase)
+            .Select(g => g.Key)
+            .ToList();
+        if (viewMode != "local")
+            platforms.Add(IncompatiblePlatform);
+        platformOptions = platforms.ToArray();
+
+        if (!string.IsNullOrEmpty(platformFilter) &&
+            !platformOptions.Contains(platformFilter, StringComparer.OrdinalIgnoreCase))
+            platformFilter = "";
+
+        foreach (var key in selectedTags.Keys.Where(k => !allTags.Contains(k, StringComparer.OrdinalIgnoreCase)).ToList())
+            selectedTags.Remove(key);
+
+        FilterPlugins();
+    }
+    static DateTime GetLatestReleaseDate(PluginPackage plugin) => plugin.Releases!.Max(pair => pair.Value.Date);
+    double GetHotScore(PluginPackage plugin)
+    {
+        double ageDays = (DateTime.Now - GetLatestReleaseDate(plugin)).TotalDays;
+        int netVotes = Math.Max(GetNetVotes(plugin.Id), 0);
+        return (netVotes + 1) / Math.Pow(ageDays + 2, 1.3);
+    }
+    int GetNetVotes(string pluginId) =>
+        PluginCommunityService.GetUpVotes(pluginId) -
+        PluginCommunityService.GetDownVotes(pluginId);
+    static IEnumerable<string> GetPlatformCategories(PluginPackage package)
+    {
+        string[] platforms = package.Platforms?
+            .Where(platform => !string.IsNullOrWhiteSpace(platform))
+            .Select(platform => platform.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray() ?? [];
+
+        return platforms.Length == 0 ? [UndeclaredPlatform] : platforms;
+    }
+    static bool IsPlatformIncompatible(PluginPackage package)
+    {
+        string[] platforms = GetPlatformCategories(package).ToArray();
+        return platforms.Contains(UndeclaredPlatform) == false &&
+               platforms.Contains(CurrentPlatform, StringComparer.OrdinalIgnoreCase) == false;
+    }
+    void FilterPlugins()
+    {
+        if (viewMode == "local")
+        {
+            IEnumerable<KeyValuePair<string, PluginManifest>> localResult = allLocalPlugins;
+            if (!string.IsNullOrWhiteSpace(searchText))
+                localResult = localResult.Where(pair => pair.Key.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+            filteredLocalPlugins = localResult.ToArray();
+        }
+        else
+        {
+            IEnumerable<PluginPackage> result = allPlugins;
+
+            if (!string.IsNullOrWhiteSpace(searchText))
+            {
+                result = result.Where(p =>
+                    p.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                    p.Id.Contains(searchText, StringComparison.OrdinalIgnoreCase) ||
+                    p.Description.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (!string.IsNullOrWhiteSpace(authorSearchText))
+            {
+                result = result.Where(p =>
+                    p.Author.Contains(authorSearchText, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (platformFilter == IncompatiblePlatform)
+            {
+                result = result.Where(IsPlatformIncompatible);
+            }
+            else if (!string.IsNullOrEmpty(platformFilter))
+            {
+                result = result.Where(p =>
+                    GetPlatformCategories(p).Contains(platformFilter, StringComparer.OrdinalIgnoreCase));
+            }
+
+            if (selectedTags.Any())
+            {
+                var includeTags = selectedTags.Where(kv => kv.Value).Select(kv => kv.Key).ToList();
+                var excludeTags = selectedTags.Where(kv => !kv.Value).Select(kv => kv.Key).ToList();
+
+                if (includeTags.Any())
+                    result = result.Where(p => p.Tags != null && includeTags.All(t => p.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)));
+                if (excludeTags.Any())
+                    result = result.Where(p => p.Tags == null || !excludeTags.Any(t => p.Tags.Contains(t, StringComparer.OrdinalIgnoreCase)));
+            }
+
+            filteredPlugins = result.ToArray();
+        }
+
+        currentPage = 1;
+
+        PagePlugins();
+    }
+    void PagePlugins()
+    {
+        if (viewMode == "local")
+        {
+            pagedLocalPlugins = filteredLocalPlugins
+                .Skip((currentPage - 1) * PageSize)
+                .Take(PageSize)
+                .ToArray();
+        }
+        else
+        {
+            pagedPlugins = filteredPlugins
+                .Skip((currentPage - 1) * PageSize)
+                .Take(PageSize)
+                .ToArray();
+        }
+
+        InvokeAsync(StateHasChanged);
+    }
+
+    async Task FetchOnlinePlugin()
+    {
+        if (await operation.RefreshMarketAsync(syncEnvironment: true))
+            await PluginCommunityService.RefreshSnapshotAsync();
+    }
+
+    #region 页面功能回调
+
+    async Task OpenPluginFolder()
+    {
+        await AlifeApplication.RevealFolderAsync(PluginSystem.PluginMarket.PluginPackagesCacheDirectory);
+    }
+    void ChangeViewMode(string value)
+    {
+        viewMode = value;
+        if (value == "local")
+            authorSearchText = "";
+        UpdatePluginOptions();
+    }
+    void ChangeSortMode(string value)
+    {
+        sortMode = value;
+        StorageSystem.SetObject("Settings/PluginMarketSort", value);
+        UpdatePluginOptions();
+    }
+    void FilterAuthor(string? value)
+    {
+        authorSearchText = value ?? "";
+        FilterPlugins();
+    }
+    void ResetFilters()
+    {
+        selectedTags.Clear();
+        tagSearchText = "";
+        authorSearchText = "";
+        platformFilter = "";
+        ChangeSortMode("time");
+    }
+    void ChangePageIndex(PaginationEventArgs args)
+    {
+        currentPage = args.Page;
+        PagePlugins();
+    }
+    void CloseDetail()
+    {
+        inspectingPlugin = null;
+        inspectingLocalPluginId = null;
+    }
+    async Task UninstallLocalPlugin()
+    {
+        string? pluginId = inspectingLocalPluginId;
+        if (pluginId == null || isOperatingLocal)
+            return;
+
+        isOperatingLocal = true;
+        operException = null;
+        StateHasChanged();
+
+        try
+        {
+            await PluginSystem.UninstallPlugin(pluginId);
+            inspectingLocalPluginId = null;
+            _ = NotificationService.Success(new NotificationConfig { Message = $"已卸载 {pluginId}" });
+        }
+        catch (Exception ex)
+        {
+            operException = ex;
+        }
+        finally
+        {
+            isOperatingLocal = false;
+            StateHasChanged();
+        }
+    }
+
+    void OnHideNoticeAnimationChanged(bool checkedValue)
+    {
+        var config = StorageSystem.GetObject("Settings/PluginNoticeConfig", new NoticeAnimationConfig()) ?? new NoticeAnimationConfig();
+        config.HideNoticeAnimation = hideNoticeAnimation;
+        StorageSystem.SetObject("Settings/PluginNoticeConfig", config);
+        StateHasChanged();
+    }
+
+    #endregion
+
+    class NoticeAnimationConfig
+    {
+        public bool HideNoticeAnimation { get; set; }
+    }
+
+    #region 插件选项回调
+
+    void ToggleCart(PluginPackage plugin, bool addToCart)
+    {
+        if (addToCart)
+        {
+            if (cartItems.All(p => p.Id != plugin.Id))
+                cartItems.Add(plugin);
+        }
+        else
+        {
+            cartItems.RemoveAll(p => p.Id == plugin.Id);
+        }
+        StateHasChanged();
+    }
+    void OnShowDetail(PluginPackage pluginPackage)
+    {
+        inspectingPlugin = pluginPackage;
+    }
+
+    #endregion
+
+    void ToggleTag(string tag)
+    {
+        if (selectedTags.TryGetValue(tag, out bool mode) == false)
+            selectedTags[tag] = true; // not selected → include
+        else if (mode)
+            selectedTags[tag] = false; // include → exclude
+        else
+            selectedTags.Remove(tag); // exclude → not selected
+        FilterPlugins();
+    }
+
+}

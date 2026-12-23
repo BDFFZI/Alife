@@ -14,6 +14,8 @@
 - 不确定就用最直接的实现。经验不足时的“小巧思”通常会变成拖慢项目的枷锁。
 - **确定性优先**：不要写“可能会生效”的代码。新增或修改的路径必须能说明触发条件、真实调用方和验证方式；编译通过不等于功能生效。无法确认会被执行的兜底、绑定、入口一律不写，已经写的删除。
 - **功能归属边界（硬约束）**：每个功能只放在真正拥有它的项目里。不是该项目的功能，就不要修改该项目的代码，也不得以“通用”“方便复用”为理由把具体功能塞进公共层或无关项目。完成需求时只允许改动功能归属项目及真实必要的接口调用方；删除该功能时，应当只需改动它的归属项目。
+- **按会话职责限定修改范围**：动手前先查看当前会话名称，结合用户明确指定的插件或职责确定范围。无法读取标题或标题含义不清时，以用户明确说明的范围为准，仍不明确再询问。可以查阅依赖和调用方，但要修改范围外的其他插件、公共库或其他模块，须先说明原因、范围和影响，取得用户明确确认。即使是直接依赖或必要的接口调用方，也不能自行扩大范围。
+- **修改客户端前须经用户确认**：插件功能应在插件内实现。任何客户端改动（包括共享界面、各平台宿主和客户端公共接口）都须事先说明原因、范围和影响，并取得用户明确确认。用户对插件需求的授权不包含修改客户端。
 - **通用层只放通用能力**：客户端通用脚本、公共基类和跨平台层不得承载某个插件或某个具体界面的行为。具体交互留在插件自己的 Razor 组件或插件 `Resources` 中；能由 Razor 事件完成的行为，不引入通用 JS。
 
 ## 1. 项目结构
@@ -241,9 +243,20 @@ if (c == false) return;
 
 ## 9. 运行与验证
 
-“验证”不是构建通过，而是把“扫描—注册—渲染”这条链路真跑一遍。下面是实测可用的流程与踩过的坑。
+### 9.0 标准工作流：先做回归测试，再隔离实测，最后按需验证主实例
+
+所有开发会话完成代码或资源改动后，按以下顺序验证。以不打断用户正在使用的客户端为默认目标。只改文档时，核对涉及的命令、路径和说明即可。
+
+1. **相关单元测试。** 确认改动的真实入口和预期结果，运行 `Tests/` 下对应的测试项目或用例，如 `dotnet test Tests/Alife.Test.DeskPet/Alife.Test.DeskPet.csproj -c Debug`。修复缺陷时尽量先复现，再用相同输入回归。缺少现成用例时，用可重复的最小测试覆盖本次行为，适合长期保留的回归用例放入职责范围内的测试项目。
+2. **隔离运行验证。** 按 §9.2 选择独立测试程序或完整客户端副本，加载本次改动，实际触发功能。按 §9.6 检查正常路径、相关异常或中断、结束后的恢复。涉及插件发现和界面时，验证扫描、注册和渲染。构建成功、服务返回成功都不能单独证明用户看到了预期效果。
+3. **主实例按需验证。** 前两步通过后，若任务需要让当前客户端生效，先核对工作区、进程、端口和角色状态。插件优先通过 MCP 定向 `reload_plugin`，核对模块、日志、实际效果和原有角色状态。热重载可能短暂影响正在使用的功能。测试不占用用户的真实对话，不擅自启停角色、重启客户端、清空共享缓存或改写真实数据。需要超出既有授权时，先说明影响并取得确认。
+
+交付时简述测试范围、关键结果和未验证项。区分模拟输入、真实模型、隔离窗口和用户主实例。遇到设备、依赖等限制，继续完成可独立验证的部分，明确说明剩余限制。
 
 ### 9.1 启动前先把插件编出来
+
+- Windows Release 版可用目录结构隔离测试：在临时目录下并列放置 `Alife.Client/` 和 `Storage/Plugins/`，从前者启动 `Alife.Client.Windows.exe`。宿主从程序目录逐级向上查找最近的 `Storage`（单数），并在同一级默认使用 `Runtime` 和 `Temp`。使用干净的客户端配置，避免 `storage_path`、`runtime_path` 或 `temp_path` 覆盖这些路径。
+- 将待测源码插件按发布包结构放入 `Storage/Plugins/<插件 ID>/`，包括根目录的 `manifest.json`、源码、生成的 Razor C# 和所需资源。新手引导会跳过已识别为已安装的插件，便于验证当前源码，无需从市场重新下载这些插件。Debug 版的插件路径仍以源码目录规则为准。
 
 - `PluginContext.GetPluginFiles` 在 Debug 下只保留 `obj\Debug\**\generated`（Razor 源生成器产出的 `.g.cs`），其余 `bin`、`obj` 一律跳过。所以含 `.razor` 的插件**必须先 `dotnet build`（Debug）生成 g.cs**，运行时才编得过；否则日志全是「模块编译失败」，插件界面集体缺席，真问题被噪音盖住。
 - 插件包含 `.razor` 时，工程必须使用 `Microsoft.NET.Sdk.Razor`，否则 `dotnet build` 不会生成可被插件加载器收集的 `obj\Debug\<TFM>\generated\...\*_razor.g.cs`。`Resources` 是唯一随插件包分发的运行资源目录，不要把源码、JAR 或其他运行文件依赖放到它之外。
@@ -253,48 +266,61 @@ Get-ChildItem Sources\Alife.Function -Recurse -Filter *.csproj |
     ForEach-Object { dotnet build $_.FullName -v q --nologo }
 ```
 
-- 生成后在「系统管理 → 插件环境」点「重新编译所有插件」（等价 `ClearAllPluginDll` + `SyncPluginEnvironment`）。
+- 上面的全量构建适用于首次准备完整隔离环境。日常改动优先构建目标项目及所需依赖。需要验证完整重编译流程时，在隔离实例的「系统管理 → 插件环境」中点「重新编译所有插件」。
 - 插件由插件系统按目标平台编译，平台实现直接用 `#if WINDOWS` / `#if ANDROID` 区分，不要写 `#if !ANDROID` 之类的反向兜底。
 - 合格线：`alife.log` 里「模块编译失败」「加载 xxx 插件失败」计数为 0。环境正常之后再去看功能，否则任何界面缺失都说明不了问题。
 - Release 不做上面的目录过滤，插件目录里留构建产物会被重复加载：别把 `bin`、`obj` 留在插件目录。
-- **改完插件源码，光 `dotnet build` 不够**：应用把插件编到 `Runtime\CompiledPlugins\<插件>.dll` 并优先加载它，只有客户端大版本变化或点「重新编译所有插件」才会清空。跳过这步的典型症状是 razor 改了、界面行为还是旧的（实测踩过：世界群聊侧栏入口仍在跑改造前的脚本）。重启前删掉 `CompiledPlugins\*.dll` 或点那个按钮，别拿旧 DLL 下结论。
+- **确认运行时加载了本次代码。** `dotnet build` 不更新 `Runtime\CompiledPlugins\<插件>.dll`。现有实例中，MCP 的 `reload_plugin` 通过 `PluginSystem.ReloadPlugin` 调用 `ReloadPluginDll(pluginId, true)`，会删除目标插件的旧 DLL 并重新编译。重载后检查实际行为。仍像旧版时，先核对实例、源码目录、Razor 生成文件、运行时 DLL 和编译日志。
 - 插件清单新增 NuGet 依赖后，若启动配置里的「确保环境」是关闭的，运行时编译会因缺少新引用报 `CS0246`。到「插件环境 → 同步环境」（MCP 的 `reload_plugin_environment`）重新解算一次即可；通过插件市场安装/更新时该步骤会自动执行。
 
 ### 9.2 启动与驱动界面
 
-```powershell
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-dotnet run --no-build --project Sources\Alife.Client\Alife.Client.Windows\Alife.Client.Windows.csproj
-```
+#### 选择隔离方式
 
-- 启动后不要盲等秒数，轮询到就绪即可动手（首次启动还要编译并加载全部插件，通常 40 秒内完成）：
+先用 `Get-Process Alife.Client.Windows -ErrorAction SilentlyContinue | Select-Object Id, Path` 记录已有实例。保留用户正在使用的进程。单独复制 EXE 或更换调试端口仍会共用配置和 WebView2 数据，可能导致白屏、配置互相覆盖，甚至清空对方的临时目录。
+
+**独立测试程序。** 单个模块、服务、组件或窗口能独立驱动时，优先复用已有测试或在仓库外创建临时测试工程。
+
+1. 引用当前待测项目，使用真实模块、资源和需要验证的宿主实现。用测试角色、素材副本、样例消息和可控的模型答复驱动它。鼠标与键盘事件定向发送给测试窗口，避免移动用户的真实鼠标或抢焦点。
+2. 使用 Alife 基础设施时，可在测试工程实现 `IAlifeFoundation`，通过 `AddAlifeFoundation<T>()` 注册。将 `StorageFolderPath`、`RuntimeFolderPath`、`TempFolderPath` 指向本次独立目录，初始化前核实路径。WebView2 使用独立用户数据目录。需要替换系统临时目录或调试端口时，只对测试进程设置。
+3. 通过真实入口触发并断言可观察结果。界面检查 DOM 和截图，原生窗口问题检查桌面合成结果。例如排查透明窗口黑边时，固定 DPI 和操作顺序，对比交互前后窗口尺寸和黑色像素列数。直接实例化模块只能验证已驱动的路径，涉及运行时扫描、注册或热重载时还要用插件加载器验证。
+4. 结束时释放模块、窗口和测试进程，检查主实例仍在。临时工程、测试数据和截图留在仓库外，不随插件分发。
+
+**完整客户端副本。** 需要验证宿主启动、插件发现、跨模块装配或完整导航时，使用以下方式。
+
+1. 在仓库外新建本次专用目录，复制当前待测源码（含未提交改动）、构建配置和所需插件。按 §9.1 在副本里独立构建，使用测试角色与样例消息，避免带入真实凭据和自动激活设置。
+2. Windows 默认从 `%USERPROFILE%\.config\alife\config.json` 读配置。已验证的做法是仅在副本的 `Alife.Foundation/AlifeConfig.cs` 中把 `ConfigFilePath` 指向副本内的独立配置文件，重新编译后再启动。涉及范围外代码或客户端改动时仍按 §0 事先确认，隔离补丁和测试数据不写回正式项目。
+3. 在独立配置中将 `storage_path`、`runtime_path`、`temp_path` 分别设为副本下 `Storage`、`Runtime`、`Temp` 的绝对路径。启动前核对三者均未指回主实例。`MainForm` 使用 `Runtime\AlifeMainWindow` 作为 WebView2 用户目录，插件缓存也依赖独立的 Runtime。应用启动会清空 Temp。
+4. 纯界面验证时可将配置项 `AlifeClientConfig` 设为 JSON **字符串** `"{\"McpServer\":false}"`。若要验证 MCP，则在该字符串内开启 `McpServer` 并指定空闲的 `McpServerPort`。另选空闲的 CDP 端口，只给测试进程设置 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`，后续脚本使用实际端口。
+5. 从副本输出目录启动测试 EXE，记录 PID 和完整路径。用测试端口的 `/json` 找到页面，核对测试角色或其他独有标记后再操作。只检查副本日志、配置与缓存，只按已核实的 PID 和路径关闭测试实例。结束后确认用户原进程仍在。
+
+#### 在已隔离的工作目录中启动测试实例
+
+在隔离副本根目录使用 PowerShell 7.4 或更高版本。`$testCdpPort` 取本次选定的空闲端口，`$testExe` 按副本实际输出路径填写。
 
 ```powershell
-# 目标页出现（WebView2 建窗时就有了）且 .alife-rail 渲染出来，才算初始化结束、路由已可用
-$deadline = (Get-Date).AddSeconds(120)
-while ((Get-Date) -lt $deadline) {
-    try { if (Invoke-CdpEval "!!document.querySelector('.alife-rail')") { break } } catch {}
-    Start-Sleep -Milliseconds 500
+$testExe = (Resolve-Path 'Outputs/Alife.Client.Windows/Debug/net10.0-windows10.0.19041.0/win-x64/Alife.Client.Windows.exe' -ErrorAction Stop).Path
+$testProcess = Start-Process -FilePath $testExe -WorkingDirectory (Split-Path $testExe) -WindowStyle Hidden -PassThru -Environment @{
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$testCdpPort"
 }
 ```
 
-- `http://127.0.0.1:9222/json` 取 page target，用 CDP `Runtime.evaluate`（`awaitPromise: true`）点导航、切 tab、读 DOM，这是验证 Blazor 界面最直接的手段。脚本文件保持 ASCII，中文写成 `\uXXXX`，否则 here-string 落盘即乱码。
-- 同机还有别的 Alife 在跑时，新实例会复用那份 WebView2 环境，此时带 `--remote-debugging-port` 的启动会失败（日志只有一句 `ERROR: The system cannot find the file specified.`，窗口一片空白）。先确认 `Get-Process Alife.Client.Windows` 只剩你要测的那一个，再启动。
-- 现成脚本在 `C:\AlifeTest`，dot-source 后直接用，别重写：`cdp.ps1`（`Invoke-Cdp` / `Invoke-CdpEval`）、`cdpshot.ps1`（整窗截图）、`cdpclip.ps1 -OutFile x.png -X -Y -W -H -Scale`（区域放大截图，查像素级问题靠它）、`mcp.ps1`（`Invoke-McpTool` / `Get-McpTools`）、`measure.ps1 -PromptFile x.txt -ResultFile x.json`（对话流式渲染性能：给聊天界面发一条消息，用 MutationObserver 统计 `#messageArea` 的 DOM 更新次数、帧间隔与进程 CPU，输出峰值更新率等指标）。
+- 限时轮询 `http://127.0.0.1:$testCdpPort/json/list`，用 CDP `Runtime.evaluate` 核对目标页面的独有标记。主界面还要等 `.alife-rail` 出现再操作。超时检查测试日志，避免默认使用第一个页面。
+- 若本机已有 `C:\AlifeTest` 下的 CDP、MCP 或性能测量脚本，先核对脚本实际连接的端口和目标实例，再按需复用。发消息的测试只在测试角色上进行。
 - 截图优先 CDP `Page.captureScreenshot`：它取的是 WebView2 自己的合成结果，锁屏（`LogonUI` 在跑、GDI 只能截到全黑）时照样能拿到页面图，验证明暗主题这类纯界面问题基本不依赖桌面状态。
-- 窗口最小化或被遮挡时 CDP 会一直挂着，此时改用 GDI：先 `ShowWindow(SW_MAXIMIZE)` + `SetWindowPos(HWND_TOPMOST)`，再 `Graphics.CopyFromScreen` 抓窗口矩形，抓完还原 `HWND_NOTOPMOST`。抓图进程必须先 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，否则 `GetWindowRect` 拿到的是缩放后的虚拟坐标，只能截到窗口左上角一块。窗口句柄用 `Get-Process` 的 `MainWindowHandle`，`FindWindow` 按标题匹配不到。
+- 检查原生窗口边缘等桌面合成效果时，在测试窗口可见且无遮挡时使用 `Graphics.CopyFromScreen`。先设置 `SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)`，再用 `GetWindowRect` 取实际像素范围。只操作已核实归属的测试窗口，不移动、最大化或置顶用户窗口。
 - 截图产物别放在应用的 Temp 目录下，应用启动会把它整个清空（`InitAlifeFoundation` 递归删除 `TempFolderPath`）。
 - 截图只读 DOM，不要为了取干净的图去改运行中页面的样式（例如 `style.display='none'` 藏掉装饰元素）：改动会留在用户正看着的那个窗口里，看起来就像功能坏了。
-- 路径：日志在应用的 `TempFolderPath\alife.log`（本机 `dotnet run` 实测为 `C:\Users\13309\Desktop\Alife\Temp\alife.log`；进程独占写，自己读时要用 `FileShare.ReadWrite`）；`config.json` 在宿主基目录（`dotnet run` 时是 `bin\Debug\...`，发布产物在 `Outputs\...`），`UIAttribute:` 前缀的键就是界面开关状态，验证完复原。
+- 日志在当前实例的 `TempFolderPath\alife.log`，读取时使用 `FileShare.ReadWrite`。配置文件位置见本节开头，`UIAttribute:` 前缀的键是界面开关状态，验证完复原。
 
 ### 9.3 MCP：程序化控制客户端
 
 客户端启动时自带 MCP 服务（`AlifeMcpTools`，默认 `http://127.0.0.1:18765/mcp`，Streamable HTTP），验证时可以用它代替手工点界面读写系统状态。
 
 - 三步连接：POST `initialize`（从响应头取 `Mcp-Session-Id`）→ POST `notifications/initialized` → 之后每个请求都带上 `Mcp-Session-Id`。`Accept` 写 `application/json, text/event-stream`，响应可能是 SSE，取 `data:` 那行再解析。
-- 工具名是 snake_case，共 30 个（`tools/list` 取全量）。常用：`list_characters_in_system`、`list_modules_in_system`、`get_module_config` / `set_module_config`、`activate_character` / `deactivate_character`、`list_plugins_in_system`、`reload_plugin`、`reload_plugin_environment`、`chat_with_character`。
+- 通过 `tools/list` 查询当前实例提供的工具。常用的有 `list_characters_in_system`、`list_modules_in_system`、`get_module_config` / `set_module_config`、`activate_character` / `deactivate_character`、`list_plugins_in_system`、`reload_plugin`、`reload_plugin_environment`、`chat_with_character`。
 - 它能做的止于**业务**：没有截图、没有点击、读不到 DOM。看界面效果仍然只能靠 §9.2 的 CDP，两者配合用：MCP 改数据，CDP 看渲染。
-- 端口连不上（`Test-NetConnection 127.0.0.1 -Port 18765` 为 False）只有两种可能：客户端没启动，或刚启动还没监听（等 30–60 秒）。改完插件可以 `reload_plugin` 省一次重启，但先确认 §9.1 的旧 DLL 缓存已经清掉。
+- 连接前核对目标实例的 MCP 开关和实际端口。用 `Get-NetTCPConnection -LocalPort 18765 -State Listen` 的 `OwningProcess` 对照进程路径，示例端口按实际配置替换。刚启动时限时轮询，连不上时排查目标实例配置和日志，不要改连其他会话的实例。
 
 ### 9.4 静态资源放哪
 
@@ -315,7 +341,7 @@ while ((Get-Date) -lt $deadline) {
 
 - 开关类功能要看“效果”而不是“值”：关掉某个界面后，声明它的宿主页面上那个 tab 必须真的消失，开回来必须真的回来。
 - 侧栏按钮（`SideBarItemAttribute`）同样是插件可声明项：关掉后侧栏上那个按钮必须真的消失，卸载插件后必须真的消失，`Closable = false` 的按钮不出现开关。
-- 插件是运行期增删的，所以“启动时扫一遍”的写法不可信：把探针插件在启动后放进 `Sources\Alife.Function`，点「同步环境」看它是否被登记、`[InitializeOnLoad]` 是否被执行；再点「重载此插件」，应当看到成对的 `[UninitializeOnUnload]` → `[InitializeOnLoad]`；删掉插件目录再同步，应当只有 `[UninitializeOnUnload]`。这两个特性都按加载上下文增量执行（内置代码在 `InitAlife` 末尾扫 `Default`，插件在 `PluginLoadedAsync` / `PluginUnloadedAsync` 里扫各自上下文），这样运行期新增、重载、卸载三条路径都覆盖得到。
+- 验证插件生命周期时，启动隔离副本后，把探针插件放进副本的 `Sources\Alife.Function`，点「同步环境」检查登记和 `[InitializeOnLoad]`。再点「重载此插件」，应看到成对的 `[UninitializeOnUnload]` → `[InitializeOnLoad]`。移除探针后再同步，应只有 `[UninitializeOnUnload]`。
 - 交互类改动（点击、按住、拖拽、输入）必须实际触发一次并观察结果；构建通过只证明编译，不证明事件绑定和界面反馈生效。
 - 删除不再有调用方的 JS 入口、导出和事件绑定，避免留下看似可用的死代码。
-- 探针、临时插件这类验证产物，交付前必须清掉。`Remove-Item` 会被安全策略拦，未跟踪目录用 `git clean -fd -- <路径>` 删除。
+- 交付前清理本次放入插件扫描目录的临时探针，核对路径及归属，保留用户和其他会话的文件。

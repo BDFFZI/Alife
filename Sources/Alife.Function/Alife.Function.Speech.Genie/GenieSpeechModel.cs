@@ -1,12 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Text;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Framework;
 using Alife.Function.AIModelUtility;
 using Alife.Foundation;
-using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.Speech.Genie;
 
@@ -15,7 +16,6 @@ namespace Alife.Function.Speech.Genie;
     defaultCategory: "Alife 官方/模型接入/语音模型",
     EditorUI = typeof(GenieSpeechModelUI))]
 public class GenieSpeechModel(
-    ILogger<GenieSpeechModel> logger,
     IAlifeApplication alifeApplication
 ) : ChatBehaviour,
     ISpeechModel,
@@ -24,45 +24,31 @@ public class GenieSpeechModel(
     public static string RuntimeFolder => Path.Combine(AlifePath.RuntimeFolderPath, "Genie");
     public GenieSpeechModelConfig Configuration { get; set; } = null!;
 
-    public async Task<string?> GenerateSpeechFileAsync(string text, CancellationToken cancellationToken = default)
+    public int SampleRate => 32000;
+
+    public async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            return null;
-
-        string md5Hash;
-        using (var md5 = System.Security.Cryptography.MD5.Create())
+        if (string.IsNullOrWhiteSpace(text)) yield break;
+        cancellationToken.ThrowIfCancellationRequested();
+        // 取消 Python 管道调用会杀掉常驻模型。打断时只停止等待，下一次调用由管道串行执行。
+        byte[] audio = await pythonPipe.InvokeAsync<byte[]>("synthesize", DestroyCancellationToken, text, Configuration.CharacterName)
+            .WaitAsync(cancellationToken);
+        if (audio.Length == 0) throw new InvalidDataException("Genie 未生成有效音频。");
+        float[] buffer = new float[SampleRate / 10];
+        for (int offset = 0; offset < audio.Length; offset += buffer.Length * sizeof(short))
         {
-            var hashBytes = md5.ComputeHash(Encoding.UTF8.GetBytes(text));
-            md5Hash = Convert.ToHexString(hashBytes);
-        }
-
-        string charaName = Configuration.CharacterName;
-        string safeFileName = $"genie_{charaName}_{md5Hash}.wav";
-        string outputPath = Path.Combine(AlifePath.TempFolderPath, safeFileName);
-
-        if (File.Exists(outputPath))
-            return outputPath;
-
-        try
-        {
-            await pythonPipe.InvokeAsync<string>("synthesize", text, outputPath, charaName);
-            return outputPath;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning($"Genie synthesis failed: {ex.Message}");
-            return null;
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = Math.Min(buffer.Length, (audio.Length - offset) / sizeof(short));
+            ReadOnlySpan<short> samples = MemoryMarshal.Cast<byte, short>(audio.AsSpan(offset, count * sizeof(short)));
+            for (int i = 0; i < count; i++) buffer[i] = samples[i] / 32768f;
+            yield return buffer.AsMemory(0, count);
         }
     }
 
-    PythonPipeProcess pythonPipe = null!;
-    readonly string pythonCode =
+    const string PythonCode =
         """
-        import os, json
+        import os, json, asyncio, base64
 
         CHARA_VERSION = "v2ProPlus"
         OFFICIAL_CHARAS = {"feibi", "mika", "thirtyseven"}
@@ -114,22 +100,27 @@ public class GenieSpeechModel(
             print(f"角色 '{chara_name}' 加载成功。", flush=True)
             return "ready"
 
-        def synthesize(text, output_path, chara_name):
+        async def generate(text, chara_name):
             import genie_tts as genie
-            genie.tts(
-                character_name=chara_name,
-                text=text,
-                save_path=output_path
-            )
-            return output_path
+            audio = bytearray()
+            async for chunk in genie.tts_async(character_name=chara_name, text=text, split_sentence=True):
+                audio.extend(chunk)
+            return base64.b64encode(audio).decode("ascii")
+
+        def synthesize(text, chara_name):
+            return asyncio.run(generate(text, chara_name))
         """;
+
+    PythonPipeProcess pythonPipe = null!;
 
     protected override async Task OnAwake()
     {
         string charaName = Configuration.CharacterName;
         string language = Configuration.Language;
-        pythonPipe = new(alifeApplication, "genie_speech", pythonCode);
+        pythonPipe = new(alifeApplication, "genie_speech", PythonCode);
+        Progress?.Report(("正在启动 Genie 语音服务", null));
         await pythonPipe.StartAsync();
+        Progress?.Report(($"正在准备并加载 Genie 声线 · {charaName}", null));
         await pythonPipe.InvokeAsync<string>("init", RuntimeFolder, charaName, language);
     }
     protected override async Task OnDestroy()

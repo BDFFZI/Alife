@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using System.Drawing;
 using System.IO;
 using System.Reflection;
+using System.Text.Json;
 
 namespace Alife.Test.DeskPet;
 
@@ -41,20 +42,57 @@ public class PetWindowTests
     }
 
     [Test]
-    public async Task DragUsesAbsolutePositionAndResizeUsesCumulativeDeltas()
+    public async Task ReplacingSubtitleReschedulesHideWithoutRestartingSpeech()
+    {
+        await using PetWindow pet = Create().Pet;
+        await pet.CreateAsync(Path.GetTempPath());
+        using SubtitleModule subtitles = new(pet);
+        int shown = 0;
+        TaskCompletionSource hidden = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        subtitles.Showed += () => shown++;
+        subtitles.Hid += () => hidden.TrySetResult();
+
+        subtitles.Show(new string('a', 100));
+        subtitles.Show("short");
+        await hidden.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(shown, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task DragAndResizeUseCumulativeDeltasFromPointerDown()
     {
         var (pet, client) = Create();
         await pet.CreateAsync(Path.GetTempPath());
         using var drag = new DragModule(pet, pet);
         using var resize = new ResizeModule(pet, pet);
         client.Window.Send("{\"type\":\"drag_start\"}");
-        client.Window.Send("{\"type\":\"drag_move\",\"x\":30,\"y\":290}");
+        client.Window.Send("""{"type":"drag_move","dx":5,"dy":-5}""");
+        Assert.That(pet.Bounds.Location, Is.EqualTo(new Point(25, 295)));
+        client.Window.Send("""{"type":"drag_move","dx":10,"dy":-10}""");
         Assert.That(pet.Bounds.Location, Is.EqualTo(new Point(30, 290)));
         client.Window.Send("{\"type\":\"resize_start\"}");
         client.Window.Send("{\"type\":\"resize_delta\",\"dx\":5,\"dy\":5}");
         client.Window.Send("{\"type\":\"resize_delta\",\"dx\":10,\"dy\":10}");
         Assert.That(pet.Bounds.Size, Is.EqualTo(new Size(330, 490)));
         await pet.DisposeAsync();
+    }
+
+    [Test]
+    public async Task UnlockWhileHoveringRestoresOpacityAndIgnoresLateHits()
+    {
+        await using PetWindow window = Create().Pet;
+        await window.CreateAsync(Path.GetTempPath());
+        FakeWindow renderer = (FakeWindow)window.Window;
+        using MouseThroughModule mouseThrough = new(window, window);
+        _ = new HoverFadeModule(window, mouseThrough);
+
+        renderer.Send("""{"type":"lock_toggle"}""");
+        renderer.Send("""{"type":"pointer_hit","overModel":true}""");
+        Assert.That(renderer.HoverFaded, Is.True);
+        renderer.Send("""{"type":"lock_toggle"}""");
+        Assert.That(renderer.HoverFaded, Is.False);
+        renderer.Send("""{"type":"pointer_hit","overModel":true}""");
+        Assert.That(renderer.HoverFaded, Is.False);
     }
 
     [Test]
@@ -105,14 +143,25 @@ public class PetWindowTests
         public Task Launch() { Send("{\"type\":\"init\"}"); return Task.CompletedTask; }
         public Rectangle[]? InputRegions { get; private set; }
         public int InputRegionUpdates { get; private set; }
+        public bool? HoverFaded { get; private set; }
         public Task SetInputRegionsAsync(Rectangle[]? regions)
         {
             InputRegions = regions;
             InputRegionUpdates++;
             return Task.CompletedTask;
         }
-        public Task PostMessageAsync(string messageJson) => Task.CompletedTask;
-        public Task SetBoundsAsync(Rectangle bounds) => Task.CompletedTask;
+        public Task PostMessageAsync(string messageJson)
+        {
+            using JsonDocument message = JsonDocument.Parse(messageJson);
+            if (message.RootElement.GetProperty("type").GetString() == "hover_fade")
+                HoverFaded = message.RootElement.GetProperty("on").GetBoolean();
+            return Task.CompletedTask;
+        }
+        public Task SetBoundsAsync(Rectangle bounds)
+        {
+            BoundsChanged?.Invoke(bounds);
+            return Task.CompletedTask;
+        }
         public Task ShowAsync() => Task.CompletedTask;
         public Task HideAsync() => Task.CompletedTask;
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

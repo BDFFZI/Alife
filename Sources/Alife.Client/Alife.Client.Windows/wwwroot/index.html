@@ -11,6 +11,16 @@
     <!-- Alife 统一外观令牌与明暗主题切换 -->
     <link href="_content/Alife.Client/alife-theme.css" rel="stylesheet">
     <script src="_content/Alife.Client/alife-theme.js"></script>
+    <script>
+        function syncTitleBar() {
+            const style = getComputedStyle(document.documentElement);
+            const background = style.getPropertyValue('--alife-sidebar-bg').trim();
+            const text = style.getPropertyValue('--alife-text').trim();
+            chrome.webview.postMessage(`alife-titlebar:${style.colorScheme},${background},${text}`);
+        }
+        new MutationObserver(syncTitleBar).observe(document.documentElement, { attributeFilter: ['data-theme'] });
+        syncTitleBar();
+    </script>
 </head>
 <body>
 <div id="app"></div>

@@ -1,0 +1,41 @@
+.creation-options {
+    display: grid;
+    gap: 10px;
+    max-height: 62dvh;
+    overflow-y: auto;
+}
+
+.creation-options button {
+    display: grid;
+    grid-template-columns: 38px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    color: var(--alife-text);
+    background: var(--alife-bg-container);
+    border: 1px solid var(--alife-border);
+    border-radius: var(--alife-radius-lg);
+    text-align: left;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.creation-options button:hover, .creation-options button:focus-visible {
+    border-color: var(--alife-primary-border);
+    background: var(--alife-bg-hover);
+}
+
+.creation-options button ::deep .anticon:first-child {
+    display: grid;
+    place-items: center;
+    height: 38px;
+    font-size: 19px;
+    color: var(--alife-primary-text);
+    background: var(--alife-primary-bg);
+    border-radius: var(--alife-radius);
+}
+
+.creation-options button ::deep .anticon:last-child {
+    font-size: 12px;
+    color: var(--alife-text-secondary);
+}

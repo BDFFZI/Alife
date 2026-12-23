@@ -54,41 +54,6 @@ sealed class AndroidAlifeClient(AndroidAlifeFoundation foundation, IServiceProvi
             File.Delete(KeepAlivePaths.AutoStartFile);
     }
 
-    public IReadOnlyList<string> GetRecommendedPluginIds()
-    {
-        return [
-            //客户端
-            "Alife.Function.ChatWindow",
-            "Alife.Function.TokenStatistics",
-            //环境
-            "Alife.Function.Developer",
-            "Alife.Function.Memory",
-            "Alife.Function.MessageFilter",
-            "Alife.Function.SystemEvent",
-            //地基
-            "Alife.Function.FunctionCaller",
-            "Alife.Function.Mcp",
-            "Alife.Function.Skill",
-            //工具
-            "Alife.Function.ComputerUse",
-            "Alife.Function.Execution",
-            "Alife.Function.TimedTask",
-            "Alife.Function.Todo",
-            //交互
-            "Alife.Function.Auditory",
-            "Alife.Function.Vision",
-            "Alife.Function.Speech",
-            "Alife.Function.DeskPet",
-            "Alife.Function.VirtualWorld",
-            //模型
-            "Alife.Function.Language.OpenAI",
-            "Alife.Function.Ocr.Rapid",
-            "Alife.Function.Auditory.SenseVoice",
-            "Alife.Function.AuditoryKeyword.Zipformer",
-            "Alife.Function.Speech.VITS",
-        ];
-    }
-
     public IReadOnlyList<EnvironmentItem> GetEnvironmentItems()
     {
         return AndroidEnvironment.GetEnvironmentItems(foundation);

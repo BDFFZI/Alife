@@ -1,127 +1,53 @@
-@implements IDisposable
+@inject ClientDataStore Data
 
-<Modal Visible="@Visible"
-       Title="@Title"
-       Footer="null"
-       Closable="false"
-       MaskClosable="false"
-       Centered="true">
-    <Flex Direction="@FlexDirection.Vertical" Align="@FlexAlign.Center"
-          Gap="@FlexGap.Large">
-        <div class="loading-animation-container">
-            @if (Progress > 0)
-            {
-                <Progress Type="ProgressType.Circle" Percent="@((int)(Progress * 100))"
-                          Status="@ProgressStatus.Active"></Progress>
-            }
-            else
-            {
-                <Spin Size="@SpinSize.Large"/>
-            }
-            <div class="heartbeat-dot"></div>
-        </div>
-
-        <div style="text-align: center;">
-            <Text Strong Style="font-size: 16px; display: block; margin-bottom: 8px;">@TaskDescription</Text>
-            <div class="dynamic-tip-area">
-                <Icon Type="loading"/>
-                <Text Type="@TextElementType.Secondary">@currentTip</Text>
+<Modal Visible="@(Character != null)" Header="null" Footer="null" Closable="false" MaskClosable="false"
+       Centered="true" Width="@("min(456px, 94vw)")">
+    @if (Character is { } character)
+    {
+        int total = (int)(Progress * 100);
+        <section class="character-loading" aria-label="角色启动进度">
+            <div class="character-loading-head">
+                <Avatar Src="@Data.GetAvatar(character)" Style="width: 52px; height: 52px; line-height: 52px; font-size: 21px;">
+                    @(character.Name.FirstOrDefault())
+                </Avatar>
+                <div>
+                    <strong>正在唤醒 @character.Name</strong>
+                    <div class="character-loading-step">@TaskDescription</div>
+                </div>
+                <span class="character-loading-total">@(total)%</span>
             </div>
-        </div>
-
-        <Text Type="@TextElementType.Secondary" Style="font-size: 12px; margin-top: 12px;">
-            涉及模型下载/加载，根据网络/设备情况，可能时间较长，请耐心等待...（注意观察任务管理器）
-        </Text>
-    </Flex>
+            <LoadingProgressUI Value='@(("整体进度", Progress))' Overall="true"/>
+            @if (ModuleProgress is { } module)
+            {
+                <LoadingProgressUI Value="@module"/>
+            }
+        </section>
+    }
 </Modal>
 
 @code {
-    [Parameter] public bool Visible { get; set; }
+    [Parameter] public Character? Character { get; set; }
+    [Parameter] public string TaskDescription { get; set; } = "";
     [Parameter] public float Progress { get; set; }
-    [Parameter] public string Title { get; set; } = "正在唤醒角色...";
-    [Parameter] public string TaskDescription { get; set; } = "正在初始化环境喵...";
-
-    private string currentTip = "正在感知数字生命脉动...";
-    private System.Timers.Timer? tipTimer;
-    private int tipIndex = 0;
-
-    private readonly string[] tips = [
-        "每次对话都会自动保存上下文，所以你可以安全退出程序...",
-        "插件越多消耗越多，关闭不需要的功能可以省钱...",
-        "模型接入类插件只需勾选一个，否则会重复加载...",
-        "阅读完整背景，了解系统是如何教导AI做事的...",
-        "AI忽然功能不正常？检查他的<>标签是否掉了...",
-        "缺乏经验记忆的AI很蠢，但你可以教他如何做事...",
-        "词元的消耗与字数有关，对话看板中字数越少越省钱...",
-        "观察对话看板中工具消息的字数，确认哪些功能最烧...",
-    ];
-
-    protected override void OnInitialized()
-    {
-        tipTimer = new System.Timers.Timer(5000);
-        tipTimer.Elapsed += (_, _) => {
-            tipIndex = (tipIndex + 1) % tips.Length;
-            currentTip = tips[tipIndex];
-            InvokeAsync(StateHasChanged);
-        };
-        tipTimer.Start();
-    }
-
-    public void Dispose()
-    {
-        tipTimer?.Stop();
-        tipTimer?.Dispose();
-    }
-
+    [Parameter] public (string Step, float? Fraction)? ModuleProgress { get; set; }
 }
 
 <style>
-    .loading-animation-container {
-        position: relative;
-        padding: 10px;
+    .character-loading {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 18px;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+        color: var(--alife-text);
     }
-
-    .heartbeat-dot {
-        position: absolute;
-        bottom: 10px;
-        right: 10px;
-        width: 12px;
-        height: 12px;
-        background-color: var(--alife-success);
-        border-radius: 50%;
-        box-shadow: 0 0 0 rgba(82, 196, 26, 0.4);
-        animation: pulse 1.5s infinite;
+    .character-loading-head {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 12px;
+        align-items: center;
     }
-
-    .dynamic-tip-area {
-        height: 24px;
-        overflow: hidden;
-        animation: slideIn 0.5s ease-out;
-    }
-
-    @@keyframes pulse {
-        0% {
-            transform: scale(0.95);
-            box-shadow: 0 0 0 0 rgba(82, 196, 26, 0.7);
-        }
-        70% {
-            transform: scale(1.1);
-            box-shadow: 0 0 0 10px rgba(82, 196, 26, 0);
-        }
-        100% {
-            transform: scale(0.95);
-            box-shadow: 0 0 0 0 rgba(82, 196, 26, 0);
-        }
-    }
-
-    @@keyframes slideIn {
-        from {
-            opacity: 0;
-            transform: translateY(10px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
+    .character-loading-head strong { font-size: 18px; font-weight: 600; }
+    .character-loading-step { color: var(--alife-text-secondary); margin-top: 4px; font-size: 13px; }
+    .character-loading-total { font-size: 21px; font-weight: 600; color: var(--alife-primary-text); }
 </style>

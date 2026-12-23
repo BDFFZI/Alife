@@ -80,11 +80,23 @@ public record OneBotMessageSentEvent : OneBotMessageEvent;
 
 public record OneBotMetaEvent : OneBotBaseEvent
 {
+    [JsonPropertyName("status")]
+    public OneBotStatus? Status { get; init; }
+
     [JsonPropertyName("meta_event_type")]
     public OneBotMetaType MetaEventType { get; init; }
 
     [JsonPropertyName("sub_type")]
     public string? SubType { get; init; }
+}
+
+public record OneBotStatus(
+    [property: JsonPropertyName("online")] bool? Online,
+    [property: JsonPropertyName("good")] bool? Good = null)
+{
+    // SnowLuma 的账号在线时，收包链路仍可能不健康。
+    [JsonIgnore]
+    public bool IsUnavailable => Online == false || Good == false;
 }
 
 public record OneBotNoticeFile
@@ -121,6 +133,9 @@ public record OneBotNoticeEvent : OneBotBasicMessageEvent
 
 public record OneBotPokeEvent : OneBotNoticeEvent
 {
+    [JsonPropertyName("sender_id")]
+    public long SenderId { get; init; }
+
     [JsonPropertyName("target_id")]
     public long TargetId { get; init; }
 }
@@ -131,16 +146,11 @@ public record OneBotRequestEvent : OneBotBaseEvent
     public string? RequestType { get; init; }
 }
 
-public record OneBotForwardMessage
+public record OneBotForwardMessage : OneBotMessageEvent
 {
+    // SnowLuma 返回 message，部分其他实现使用 content。
     [JsonPropertyName("content")]
     public System.Text.Json.JsonElement Content { get; init; }
-
-    [JsonPropertyName("sender")]
-    public OneBotSender? Sender { get; init; }
-
-    [JsonPropertyName("time")]
-    public long Time { get; init; }
 }
 
 public record OneBotForwardData
@@ -184,6 +194,9 @@ public record OneBotResponse<T>
 
     [JsonPropertyName("message")]
     public string Message { get; init; } = "";
+
+    [JsonPropertyName("wording")]
+    public string? Wording { get; init; }
 }
 
 public record OneBotFile

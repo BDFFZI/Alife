@@ -1,0 +1,208 @@
+@using System.Reflection
+
+<Button Icon="@IconType.Outline.InfoCircle" OnClick="Open">技术细节</Button>
+
+<Drawer Title="@DrawerTitle" Visible="@visible" Placement="@DrawerPlacement.Right"
+        Width="min(620px, 100vw)" OnClose="@(() => visible = false)"
+        BodyStyle="padding: 0; background: var(--alife-bg-container);">
+    <div class="module-technical">
+        <dl>
+            <dt>插件 ID</dt>
+            <dd>
+                @if (PluginId == null)
+                {
+                    <span>内置插件</span>
+                }
+                else
+                {
+                    <AntDesign.Text Copyable>@PluginId</AntDesign.Text>
+                }
+            </dd>
+            <dt>完整类名</dt>
+            <dd><AntDesign.Text Copyable>@ModuleType.FullName</AntDesign.Text></dd>
+            @if (Attribute.LaunchOrder != 0)
+            {
+                <dt>启动顺序</dt>
+                <dd>@Attribute.LaunchOrder</dd>
+            }
+            @if (!string.IsNullOrEmpty(Attribute.Url))
+            {
+                <dt>项目文档</dt>
+                <dd><a href="@Attribute.Url" target="_blank" rel="noopener">@Attribute.Url</a></dd>
+            }
+        </dl>
+
+        <h3>公开成员 <small>共 @groups.Sum(group => group.Count()) 项</small></h3>
+        <div class="member-groups">
+            @foreach (IGrouping<(MemberTypes? Kind, string? Parent), ModuleMember> group in groups)
+            {
+                (string label, string icon) = group.Key.Kind is MemberTypes kind
+                    ? Categories[kind] : ($"继承自 {group.Key.Parent}", IconType.Outline.Branches);
+                <details @key="group">
+                    <summary>
+                        <Icon Type="@icon"/>
+                        <span>@label</span>
+                        <span class="member-count">@group.Count()</span>
+                        <Icon Type="@IconType.Outline.Right"/>
+                    </summary>
+                    @foreach (ModuleMember member in group)
+                    {
+                        <code>@member.Prefix<b>@member.Name</b>@member.Suffix</code>
+                    }
+                </details>
+            }
+        </div>
+    </div>
+</Drawer>
+
+<style>
+    .module-technical-title {
+        display: grid;
+        grid-template-columns: auto minmax(0, auto) auto;
+        justify-content: start;
+        align-items: center;
+        gap: 2px 10px;
+        padding-right: 30px;
+        color: var(--alife-text);
+        font-size: 18px;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+    .module-technical-title .anticon {
+        padding: 8px;
+        border-radius: var(--alife-radius-sm);
+        background: var(--alife-primary-bg);
+        color: var(--alife-primary-text);
+    }
+    .module-technical-title small {
+        border-left: 1px solid var(--alife-border-strong);
+        padding-left: 10px;
+        line-height: 1.2;
+        font-size: 14px;
+        color: var(--alife-text-secondary);
+        font-weight: 400;
+    }
+    .module-technical {
+        padding: clamp(14px, 4vw, 24px);
+        color: var(--alife-text);
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+    .module-technical dl {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 12px 20px;
+        align-items: baseline;
+        padding: 16px;
+        margin: 0 0 24px;
+        background: color-mix(in srgb, var(--alife-primary-bg) 45%, var(--alife-bg-subtle));
+        border-radius: var(--alife-radius);
+    }
+    .module-technical dt { color: var(--alife-text-secondary); font-weight: 500; }
+    .module-technical dd { margin: 0; min-width: 0; }
+    .module-technical dd .ant-typography {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font: 14px/1.6 Consolas, monospace;
+    }
+    .module-technical .ant-typography-copy { flex: none; color: var(--alife-primary-text); }
+    .module-technical dd .ant-typography, .module-technical h3 { color: var(--alife-text); }
+    .module-technical h3 {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        font-size: 17px;
+        font-weight: 600;
+        margin: 0 0 12px;
+    }
+    .module-technical h3 small { color: var(--alife-text-tertiary); font-size: 13px; font-weight: 400; }
+    .member-groups {
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius);
+        overflow: hidden;
+    }
+    .module-technical details + details { border-top: 1px solid var(--alife-split); }
+    .module-technical summary {
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr) auto 12px;
+        align-items: center;
+        gap: 12px;
+        cursor: pointer;
+        padding: 15px 16px;
+        font-size: 15px;
+        font-weight: 500;
+        list-style: none;
+    }
+    .module-technical summary:hover { background: var(--alife-bg-hover); }
+    .module-technical summary:focus-visible { outline: 2px solid var(--alife-primary); outline-offset: -2px; }
+    .module-technical summary .anticon { font-size: 17px; color: var(--alife-primary-text); }
+    .module-technical summary .anticon-thunderbolt { color: var(--alife-warning); }
+    .module-technical summary .anticon-control { color: var(--alife-success); }
+    .module-technical summary .anticon-branches { color: var(--alife-text-secondary); }
+    .module-technical summary .anticon-right { font-size: 12px; color: var(--alife-text-tertiary); }
+    .module-technical .member-count {
+        background: var(--alife-bg-subtle);
+        color: var(--alife-text-secondary);
+        padding: 1px 7px;
+        border-radius: 7px;
+        min-width: 26px;
+        text-align: center;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+    }
+    .module-technical details[open] summary { background: var(--alife-bg-subtle); color: var(--alife-primary-text); }
+    .module-technical details[open] .anticon-right { transform: rotate(90deg); }
+    .module-technical code {
+        display: block;
+        font: 14px/1.65 Consolas, monospace;
+        padding: 10px 16px 10px 32px;
+        text-indent: -16px;
+        border-top: 1px solid var(--alife-split);
+        color: var(--alife-text-secondary);
+        white-space: pre-wrap;
+    }
+    .module-technical code b { color: var(--alife-primary-text); }
+    .module-technical a { color: var(--alife-primary-text); }
+    @@media (max-width: 480px) {
+        .module-technical-title { grid-template-columns: auto minmax(0, 1fr); font-size: 17px; }
+        .module-technical-title .anticon { grid-row: span 2; }
+        .module-technical-title small { border: 0; padding: 0; font-size: 13px; }
+        .module-technical dl { grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 14px; }
+        .module-technical dd + dt { margin-top: 8px; }
+        .module-technical dt { font-size: 13px; }
+        .module-technical summary { padding: 13px 12px; gap: 8px; }
+        .module-technical code { padding: 9px 12px 9px 28px; }
+    }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public Type ModuleType { get; set; } = null!;
+    [Parameter, EditorRequired] public ModuleAttribute Attribute { get; set; } = null!;
+    [Parameter] public string? PluginId { get; set; }
+
+    static readonly Dictionary<MemberTypes, (string Label, string Icon)> Categories = new() {
+        [MemberTypes.Property] = ("属性", IconType.Outline.Control),
+        [MemberTypes.Method] = ("方法", IconType.Outline.Code),
+        [MemberTypes.Event] = ("事件", IconType.Outline.Thunderbolt),
+        [MemberTypes.Field] = ("字段", IconType.Outline.FieldString),
+        [MemberTypes.Constructor] = ("构造函数", IconType.Outline.Build),
+        [MemberTypes.NestedType] = ("嵌套类型", IconType.Outline.Apartment),
+    };
+
+    bool visible;
+    IGrouping<(MemberTypes? Kind, string? Parent), ModuleMember>[] groups = [];
+
+    RenderFragment DrawerTitle => @<div class="module-technical-title">
+        <Icon Type="@IconType.Outline.DeploymentUnit"/>
+        <span>@Attribute.Name</span>
+        <small>技术详情</small>
+    </div>;
+
+    void Open()
+    {
+        groups = ModuleMember.GetPublicMembers(ModuleType);
+        visible = true;
+    }
+}

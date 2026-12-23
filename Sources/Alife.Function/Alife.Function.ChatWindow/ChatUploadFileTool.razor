@@ -4,16 +4,38 @@
 @inherits ChatInputTool
 @attribute [ChatInputTool(Order = 10)]
 @inject IAlifeApplication AlifeApplication
+@inject IMessageService MessageService
 
-<Tooltip Title="上传文件">
-    <Button Icon="@IconType.Outline.Upload" OnClick="@OnClickAsync"/>
-</Tooltip>
+<Popover Trigger="@([Trigger.Click])" Placement="@Placement.TopLeft" @bind-Visible="visible">
+    <ChildContent>
+        <button type="button" class="chat-tool-button" title="上传文件或文件夹" aria-label="上传文件或文件夹">
+            <Icon Type="@IconType.Outline.Upload"/>
+        </button>
+    </ChildContent>
+    <ContentTemplate>
+        <Button Type="@ButtonType.Text" Icon="@IconType.Outline.File" OnClick="@(() => SelectAsync(false))">文件</Button>
+        <Button Type="@ButtonType.Text" Icon="@IconType.Outline.Folder" OnClick="@(() => SelectAsync(true))">文件夹</Button>
+    </ContentTemplate>
+</Popover>
 
 @code {
-    async Task OnClickAsync()
+    bool visible;
+
+    async Task SelectAsync(bool folder)
     {
-        string? path = await AlifeApplication.SelectFileAsync();
-        if (string.IsNullOrWhiteSpace(path) == false)
-            await AppendText(path);
+        visible = false;
+        if (ChatActivity == null)
+            return;
+
+        try
+        {
+            string? warning = await ChatFiles.SelectAsync(AlifeApplication, ChatActivity.Character.Name, folder);
+            if (warning != null)
+                MessageService.Warning(warning);
+        }
+        catch (Exception exception)
+        {
+            MessageService.Error(exception.Message);
+        }
     }
 }

@@ -10,6 +10,7 @@ public struct AwakeContext
     public Character Character { get; init; }
     public ChatBot ChatBot { get; init; }
     public ChatActivity ChatActivity { get; init; }
+    public IProgress<(string Step, float? Fraction)>? Progress { get; init; }
 }
 
 public struct UpdateContext
@@ -28,6 +29,8 @@ public class ChatBehaviour : IAsyncDisposable
     public Character Character { get; private set; } = null!;
     public ChatBot ChatBot { get; private set; } = null!;
     public ChatActivity ChatActivity { get; private set; } = null!;
+    /// <summary>仅在 OnAwake 期间可用。Fraction 为当前步骤的 0–1 进度，无法估算时传 null。</summary>
+    public IProgress<(string Step, float? Fraction)>? Progress { get; private set; }
     public UpdateContext UpdateContext { get; private set; }
     public CancellationToken DestroyCancellationToken => destroyCancellationTokenSource.Token;
 
@@ -36,6 +39,7 @@ public class ChatBehaviour : IAsyncDisposable
         Character = context.Character;
         ChatBot = context.ChatBot;
         ChatActivity = context.ChatActivity;
+        Progress = context.Progress;
 
         try
         {
@@ -46,6 +50,10 @@ public class ChatBehaviour : IAsyncDisposable
         catch (Exception e)
         {
             AlifeLog.LogError(e);
+        }
+        finally
+        {
+            Progress = null;
         }
     }
     public async Task StartOrUpdateAsync(UpdateContext context)

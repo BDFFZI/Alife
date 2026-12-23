@@ -1,0 +1,52 @@
+@namespace Alife.Function.MessageFormatting
+@using System
+@using Alife.Framework
+@inherits MessageDocumentView
+@attribute [MessageFormattingAttribute]
+
+<div class="history-document">
+    @foreach (ChatHistoryDocument.Section section in ((ChatHistoryDocument)Document).Sections)
+    {
+        @if (section.Title is { } sectionTitle)
+        {
+            bool hit = Query.Length > 0 && (sectionTitle.Contains(Query, StringComparison.OrdinalIgnoreCase) ||
+                section.Text.Contains(Query, StringComparison.OrdinalIgnoreCase));
+            <details open="@hit">
+                <summary>@sectionTitle</summary>
+                <div>@section.Html</div>
+            </details>
+        }
+        else
+        {
+            @section.Html
+        }
+    }
+</div>
+<style>
+    .history-document { line-height: 1.85; overflow-wrap: anywhere; font-size: 15px; }
+    .history-document :is(h1,h2,h3,h4,h5,h6) {
+        color: var(--alife-text);
+        margin: 1.15em 0 .5em;
+        font-size: 1em;
+        font-weight: 600;
+        line-height: 1.55;
+    }
+    .history-document h1 { font-size: 1.28em; }
+    .history-document h2 { font-size: 1.13em; }
+    .history-document :is(h3,h4) { color: var(--alife-primary-text); }
+    .history-document :is(p,ul,ol,blockquote,pre,table) { margin: 0 0 .75em; }
+    .history-document :is(ol,ul) { padding-left: 1.6em; }
+    .history-document li::marker { color: var(--alife-primary-text); }
+    .history-document blockquote { border-left: 3px solid var(--alife-primary); padding-left: 14px; color: var(--alife-text-secondary); }
+    .history-document code { font: .92em/1.7 Consolas,monospace; }
+    .history-document :not(pre)>code { background: var(--alife-bg-subtle); padding: 2px 5px; border-radius: 4px; }
+    .history-document pre { background: var(--alife-bg-subtle); padding: 12px 16px; border-radius: 8px; white-space: pre-wrap; }
+    .history-document table { display: block; overflow-x: auto; white-space: nowrap; }
+    .history-document :is(th,td) { padding: 5px 12px; border: 1px solid var(--alife-border); }
+    .history-document th { background: var(--alife-bg-subtle); }
+    .history-document details { margin: 6px 0; border: 1px solid var(--alife-border); border-radius: 9px; }
+    .history-document summary { cursor: pointer; padding: 7px 12px; color: var(--alife-primary-text); font-weight: 600; }
+    .history-document details>div { padding: 4px 16px 14px; }
+    .history-document :first-child { margin-top: 0; }
+    .history-document :last-child { margin-bottom: 0; }
+</style>

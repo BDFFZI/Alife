@@ -18,8 +18,9 @@ namespace Alife.Client.Android;
 /// </summary>
 sealed class AndroidAlifeWindow : IAlifeWindow
 {
-    public AndroidAlifeWindow(AlifeWindowOptions options, string windowId)
+    public AndroidAlifeWindow(AlifeWindowOptions options, string windowId, UIThemeSystem theme)
     {
+        this.theme = theme;
         this.options = options;
         WindowId = windowId;
         Context context = MainApplication.Instance!;
@@ -36,8 +37,12 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         view.Settings.SetSupportZoom(false);
         view.Settings.TextZoom = 100;
         AndroidDisplay.ConfigureWebView(view);
+        if (options.UserAgent != null)
+            view.Settings.UserAgentString = options.UserAgent;
         view.AddJavascriptInterface(new JsBridge(this), BridgeName);
         view.SetWebViewClient(new WindowClient(this));
+        if (new Uri(options.Url).IsFile)
+            theme.ThemeChanged += ApplyTheme;
 #if DEBUG
         global::Android.Webkit.WebView.SetWebContentsDebuggingEnabled(true);
 #endif
@@ -188,6 +193,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             // 只记录用户/插件指定的位置；旋转时的夹取结果不能覆盖它，否则转回去无法还原。
             preferredWidth = Math.Max(1, requested.Width);
             preferredHeight = Math.Max(1, requested.Height);
+            fullyVisibleX = x >= 0 && x + width <= screen.Width;
+            fullyVisibleY = y >= 0 && y + height <= screen.Height;
             centerXRatio = (x + width / 2.0) / screen.Width;
             centerYRatio = (y + height / 2.0) / screen.Height;
         }
@@ -221,6 +228,9 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         int height = Math.Clamp((int)Math.Round(preferredHeight * dpi), 1, screen.Height);
         int x = (int)Math.Round(centerXRatio * screen.Width - width / 2.0);
         int y = (int)Math.Round(centerYRatio * screen.Height - height / 2.0);
+        // 旋转只保留用户主动拖出屏幕的部分，避免把原本可见的窗口操作区挤到屏幕外。
+        if (fullyVisibleX) x = Math.Clamp(x, 0, screen.Width - width);
+        if (fullyVisibleY) y = Math.Clamp(y, 0, screen.Height - height);
         SetBounds(new Rectangle((int)Math.Round(x / dpi), (int)Math.Round(y / dpi),
             (int)Math.Round(width / dpi), (int)Math.Round(height / dpi)), false);
     }
@@ -318,6 +328,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         if (disposed) return;
         Hide();
         disposed = true;
+        theme.ThemeChanged -= ApplyTheme;
         documentScript?.Remove();
         inputRegion.Detach();
         view.RemoveJavascriptInterface(BridgeName);
@@ -325,6 +336,16 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         view.Destroy();
         view.Dispose();
         Disposed?.Invoke();
+    }
+
+    readonly UIThemeSystem theme;
+
+    void ApplyTheme()
+    {
+        view.Post(() => {
+            if (disposed == false)
+                view.EvaluateJavascript(theme.WindowThemeScript, null);
+        });
     }
 
     void Navigate(string url)
@@ -456,6 +477,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         public override void OnPageFinished(global::Android.Webkit.WebView? view, string? url)
         {
             base.OnPageFinished(view, url);
+            if (url?.StartsWith("file:", StringComparison.OrdinalIgnoreCase) == true)
+                owner.ApplyTheme();
             owner.PublishGeometry();
         }
     }
@@ -541,6 +564,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     Rectangle bounds;
     Rectangle? publishedBounds;
     string geometryJson = "{}";
+    bool fullyVisibleX;
+    bool fullyVisibleY;
     double centerXRatio = 0.5;
     double centerYRatio = 0.5;
     int preferredWidth = 1;

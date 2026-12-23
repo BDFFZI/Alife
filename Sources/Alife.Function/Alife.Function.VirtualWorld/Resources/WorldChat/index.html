@@ -4,623 +4,114 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>世界群聊</title>
+    <meta name="alife-theme">
     <style>
-        :root {
-            color-scheme: light;
-            --ink: #2a3d52;
-            --ink-strong: #16283a;
-            --muted: #6d8397;
-            --faint: #93a6b8;
-            --accent: #2b8fdc;
-            --accent-deep: #1672c0;
-            --danger: #d25560;
-            --history-bg:
-                radial-gradient(ellipse 90% 34% at 50% 100%, rgba(80, 174, 255, 0.28), transparent 70%),
-                rgba(219, 237, 255, 0.58);
-            --slot: rgba(46, 102, 155, 0.34);
-            --glass-bg: linear-gradient(180deg,
-                rgba(255, 255, 255, 0.90),
-                rgba(248, 252, 255, 0.86) 46%,
-                rgba(238, 247, 255, 0.88));
-            --glass-border: rgba(255, 255, 255, 0.72) rgba(255, 255, 255, 0.24) rgba(120, 170, 210, 0.16) rgba(255, 255, 255, 0.44);
-            --glass-shadow:
-                inset 0 2px 4px rgba(255, 255, 255, 0.42),
-                inset 0 -1px 2px rgba(68, 126, 176, 0.08);
-            --bubble-ai: rgba(255, 255, 255, 0.86);
-            --bubble-user: linear-gradient(135deg, rgba(178, 214, 250, 0.90), rgba(208, 231, 253, 0.86));
-            --bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-            --scroll-thumb: linear-gradient(180deg, rgba(86, 188, 255, 0.70), rgba(42, 140, 214, 0.45));
-        }
-
-        @media (prefers-color-scheme: dark) {
-            :root {
-                color-scheme: dark;
-                --ink: #e6eef8;
-                --ink-strong: #f4f8ff;
-                --muted: #a4b6c8;
-                --faint: #7e93a8;
-                --accent: #66b8ff;
-                --accent-deep: #3a9be8;
-                --danger: #ff8a94;
-                --history-bg:
-                    radial-gradient(ellipse 90% 34% at 50% 100%, rgba(72, 158, 245, 0.24), transparent 70%),
-                    rgba(30, 46, 64, 0.70);
-                --slot: rgba(160, 205, 255, 0.30);
-                --glass-bg: linear-gradient(180deg,
-                    rgba(46, 60, 78, 0.91),
-                    rgba(32, 45, 62, 0.85) 46%,
-                    rgba(24, 36, 52, 0.88));
-                --glass-border: rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.08) rgba(0, 0, 0, 0.20) rgba(255, 255, 255, 0.14);
-                --glass-shadow:
-                    inset 0 1px 2px rgba(255, 255, 255, 0.18);
-                --bubble-ai: rgba(40, 54, 72, 0.90);
-                --bubble-user: linear-gradient(135deg, rgba(40, 94, 150, 0.92), rgba(52, 114, 174, 0.88));
-                --bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
-            }
-        }
-
-        * {
-            box-sizing: border-box;
-        }
-
-        html,
+        * { box-sizing: border-box; }
+        html, body { margin: 0; background: transparent; height: 100%; overflow: hidden; }
         body {
-            width: 100%;
-            height: 100%;
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
-            background: transparent;
-        }
-
-        body {
-            color: var(--ink);
-            font: 14px/1.55 "Microsoft YaHei UI", "Segoe UI", sans-serif;
+            color: var(--alife-text);
+            font: 14px/1.6 "Segoe UI", "Microsoft YaHei UI", sans-serif;
             user-select: none;
             -webkit-user-select: none;
             -webkit-tap-highlight-color: transparent;
         }
-
-        button,
-        textarea {
-            font: inherit;
-        }
-
-        button:focus {
-            outline: none;
-        }
-
-        button:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: 1px;
-        }
-
-        .surface {
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-            gap: 0;
-            width: 100%;
-            height: 100%;
-            min-height: 0;
-        }
-
-        .surface[data-history="closed"] .history {
-            display: none;
-        }
-
-        .surface[data-has-characters="false"] .composer {
-            display: none;
-        }
-
-        .surface[data-has-characters="false"] .history {
-            margin-bottom: 0;
-        }
-
+        .surface { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+        [data-history="closed"] .history, [data-has-characters="false"] .history { display: none; }
         .history {
-            position: relative;
-            flex: 1 1 auto;
-            width: calc(100% - 32px);
-            align-self: center;
-            margin-bottom: -21px;
+            flex: 1;
             min-height: 0;
             display: flex;
             flex-direction: column;
+            margin: 0 16px -21px;
             overflow: hidden;
-            background: var(--history-bg);
+            background: var(--alife-glass-panel);
             backdrop-filter: blur(16px) saturate(1.04);
-            -webkit-backdrop-filter: blur(16px) saturate(1.04);
-            -webkit-mask-image: linear-gradient(to top,
-                #000 0%,
-                rgba(0, 0, 0, 0.90) 32%,
-                rgba(0, 0, 0, 0.68) 62%,
-                rgba(0, 0, 0, 0.34) 86%,
-                transparent 100%);
-            mask-image: linear-gradient(to top,
-                #000 0%,
-                rgba(0, 0, 0, 0.90) 32%,
-                rgba(0, 0, 0, 0.68) 62%,
-                rgba(0, 0, 0, 0.34) 86%,
-                transparent 100%);
-            cursor: grab;
-            animation: history-in 0.28s cubic-bezier(0.2, 0.78, 0.34, 1) both;
+            -webkit-mask-image: var(--alife-fade-up);
+            mask-image: var(--alife-fade-up);
         }
-
-        .history.dragging {
-            cursor: grabbing;
-        }
-
-        .history.closing {
-            animation: history-out 0.18s ease-in both;
-        }
-
-        @keyframes history-in {
-            from {
-                opacity: 0;
-                transform: translateY(22px) scale(0.985);
-            }
-            to {
-                opacity: 1;
-                transform: none;
-            }
-        }
-
-        @keyframes history-out {
-            from {
-                opacity: 1;
-                transform: none;
-            }
-            to {
-                opacity: 0;
-                transform: translateY(18px) scale(0.99);
-            }
-        }
-
-        .history-scroll {
-            flex: 1 1 auto;
-            min-height: 0;
-            padding: 8px 6px 46px;
-            overflow-x: hidden;
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            scrollbar-color: transparent transparent;
-            scrollbar-width: thin;
-        }
-
-        .history-scroll:hover {
-            scrollbar-color: rgba(86, 188, 255, 0.55) transparent;
-        }
-
-        .history-scroll::-webkit-scrollbar {
-            width: 4px;
-        }
-
-        .history-scroll::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        .history-scroll::-webkit-scrollbar-thumb {
-            border-radius: 999px;
-            background: transparent;
-        }
-
-        .history-scroll:hover::-webkit-scrollbar-thumb {
-            background: var(--scroll-thumb);
-        }
-
-        .history-content {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            min-height: 100%;
-        }
-
-        .history-content > .row:first-child {
-            margin-top: auto;
-        }
-
-        .row {
-            display: flex;
-            align-items: flex-start;
-            gap: 6px;
-            width: 100%;
-            min-width: 0;
-        }
-
-        .row.user {
-            justify-content: flex-end;
-        }
-
+        .history-scroll { flex: 1; padding: 10px 9px 38px; scrollbar-color: transparent transparent; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+        .history-scroll:hover { scrollbar-color: var(--alife-scrollbar) transparent; }
+        .history-content { display: flex; min-height: 100%; flex-direction: column; gap: 14px; }
+        .history-content:empty::after { content: '还没有群聊消息'; margin: auto; color: var(--alife-text-secondary); }
+        .row { display: flex; gap: 9px; }
+        .row:first-child { margin-top: auto; }
         .avatar {
-            flex: 0 0 auto;
             display: grid;
             place-items: center;
-            width: 26px;
-            height: 26px;
-            margin-top: 14px;
-            border-radius: 50%;
-            color: #fff;
-            font-size: 11px;
-            font-weight: 600;
-            box-shadow: 0 3px 8px rgba(24, 94, 168, 0.22);
-        }
-
-        .stack {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            min-width: 0;
-            max-width: calc(100% - 32px);
-        }
-
-        .row.user .stack {
-            align-items: flex-end;
-            max-width: 84%;
-        }
-
-        .meta {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            padding: 0 3px;
-            color: var(--faint);
-            font-size: 10px;
-        }
-
-        .row.user .meta {
-            flex-direction: row-reverse;
-        }
-
-        .name {
-            color: var(--muted);
+            width: 32px;
+            height: 32px;
+            flex: none;
+            border-radius: 12px;
+            background: var(--alife-primary-bg);
+            color: var(--alife-primary);
             font-weight: 600;
         }
-
-        .bubble {
-            min-width: 0;
-            max-width: 100%;
-            padding: 7px 10px;
-            border: 1px solid rgba(255, 255, 255, 0.42);
-            border-radius: 4px 12px 12px 12px;
-            background: var(--bubble-ai);
-            color: var(--ink-strong);
-            box-shadow: var(--bubble-shadow);
-            backdrop-filter: blur(8px) saturate(1.04);
-            -webkit-backdrop-filter: blur(8px) saturate(1.04);
-            user-select: text;
-            -webkit-user-select: text;
-            cursor: auto;
-        }
-
-        .row.user .bubble {
-            border-color: rgba(255, 255, 255, 0.34);
-            border-radius: 12px 4px 12px 12px;
-            background: var(--bubble-user);
-            color: #14263a;
-        }
-
-        .content {
-            font-size: 12.5px;
-            line-height: 1.55;
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            word-break: normal;
-        }
-
-        .composer {
-            flex: 0 0 auto;
-            position: relative;
-            z-index: 1;
-            width: 100%;
-            align-self: center;
-        }
-
-        .composer::before {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: 16px;
-            right: 16px;
-            z-index: 3;
-            height: 2px;
-            border-radius: 999px;
-            background: linear-gradient(90deg,
-                transparent,
-                var(--slot) 12%,
-                var(--slot) 88%,
-                transparent);
-            box-shadow: 0 0 10px rgba(104, 184, 255, 0.30);
-            pointer-events: none;
-            opacity: 0;
-            transition: opacity 0.18s ease;
-        }
-
-        .surface[data-history="open"] .composer::before {
-            opacity: 1;
-        }
-
+        .avatar.mint { background: var(--alife-success-bg); color: var(--alife-success); }
+        .avatar.rose { background: var(--alife-error-bg); color: var(--alife-error); }
+        .avatar.gold { background: var(--alife-warning-bg); color: var(--alife-warning); }
+        .stack { min-width: 0; max-width: 86%; }
+        .meta { display: flex; gap: 7px; font-size: 12px; color: var(--alife-text-tertiary); }
+        .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--alife-text-secondary); font-weight: 600; }
+        .user { justify-content: flex-end; }
+        .user .meta { flex-direction: row-reverse; }
+        .bubble { padding: 8px 12px; margin-top: 4px; border-radius: 4px 13px 13px; background: color-mix(in srgb, var(--alife-bubble-ai-bg) 88%, transparent); }
+        .user .bubble { border-radius: 13px 4px 13px 13px; color: var(--alife-bubble-user-text); background: color-mix(in srgb, var(--alife-bubble-user-bg) 90%, transparent); }
+        .bubble { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+        button { border: 0; padding: 0; cursor: pointer; background: transparent; }
+        button:focus-visible { outline: 2px solid var(--alife-primary); }
+        .composer { z-index: 1; flex: none; }
         .composer-glass {
-            position: relative;
-            isolation: isolate;
             display: flex;
             align-items: center;
-            gap: 3px;
-            min-height: 42px;
-            padding: 3px 6px 3px 5px;
-            overflow: hidden;
-            border-style: solid;
-            border-width: 2px 1px 1px 1px;
-            border-color: var(--glass-border);
-            border-radius: 26px;
-            background-color: rgba(255, 255, 255, 0.04);
-            box-shadow: var(--glass-shadow);
-            backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
-            -webkit-backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
-            cursor: grab;
+            padding: 4px;
+            gap: 5px;
+            height: 43px;
+            background: var(--alife-glass);
+            backdrop-filter: blur(24px);
+            border: 1px solid var(--alife-border-strong);
+            border-radius: 16px;
             touch-action: none;
+            cursor: grab;
         }
-
-        .composer-glass.dragging,
-        .composer-glass.dragging textarea {
-            cursor: grabbing;
-        }
-
-        .composer-glass::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            z-index: 0;
-            border-radius: inherit;
-            background: var(--glass-bg);
-            pointer-events: none;
-        }
-
-        .composer-glass::after {
-            content: "";
-            position: absolute;
-            inset: 0;
-            z-index: 1;
-            border-radius: inherit;
-            background-image: linear-gradient(180deg,
-                rgba(255, 255, 255, 0.34) 0%,
-                rgba(255, 255, 255, 0.04) 18%,
-                transparent 42%,
-                transparent 84%,
-                rgba(115, 181, 229, 0.05) 100%);
-            box-shadow:
-                inset 0 2px 6px rgba(255, 255, 255, 0.50),
-                inset 0 -1px 3px rgba(255, 255, 255, 0.12),
-                inset 2px 0 4px rgba(255, 255, 255, 0.16),
-                inset -2px 0 4px rgba(255, 255, 255, 0.08);
-            pointer-events: none;
-        }
-
-        .composer-glass:focus-within {
-            box-shadow:
-                inset 0 0 0 2px rgba(43, 143, 220, 0.24),
-                var(--glass-shadow);
-        }
-
-        .composer-glass.recording {
-            box-shadow:
-                inset 0 0 0 2px rgba(210, 85, 96, 0.20),
-                var(--glass-shadow);
-        }
-
-        .composer-glass.error {
-            box-shadow:
-                inset 0 0 0 2px rgba(210, 85, 96, 0.35),
-                var(--glass-shadow);
-        }
-
-        .composer-glass > * {
-            position: relative;
-            z-index: 2;
-        }
-
-        .refraction {
-            position: absolute;
-            inset: 0;
-            z-index: 1;
-            overflow: hidden;
-            border-radius: inherit;
-            pointer-events: none;
-        }
-
-        .refraction span {
-            position: absolute;
-            top: 0;
-            left: 0;
-            animation-duration: 20s;
-            animation-timing-function: ease-in-out;
-            animation-iteration-count: infinite;
-        }
-
-        .refraction-blue {
-            width: 180%;
-            height: 220%;
-            background: radial-gradient(ellipse at 14% 4%, rgba(100, 180, 255, 0.22) 0%, transparent 34%);
-            animation-name: refraction-blue;
-        }
-
-        .refraction-violet {
-            width: 190%;
-            height: 220%;
-            background: radial-gradient(ellipse at 62% 100%, rgba(180, 140, 255, 0.16) 0%, transparent 36%);
-            animation-name: refraction-violet;
-        }
-
-        .refraction-rose {
-            width: 180%;
-            height: 200%;
-            background: radial-gradient(ellipse at 92% 12%, rgba(240, 150, 200, 0.13) 0%, transparent 30%);
-            animation-name: refraction-rose;
-        }
-
-        @keyframes refraction-blue {
-            0%, 100% { transform: translate(0, 0); }
-            33% { transform: translate(-25.777778%, -9.818182%); }
-            66% { transform: translate(-40.888889%, -39.272727%); }
-        }
-
-        @keyframes refraction-violet {
-            0%, 100% { transform: translate(-26.052632%, -54.545455%); }
-            33% { transform: translate(-3.789474%, -26.181818%); }
-            66% { transform: translate(-40.736842%, -6.545455%); }
-        }
-
-        @keyframes refraction-rose {
-            0%, 100% { transform: translate(-44.444444%, -5%); }
-            33% { transform: translate(-18.666667%, -44%); }
-            66% { transform: translate(-1.777778%, -17%); }
-        }
-
-        .grip {
-            flex: 0 0 auto;
+        .composer-glass:focus-within { border-color: var(--alife-primary); }
+        .composer-glass:is(.recording,.error) { border-color: var(--alife-error); }
+        .grip, .round-button {
+            flex: none;
             display: grid;
             place-items: center;
-            width: 30px;
-            height: 30px;
-            padding: 0;
-            border: 0;
-            border-radius: 50%;
-            background: transparent;
-            color: var(--accent-deep);
-            cursor: grab;
+            width: 33px;
+            height: 33px;
+            border-radius: 12px;
+            color: var(--alife-text-secondary);
             touch-action: none;
-            transition: background 0.16s ease, transform 0.12s ease;
         }
-
-        .grip:hover {
-            background: rgba(43, 143, 220, 0.12);
-        }
-
-        .grip:active {
-            cursor: grabbing;
-            transform: scale(0.96);
-        }
-
-        .grip svg {
-            width: 15px;
-            height: 15px;
-            pointer-events: none;
-        }
-
+        .grip { cursor: grab; color: var(--alife-primary); background: var(--alife-primary-bg); }
+        .dragging, .dragging textarea { cursor: grabbing; }
+        button svg { pointer-events: none; width: 19px; height: 19px; }
         textarea {
-            flex: 1 1 auto;
+            flex: 1;
             min-width: 0;
             height: 32px;
-            max-height: 32px;
-            margin: 0;
-            padding: 6px 2px;
-            overflow-y: auto;
+            padding: 5px;
+            font: inherit;
+            line-height: 22px;
+            color: inherit;
             border: 0;
-            border-radius: 0;
-            outline: none;
+            outline: 0;
             background: transparent;
-            color: var(--ink-strong);
-            font-size: 13px;
-            line-height: 20px;
             resize: none;
-            scrollbar-width: none;
-            user-select: text;
-            -webkit-user-select: text;
             touch-action: none;
+            scrollbar-width: none;
         }
-
-        textarea::-webkit-scrollbar {
-            width: 0;
-        }
-
-        textarea::placeholder {
-            color: var(--faint);
-        }
-
-        .round-button {
-            flex: 0 0 auto;
-            display: grid;
-            place-items: center;
-            width: 28px;
-            height: 28px;
-            margin-bottom: 0;
-            padding: 0;
-            border: 0;
-            border-radius: 50%;
-            background: transparent;
-            color: var(--muted);
-            cursor: pointer;
-            transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-        }
-
-        .round-button svg {
-            width: 13px;
-            height: 13px;
-            pointer-events: none;
-        }
-
-        .round-button:hover:not(:disabled) {
-            background: rgba(43, 143, 220, 0.12);
-            color: var(--accent-deep);
-        }
-
-        .round-button:disabled {
-            opacity: 0.40;
-            cursor: default;
-        }
-
-        .round-button.send {
-            color: #fff;
-            background: linear-gradient(180deg, #5fb4f5, #2f86d8);
-            box-shadow: 0 2px 8px rgba(28, 112, 190, 0.32);
-        }
-
-        .round-button.send:hover:not(:disabled) {
-            color: #fff;
-            background: linear-gradient(180deg, #74c1ff, #3a93e4);
-        }
-
-        .round-button.send:disabled {
-            color: rgba(255, 255, 255, 0.80);
-            background: rgba(120, 150, 180, 0.35);
-            box-shadow: none;
-        }
-
-        .round-button.voice.recording {
-            color: #fff;
-            background: var(--danger);
-            animation: mic-pulse 1.2s ease-in-out infinite;
-        }
-
-        @keyframes mic-pulse {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(210, 85, 96, 0.35); }
-            50% { box-shadow: 0 0 0 7px rgba(210, 85, 96, 0); }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            .history,
-            .history.closing,
-            .refraction span,
-            .round-button.voice.recording {
-                animation: none;
-            }
-        }
-
-        @media (prefers-color-scheme: dark) {
-            .row.user .bubble {
-                color: #f2f7ff;
-            }
-
-            .composer-glass::after {
-                background-image: linear-gradient(180deg,
-                    rgba(255, 255, 255, 0.16) 0%,
-                    rgba(255, 255, 255, 0.02) 18%,
-                    transparent 42%,
-                    transparent 84%,
-                    rgba(115, 181, 229, 0.05) 100%);
-                box-shadow:
-                    inset 0 2px 6px rgba(255, 255, 255, 0.14),
-                    inset 0 -1px 3px rgba(0, 0, 0, 0.18);
-            }
+        textarea::placeholder { color: var(--alife-text-tertiary); }
+        textarea::-webkit-scrollbar { display: none; }
+        button:disabled { opacity: .45; cursor: default; }
+        .send { background: var(--alife-action); color: var(--alife-text-inverse); }
+        .voice:hover:enabled { background: var(--alife-bg-hover); }
+        .voice.recording { background: var(--alife-error); color: var(--alife-text-inverse); }
+        @media (prefers-reduced-motion: no-preference) {
+            .history { transition: opacity .16s, transform .16s; }
+            .history.closing { opacity: 0; transform: translateY(8px); }
         }
     </style>
 </head>
@@ -634,11 +125,6 @@
 
     <section class="composer" id="composer">
         <div class="composer-glass" id="composerGlass">
-            <div class="refraction" aria-hidden="true">
-                <span class="refraction-rose"></span>
-                <span class="refraction-violet"></span>
-                <span class="refraction-blue"></span>
-            </div>
             <button class="grip" id="grip" type="button" title="点击收起聊天记录，拖动移动窗口" aria-label="收起聊天记录">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round">
@@ -647,7 +133,7 @@
                     <path d="M12 3a15 15 0 0 1 0 18a15 15 0 0 1 0-18Z"/>
                 </svg>
             </button>
-            <textarea id="input" rows="1" placeholder="说点什么… (Enter 发送)" spellcheck="false"></textarea>
+            <textarea id="input" rows="1" placeholder="说点什么…" spellcheck="false"></textarea>
             <button class="round-button voice" id="voice" type="button" title="点击开关识别，按住说话" aria-label="点击开关识别，按住说话" disabled>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round">
@@ -704,7 +190,7 @@
                 return '识别中…';
             if (notice)
                 return notice;
-            return voiceAvailable === false ? '输入消息…（语音不可用）' : '说点什么… (Enter 发送)';
+            return '发消息到世界群聊…';
         }
 
         function refreshPlaceholder() {
@@ -731,11 +217,11 @@
             return historyScroll.scrollHeight - historyScroll.scrollTop - historyScroll.clientHeight < 56;
         }
 
-        function avatarGradient(sender) {
+        function avatarTone(sender) {
             let hue = 0;
             for (const character of sender)
                 hue = (hue * 31 + character.codePointAt(0)) % 360;
-            return `linear-gradient(135deg, hsl(${hue} 68% 64%), hsl(${(hue + 24) % 360} 62% 48%))`;
+            return ['iris', 'mint', 'rose', 'gold'][hue % 4];
         }
 
         function render(state) {
@@ -766,9 +252,8 @@
                 const sender = message.sender || '世界';
                 if (message.fromUser === false) {
                     const avatar = document.createElement('div');
-                    avatar.className = 'avatar';
+                    avatar.className = 'avatar ' + avatarTone(sender);
                     avatar.textContent = [...sender][0] || '世';
-                    avatar.style.background = avatarGradient(sender);
                     row.append(avatar);
                 }
 
@@ -912,7 +397,7 @@
             drag = null;
             current.target.classList.remove('dragging');
             post({ type: 'drag_end' });
-            if (current.moved === false && current.onTap)
+            if (event.type === 'pointerup' && current.moved === false && current.onTap)
                 current.onTap();
         }
 
@@ -929,19 +414,6 @@
             beginDrag(event, composerGlass, fromTextarea ? () => inputElement.focus() : null);
         });
 
-        // 历史区只有文字气泡负责滚动，其余位置按下即拖动整个悬浮窗。
-        historyElement.addEventListener('pointerdown', event => {
-            if (event.target.closest('.bubble'))
-                return;
-            beginDrag(event, historyElement, null);
-        });
-
-        historyElement.addEventListener('touchstart', event => {
-            if (event.target.closest('.bubble'))
-                return;
-            event.preventDefault();
-        }, { passive: false });
-
         window.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id)
                 return;
@@ -957,7 +429,6 @@
         window.addEventListener('pointercancel', endDrag);
         gripButton.addEventListener('lostpointercapture', endDrag);
         composerGlass.addEventListener('lostpointercapture', endDrag);
-        historyElement.addEventListener('lostpointercapture', endDrag);
 
         bridge?.onMessage(message => {
             if (!message)

@@ -35,21 +35,24 @@ public abstract class GameTable
 
     public void Start(IReadOnlyList<TableSeat> players)
     {
-        seats = players.ToArray();
-        IsPaused = false;
-        foreach (TableSeat seat in seats)
-            seat.IsBriefed = false;
-
-        OnStart();
-        NotifyAll(StartNotice);
-        Commit();
+        lock (TableRooms.Gate)
+        {
+            if (TurnSeat != null)
+                return;
+            TableRooms.OnManualStart(this, players);
+            StartRoom(players.ToArray());
+        }
     }
     public void Stop()
     {
-        NotifyAll(StopNotice);
-        seats = [];
-        IsPaused = false;
-        Commit();
+        lock (TableRooms.Gate)
+        {
+            TableSeat[] activePlayers = TurnSeat == null ? [] : seats;
+            seats = [];
+            IsPaused = false;
+            Notify(activePlayers, StopNotice);
+            Commit();
+        }
     }
     public void Resume()
     {
@@ -59,6 +62,32 @@ public abstract class GameTable
     public int IndexOfCharacter(Character character)
     {
         return Array.FindIndex(seats, seat => seat.Character == character);
+    }
+
+    internal string? TryStart(IReadOnlyList<TableSeat> players)
+    {
+        lock (TableRooms.Gate)
+        {
+            if (IsPlaying || TableRooms.Reserved(this, players))
+                return "已有对局或房间，请先结束对局或退出等待房。";
+            StartRoom(players.ToArray());
+            return null;
+        }
+    }
+    internal void StartRoom(TableSeat[] players, string? roomName = null)
+    {
+        seats = players;
+        IsPaused = false;
+        foreach (TableSeat seat in seats)
+            seat.IsBriefed = false;
+
+        OnStart();
+        string notice = roomName == null ? StartNotice : $"[桌游] 「{roomName}」已满员。{StartNotice}";
+        TableSeat? first = TurnSeat;
+        // 先手 AI 一次接收开局和局面，避免两个请求互相打断。
+        openingNotice = first is { IsHuman: false } ? notice : null;
+        Notify(seats, notice, first);
+        Commit();
     }
 
     protected abstract TableSeat? ActiveSeat { get; }
@@ -75,13 +104,23 @@ public abstract class GameTable
     protected void Commit()
     {
         version++;
+        if (TurnSeat == null)
+            TableRooms.OnFinished(this);
         Changed?.Invoke();
         Kick();
     }
     protected void NotifyAll(string message)
     {
-        foreach (TableSeat seat in seats)
-            seat.ChatBot?.Poke(message);
+        Notify(seats, message);
+    }
+
+    static void Notify(TableSeat[] players, string message, TableSeat? except = null)
+    {
+        foreach (TableSeat seat in players)
+        {
+            if (seat != except)
+                seat.ChatBot?.Chat($"{ChatBot.PokeMessageTag}\n{message}");
+        }
     }
 
     void Kick()
@@ -111,14 +150,14 @@ public abstract class GameTable
             }
 
             bool acted = false;
-            for (int attempt = 0; attempt < MaxAiAttempts && acted == false && IsPlaying; attempt++)
+            for (int attempt = 0; attempt < MaxAiAttempts && acted == false && TurnSeat == seat; attempt++)
             {
                 int beforeVersion = version;
                 await AskAsync(seat);
                 acted = version != beforeVersion;
             }
 
-            if (acted == false && IsPlaying)
+            if (acted == false && TurnSeat == seat)
             {
                 IsPaused = true;
                 Changed?.Invoke();
@@ -128,10 +167,15 @@ public abstract class GameTable
     async Task AskAsync(TableSeat seat)
     {
         string message = seat.IsBriefed ? "" : Rules + "\n\n";
+        if (openingNotice != null)
+        {
+            message = $"{ChatBot.PokeMessageTag}\n{openingNotice}\n\n{message}";
+            openingNotice = null;
+        }
         try
         {
             using OccupationMarker thinkingMarker = seat.ChatBot!.LanguageModel!.GetThinkingRequester().Rent($"{seat.Name}正在进行对局");
-            await seat.ChatBot!.ChatAsync(message + DescribeTurn(seat), breakLast: false);
+            await seat.ChatBot!.ChatAsync(message + DescribeTurn(seat));
         }
         catch (Exception exception)
         {
@@ -141,6 +185,7 @@ public abstract class GameTable
     }
 
     TableSeat[] seats = [];
+    string? openingNotice;
     int version;
     bool driving;
     readonly object driveLock = new();

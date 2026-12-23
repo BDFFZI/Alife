@@ -53,7 +53,7 @@ AI 的生命而搭建！
 ## 🌟 功能列举 (Functions)
 
 - 🖥️ 双端客户端：同时支持 Windows 与 Android 两个平台，而且数据互通，插件互通，自由切换。
-- 🎭 桌宠交互：通用桌宠交互框架，默认使用 Live2D，可完全自定义，具备丰富交互，告别枯燥的对话框。
+- 🎭 桌宠交互：通用桌宠交互框架，可独立选择 Live2D 或视频桌宠模型，可完全自定义，具备丰富交互，告别枯燥的对话框。
 - 👁️ 深度视觉：拍照不怕没人分享，还会没事偷偷看主人，在你游戏工作的时候，陪你一起吐槽。
 - 🎙️ 语音对话：放下键盘，直接说话，基于神经网络的语音识别与流式合成，实现高品质通话级语音。
 - 🧠 长期记忆：稳定强大的记忆系统，超大虚拟上下文，所有记录均可溯源搜索，确保记住生活中的点滴。
@@ -71,7 +71,28 @@ AI 的生命而搭建！
 - 🃏 斗地主：和你的AI们一起玩斗地主。
 - 插件市场还有更多......
 
+### 桌宠控制与模型
+
+角色启用 **桌宠控制**，再选择一个桌宠模型：
+
+| 插件 ID | 角色模块 | 说明 |
+| --- | --- | --- |
+| `Alife.Function.DeskPet` | 桌宠控制 | 通用 `IDeskPet`、AI 动作、字幕与交互 |
+| `Alife.Function.DeskPet.Live2D` | Live2D 桌宠 | 保留原 Live2D 模型和角色设置 |
+| `Alife.Function.DeskPet.Video` | 视频桌宠 | 可替换的 WebM 视频角色包，[角色包格式](Sources/Alife.Function/Alife.Function.DeskPet.Video/Resources/VideoDeskPet/角色包说明.md) |
+
+两个模型插件都依赖桌宠控制 5.4.0 或更新版本，彼此不依赖，也不用一起安装。如果都安装了，一个角色只启用一个模型模块。
+
+**从旧版升级：** 同时更新桌宠控制和正在使用的模型插件。手动升级时，先退出使用桌宠的角色，将旧 DeskPet 插件目录完整替换为 5.4.0 或更新版本（不要覆盖合并旧文件），然后安装独立 Live2D 插件并重新编译插件。开发版从源码加载时，构建三个插件工程生成各自的 Razor 代码，清理核心旧的 Razor 生成缓存，再通过「系统管理 → 插件环境 → 重新编译所有插件」重载。旧的角色模块 ID、配置文件、Live2D 模型与窗口位置数据都保留，不必重建角色或搬移模型。若旧角色只启用了控制模块，又同时装了两种模型，请显式启用要用的模型。
+
+
 Alife 是全插件框架，并且完全支持自动开发，每个人都可以成为开发者，让你的 AI 来帮你释放想象力。
+
+### 游戏中心
+
+`Alife.Function.TableGame` 内置中国象棋和斗地主。每个角色仍可单独启用这两项功能，原有角色模块 ID 保持不变。
+
+从独立插件升级时，先卸载旧的 `Alife.Function.Xiangqi` 和 `Alife.Function.Doudizhu`，再更新游戏中心并重新编译插件。新旧插件同时加载会重复注册角色模块。
 
 ### 平台差异
 
@@ -172,6 +193,12 @@ Alife 是全插件框架，并且完全支持自动开发，每个人都可以�
 
 很高兴宣布一件事：Alife 框架本身已经成功 MCP 化啦，这绝对是一次革命性的生产力提升！
 
+### 无头运行与图形界面
+
+`Alife.Application` 的 `AddAlife` 默认使用无头模式。调用 `InitAlife` 后，角色模块可以在构造函数中获取共享的 `ChatMessageStatistics`。声明 `SystemMenu`、`SideBarItem` 或 `CharacterMenu` 的插件也可以在无头环境加载，菜单由图形客户端渲染。
+
+只有必须使用图形界面才能工作的插件才在 `manifest.json` 中声明 `"RequiresUI": true`。无头模式会跳过这些插件的环境安装、编译和加载。官方客户端通过 `AddAlifeClient` 启用图形模式。扩展聊天视图和输入工具的插件（如 `ChatWindow`）仍需引用 `Alife.Client`。
+
 ### 对于第三方 AIAgent
 
 打开 Alife，然后 <http://127.0.0.1:18765/mcp> 就是 alife-mcp 的服务地址。如果你不懂，没事，直接让你的 ai 接入这个 mcp 服务即可。
@@ -231,7 +258,7 @@ Sources/
 │   ├── Alife.Foundation/               # 基础设施：日志、配置、上下文、镜像
 │   ├── Alife.Framework/                # 核心功能：模块机制、系统服务（Models / Services / Utility）
 │   ├── Alife.PluginSystem/             # 插件机制：C# 编译、依赖解析、隔离加载，插件市场
-│   └── Alife.Application/              # 跨平台应用层：宿主抽象、界面基类、环境安装器、MCP 服务
+│   └── Alife.Application/              # 跨平台应用层：宿主抽象、菜单注册、对话统计、界面基类、环境安装器、MCP 服务
 │
 ├── Alife.Client/                       # 官方客户端
 │   ├── Alife.Client/                   # Blazor 共享界面（AntDesign）
@@ -263,7 +290,9 @@ Sources/
 │   │
 │   ├── Interaction/                    # 定制 AI 的交互方式
 │   │   ├── Auditory/                   # 听觉能力 — 采集麦克风音频，并使用 STT 模型向 AI 发送识别结果
-│   │   ├── DeskPet/                    # 桌宠交互 — 通过 WebView2 提供一个 AI 可控的 Live2D 身体
+│   │   ├── DeskPet/                    # 桌宠控制和通用 IDeskPet 接口
+│   │   ├── DeskPet.Live2D/             # 可选桌宠模型：Live2D
+│   │   ├── DeskPet.Video/              # 可选桌宠模型：视频桌宠
 │   │   ├── QChat/                      # QQ 聊天 — 接入 OneBot v11 协议，使其支持用 QQ 通讯
 │   │   ├── Speech/                     # 语音说话 — 接入 TTS 模型，将 AI 的文本输出实时转换为语音
 │   │   └── Vision/                      # 视觉感知 — 接入图像识别模型，窗口截图与窗口统计
@@ -280,11 +309,12 @@ Sources/
 │   │   └── Vision.OpenAI/              # 图像识别模型（OpenAI 协议）
 │   │
 │   └── Recreation/                     # 休闲娱乐插件
-│       ├── TableGame/                  # 桌游框架 — 桌游模块通用框架类
+│       ├── TableGame/                  # 游戏中心、桌游框架与内置游戏
+│       │   └── Games/
+│       │       ├── Xiangqi/            # 一起玩中国象棋
+│       │       └── Doudizhu/           # 一起玩斗地主
 │       ├── GameCompanion/              # 通用游戏陪玩 — 基于视觉与音频采集的通用游戏陪玩系统（仅 Windows）
-│       ├── McAgent/                    # 一起玩MC — 通过 Numen MCP 连接 Minecraft，让 AI 具备游戏陪玩能力
-│       ├── Xiangqi/                    # 一起玩中国象棋
-│       └── Doudizhu/                   # 一起玩斗地主
+│       └── McAgent/                    # 一起玩MC — 通过 Numen MCP 连接 Minecraft，让 AI 具备游戏陪玩能力
 
 Demos/                                  # 各功能独立示例工程（多为控制台程序）
 Tests/                                  # 功能测试工程

@@ -1,0 +1,318 @@
+@attribute [SystemMenu("插件环境", "api", 20, Closable = false)]
+@inject PluginContext PluginContext
+@implements IDisposable
+
+<div class="alife-pane-fill plugin-environment">
+    @* 标题栏 *@
+    <div class="alife-toolbar">
+        <Title Level="4" Style="margin: 0;">插件环境</Title>
+        <div class="environment-actions">
+            <Tooltip Title="清除并重新编译所有插件">
+                <Button Icon="@IconType.Outline.PlayCircle" OnClick="@(() => reload.RecompileAsync())">
+                    重新编译全部<span class="recompile-target">插件</span>
+                </Button>
+            </Tooltip>
+            <Tooltip Title="同步本地插件环境">
+                <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.Reload" OnClick="@(() => reload.SyncAsync())">
+                    同步环境
+                </Button>
+            </Tooltip>
+            <Tooltip Title="打开插件目录">
+                <Button Type="@ButtonType.Link" Icon="@IconType.Outline.FolderOpen"
+                        OnClick="@OpenPluginFolder"></Button>
+            </Tooltip>
+        </div>
+    </div>
+
+    @* 内容区 *@
+    <div class="alife-split-view" style="flex: 1;">
+        @* 左侧插件列表 *@
+        <div class="plugin-directory @(browsing ? "browsing" : null)">
+            @if (selectedPluginId == null)
+            {
+                <div style="padding: 24px; text-align: center;">
+                    <Empty Description="@("暂无已安装插件")"/>
+                </div>
+            }
+            else
+            {
+                <button class="plugin-picker" type="button" aria-expanded="@(browsing ? "true" : "false")"
+                        @onclick="ToggleDirectory">
+                    @PluginLabel(selectedPluginId)
+                    <Icon Type="@(browsing ? IconType.Outline.Up : IconType.Outline.Down)"/>
+                </button>
+                <div class="plugin-list">
+                    <input type="search" class="ant-input" aria-label="搜索已安装插件" placeholder="搜索已安装插件"
+                           @bind="search" @bind:event="oninput"/>
+                    @{
+                        string[] matches = search.Length == 0 ? allPluginIds :
+                            allPluginIds.Where(id => id.Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    }
+                    @if (matches.Length > 0)
+                    {
+                        <Menu Mode="MenuMode.Inline" SelectedKeys="@selectedKeys" OnMenuItemClicked="item => SelectPlugin(item.Key)">
+                            @foreach (string pluginId in matches)
+                            {
+                                <MenuItem @key="pluginId" Key="@pluginId">@PluginLabel(pluginId)</MenuItem>
+                            }
+                        </Menu>
+                    }
+                    else
+                    {
+                        <Empty Description="@("未找到匹配的插件")"/>
+                    }
+                </div>
+            }
+        </div>
+
+        @* 右侧详情 *@
+        <div class="plugin-details">
+            @if (selectedPluginId == null)
+            {
+                <div
+                    style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; opacity: 0.6;">
+                    <Icon Type="@IconType.Outline.Appstore" Style="font-size: 48px; margin-bottom: 16px;"/>
+                    <AntDesign.Text Style="font-size: 14px;">选择插件查看版本和依赖</AntDesign.Text>
+                </div>
+            }
+            else
+            {
+                <Title Level="4" Style="margin-bottom: 16px; overflow-wrap: anywhere;">@selectedPluginId</Title>
+
+                <Descriptions Bordered Column="1" Size="@DescriptionsSize.Small" Style="margin-bottom: 16px;">
+                    <DescriptionsItem Title="版本">
+                        <Text Code>@currentManifest.Version</Text>
+                    </DescriptionsItem>
+                    <DescriptionsItem Title="加载状态">
+                        @if (IsPluginLoaded(selectedPluginId))
+                        {
+                            <Tag Color="@("green")">已加载</Tag>
+                        }
+                        else
+                        {
+                            <Tag Color="@("red")">未加载</Tag>
+                        }
+                    </DescriptionsItem>
+                    <DescriptionsItem Title="功能依赖">
+                        @if (currentManifest.Dependencies == null || currentManifest.Dependencies.Count == 0)
+                        {
+                            <AntDesign.Text Type="@TextElementType.Secondary">无功能依赖</AntDesign.Text>
+                        }
+                        else
+                        {
+                            <div style="display: flex; flex-direction: column; gap: 4px;">
+                                @foreach (var dep in currentManifest.Dependencies)
+                                {
+                                    <div>
+                                        <Tag>@dep.Key</Tag>
+                                        @if (!string.IsNullOrEmpty(dep.Value))
+                                        {
+                                            <AntDesign.Text Code Style="font-size: 12px;">@dep.Value</AntDesign.Text>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </DescriptionsItem>
+                    <DescriptionsItem Title="环境依赖">
+                        @if (currentManifest.Environments == null || currentManifest.Environments.Count == 0)
+                        {
+                            <AntDesign.Text Type="@TextElementType.Secondary">无环境依赖</AntDesign.Text>
+                        }
+                        else
+                        {
+                            <div style="display: flex; flex-direction: column; gap: 8px;">
+                                @foreach (var env in currentManifest.Environments)
+                                {
+                                    <div>
+                                        <Tag Color="@("blue")">@env.Key</Tag>
+                                        <div
+                                            style="margin-top: 4px; padding: 8px; background: var(--alife-bg-subtle); border-radius: 4px; font-family: monospace; font-size: 12px;">
+                                            @foreach (var kv in env.Value)
+                                            {
+                                                <div>@(string.IsNullOrEmpty(kv.Value) ? kv.Key : $"{kv.Key}{kv.Value}")</div>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </DescriptionsItem>
+                </Descriptions>
+
+                <Flex Gap="@("8")" Style="margin-top: 16px;">
+                    <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.Reload" OnClick="@(() => reload.ReloadAsync(selectedPluginId))">
+                        重载此插件
+                    </Button>
+                    <Tooltip Title="打开此插件的文件夹">
+                        <Button Icon="@IconType.Outline.FolderOpen" OnClick="@OpenCurrentPluginFolder"></Button>
+                    </Tooltip>
+                </Flex>
+            }
+        </div>
+    </div>
+</div>
+
+<PluginOperationUI @ref="reload"/>
+
+<style>
+    .environment-actions, .plugin-label { display: flex; align-items: center; gap: 12px; }
+    .plugin-label { flex: 1; min-width: 0; white-space: nowrap; }
+    .plugin-label-text { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+    .plugin-directory { flex: 0 0 360px; display: flex; flex-direction: column; }
+    .plugin-list { min-height: 0; display: flex; flex-direction: column; }
+    .plugin-list .ant-menu { overflow-y: auto; }
+    .plugin-picker, .plugin-directory:not(.browsing) input { display: none; }
+    .plugin-list input { flex: none; margin: 8px 10px; width: calc(100% - 20px); height: 38px; }
+    .plugin-details { flex: 1; min-width: 0; padding: 24px; overflow-wrap: anywhere; }
+    .alife-split-view > .plugin-details { overflow-y: auto; }
+    .plugin-details .ant-tag { white-space: normal; }
+    @@media (max-width: 840px) {
+        .plugin-environment .alife-toolbar { padding-block: 10px; }
+        .plugin-environment .alife-toolbar h4, .plugin-details h4.ant-typography { display: none; }
+        .environment-actions { flex: 1; justify-content: flex-end; gap: 6px; }
+        .environment-actions .ant-btn { padding-inline: 8px; }
+        .plugin-environment .alife-split-view > .plugin-directory { flex: none; max-height: none; }
+        .plugin-environment .alife-split-view > .plugin-directory.browsing { flex: 1; }
+        .plugin-picker {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            min-height: 46px;
+            color: var(--alife-text);
+            background: transparent;
+            border: 0;
+            cursor: pointer;
+            text-align: left;
+        }
+        .plugin-picker .plugin-label { font-weight: 500; }
+        .plugin-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
+        .plugin-list .ant-menu-inline .ant-menu-item { height: auto; min-height: 44px; padding-block: 8px; }
+        .plugin-directory:not(.browsing) .plugin-list, .plugin-directory.browsing + .plugin-details { display: none; }
+        .plugin-list input { margin-top: 0; }
+        .plugin-details { padding: 14px; }
+        .plugin-details .ant-descriptions-bordered .ant-descriptions-item-label,
+        .plugin-details .ant-descriptions-bordered .ant-descriptions-item-content { padding: 12px; }
+        .plugin-details .ant-descriptions-item-label { white-space: nowrap; width: 1%; }
+    }
+    @@media (max-width: 450px) {
+        .environment-actions .recompile-target { display: none; }
+        .environment-actions .ant-btn { font-size: 13px; padding-inline: 5px; }
+        .environment-actions .ant-btn .anticon + span { margin-left: 4px; }
+    }
+    @@media (max-width: 380px) {
+        .environment-actions .ant-btn:not(.ant-btn-link) .anticon { display: none; }
+    }
+    @@media (max-height: 340px) {
+        .plugin-environment:has(.browsing) .alife-toolbar { display: none; }
+    }
+    .plugin-status-icon {
+        position: relative;
+        display: flex;
+        flex: none;
+    }
+
+    .plugin-status-icon .status-dot {
+        position: absolute;
+        right: -3px;
+        bottom: -3px;
+        background: currentColor;
+        box-shadow: 0 0 0 1px var(--alife-bg-container), 0 0 6px color-mix(in srgb, currentColor 65%, transparent);
+    }
+</style>
+
+@code {
+    string[] allPluginIds = [];
+    bool browsing;
+    string search = "";
+    string? selectedPluginId;
+    PluginManifest currentManifest;
+    string[] selectedKeys = [];
+    PluginOperationUI reload = null!;
+
+    protected override void OnInitialized()
+    {
+        PluginContext.PluginEnvironmentSynced += OnPluginEnvironmentSynced;
+        OnPluginEnvironmentSynced(default);
+    }
+
+    public void Dispose()
+    {
+        PluginContext.PluginEnvironmentSynced -= OnPluginEnvironmentSynced;
+    }
+
+    void OnPluginEnvironmentSynced(PluginSyncReport obj)
+    {
+        InvokeAsync(() => {
+            LoadPlugins();
+            StateHasChanged();
+        });
+    }
+
+    void LoadPlugins()
+    {
+        IReadOnlyDictionary<string, PluginManifest> plugins = PluginContext.AllPluginManifests;
+        allPluginIds = plugins.Keys.OrderBy(id => id).ToArray();
+        SelectPlugin(selectedPluginId != null && plugins.ContainsKey(selectedPluginId)
+            ? selectedPluginId : allPluginIds.FirstOrDefault());
+    }
+
+    void ToggleDirectory()
+    {
+        browsing = !browsing;
+        search = "";
+    }
+
+    void SelectPlugin(string? pluginId)
+    {
+        browsing = false;
+        search = "";
+        selectedPluginId = pluginId;
+        selectedKeys = pluginId == null ? [] : [pluginId];
+        if (pluginId != null)
+            currentManifest = PluginContext.AllPluginManifests[pluginId];
+    }
+
+    RenderFragment PluginLabel(string pluginId)
+    {
+        bool loaded = IsPluginLoaded(pluginId);
+        string status = loaded ? "已加载" : "未加载";
+        int nameStart = pluginId.LastIndexOf('.') + 1;
+        return @<span class="plugin-label">
+            <span class="plugin-status-icon" role="img" aria-label="@status" title="@status">
+                <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".8">
+                    <rect x="1.5" y="1.5" width="6" height="6" rx="1.2"/>
+                    <rect x="10.5" y="1.5" width="6" height="6" rx="1.2"/>
+                    <rect x="1.5" y="10.5" width="6" height="6" rx="1.2"/>
+                    <rect x="10.5" y="10.5" width="6" height="6" rx="1.2"/>
+                </svg>
+                <span class="status-dot" style="color: @(loaded ? "var(--alife-success)" : "var(--alife-error)");"></span>
+            </span>
+            <span class="plugin-label-text" title="@pluginId">@(pluginId[..nameStart])<wbr/>@(pluginId[nameStart..])</span>
+        </span>;
+    }
+
+    bool IsPluginLoaded(string pluginId)
+    {
+        return PluginContext.CurrentPluginLoadContexts.ContainsKey(pluginId);
+    }
+
+    void OpenPluginFolder()
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+            FileName = PluginContext.PluginRootDirectory,
+            UseShellExecute = true
+        });
+    }
+
+    void OpenCurrentPluginFolder()
+    {
+        if (selectedPluginId == null) return;
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+            FileName = PluginContext.GetPluginDirectoryPath(selectedPluginId),
+            UseShellExecute = true
+        });
+    }
+
+}

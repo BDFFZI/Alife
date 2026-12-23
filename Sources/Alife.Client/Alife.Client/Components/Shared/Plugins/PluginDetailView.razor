@@ -3,14 +3,15 @@
 @inject INotificationService NotificationService
 @implements IDisposable
 
-<ErrorWindowUI @bind-Value="@operException"/>
+<PluginOperationUI @ref="operation"/>
 
 <div style="display: flex; flex-direction: column; height: 100%;">
     @* 页头 *@
-    <div style="flex-shrink: 0; background: var(--alife-bg-subtle); padding: 24px; border-radius: 8px; border: 1px solid var(--alife-border);">
-        <Flex Align="FlexAlign.Start">
-            <div>
-                <Flex Align="FlexAlign.Center" Gap="@("12")">
+    <div style="flex-shrink: 0; background: var(--alife-bg-subtle); padding: clamp(14px, 3vw, 24px); border-radius: var(--alife-radius-lg); overflow-wrap: anywhere; border: 1px solid var(--alife-border);">
+        <Flex Align="FlexAlign.Start" Gap="@("16")">
+            <PluginGlyphUI Package="@PluginPackage"/>
+            <div style="min-width: 0;">
+                <Flex Align="FlexAlign.Center" Gap="@("12")" Style="flex-wrap: wrap;">
                     <Title Level="3" Style="margin: 0;">@PluginPackage.Name</Title>
                     @if (isInstalled)
                     {
@@ -26,7 +27,7 @@
                 @if (!string.IsNullOrEmpty(PluginPackage.Author))
                 {
                     <span
-                        style="margin-top: 2px; display: block; color: var(--alife-text-tertiary); font-size: 14px;">作者: @PluginPackage.Author</span>
+                        style="margin-top: 2px; display: block; color: var(--alife-text-tertiary); font-size: 14px;">作者 · @PluginPackage.Author</span>
                 }
                 @if (PluginPackage.Tags != null && PluginPackage.Tags.Count > 0)
                 {
@@ -93,7 +94,7 @@
             }
             <Button Type="@(IsInCart ? ButtonType.Primary : ButtonType.Default)" OnClick="@ToggleCart">
                 <WrenchIcon/>
-                @(isInCart ? "移出插件操作" : "加入插件操作")
+                @(isInCart ? "移出批量操作" : "加入批量操作")
             </Button>
         </Flex>
     </div>
@@ -174,13 +175,13 @@
     bool isInstalled;
     bool hasUpdate;
     bool isInCart;
-    bool isOperating;
+    PluginOperationUI operation = null!;
+    bool isOperating => operation?.IsRunning == true;
     bool isRefreshingLive;
     bool isDisposed;
     string? installedVersion;
     string? latestVersion;
     string? lastLivePluginId;
-    Exception? operException;
     PluginDiscussion? discussion;
     readonly CancellationTokenSource liveCancellation = new();
 
@@ -262,55 +263,24 @@
             _ = NotificationService.Warning(new NotificationConfig { Message = "没有兼容当前客户端的版本" });
             return Task.CompletedTask;
         }
-        return RunOperation($"已安装 {PluginPackage.Name}", () =>
-            PluginSystem.InstallPlugins([new KeyValuePair<PluginPackage, string>(PluginPackage, latestVersion)]));
+        return InstallAsync(latestVersion, $"已安装 {PluginPackage.Name}");
     }
 
-    Task UpgradeLatest()
+    Task UpgradeLatest() => InstallAsync(latestVersion!, $"已升级 {PluginPackage.Name} 到 v{latestVersion}");
+
+    Task Reinstall() => InstallAsync(installedVersion!, $"已重装 {PluginPackage.Name} v{installedVersion}");
+
+    Task InstallVersion(string version) => InstallAsync(version, $"已切换到版本 {version}");
+
+    async Task InstallAsync(string version, string message)
     {
-        if (latestVersion == null)
-            return Task.CompletedTask;
-        return RunOperation($"已升级 {PluginPackage.Name} 到 v{latestVersion}", () =>
-            PluginSystem.InstallPlugins([new KeyValuePair<PluginPackage, string>(PluginPackage, latestVersion)]));
+        await operation.InstallAsync([new(PluginPackage, version)], message);
+        RefreshState();
     }
 
-    Task Uninstall() => RunOperation($"已卸载 {PluginPackage.Name}", () =>
-        PluginSystem.UninstallPlugins([PluginPackage]));
-
-    Task Reinstall()
+    async Task Uninstall()
     {
-        if (installedVersion == null)
-            return Task.CompletedTask;
-        return RunOperation($"已重装 {PluginPackage.Name} v{installedVersion}", () =>
-            PluginSystem.InstallPlugins([new KeyValuePair<PluginPackage, string>(PluginPackage, installedVersion)]));
-    }
-
-    Task InstallVersion(string version) => RunOperation($"已切换到版本 {version}", () =>
-        PluginSystem.InstallPlugins([new KeyValuePair<PluginPackage, string>(PluginPackage, version)]));
-
-    async Task RunOperation(string successMessage, Func<Task> operation)
-    {
-        if (isOperating)
-            return;
-
-        isOperating = true;
-        operException = null;
-        StateHasChanged();
-
-        try
-        {
-            await Task.Run(operation);
-            _ = NotificationService.Success(new NotificationConfig { Message = successMessage });
-        }
-        catch (Exception ex)
-        {
-            operException = ex;
-        }
-        finally
-        {
-            isOperating = false;
-            RefreshState();
-            StateHasChanged();
-        }
+        await operation.UninstallAsync([PluginPackage]);
+        RefreshState();
     }
 }

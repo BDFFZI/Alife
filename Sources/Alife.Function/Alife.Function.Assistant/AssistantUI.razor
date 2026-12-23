@@ -1,0 +1,507 @@
+@namespace Alife.Function.Assistant
+@using System
+@using System.Linq
+@using System.Threading.Tasks
+@using System.Text.RegularExpressions
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using AntDesign
+@using Alife.Framework
+@using Alife.Foundation
+@attribute [SideBarItem]
+@implements IAsyncDisposable
+@inject IServiceProvider Services
+@inject CharacterSystem Characters
+@inject ChatActivitySystem Activities
+@inject ModuleSystem Modules
+@inject IAlifeApplication Application
+@inject StorageSystem Storage
+@inject ConfigurationSystem Configurations
+@inject NavigationManager Navigation
+@inject PluginSystem Plugins
+
+<Tooltip Title="Alife 小助手" Placement="Placement.Right">
+    <button type="button" class="alife-rail-item support-entry @(visible ? "active" : "")"
+            aria-label="Alife 小助手" @onclick="Open">
+        @AssistantIcon
+    </button>
+</Tooltip>
+
+<Drawer Visible="@visible" OnClose="@Close" Placement="@DrawerPlacement.Right" Title="@("Alife 小助手")"
+        Width="min(620px, 100vw)" BodyStyle="padding:0;overflow:hidden">
+    <div class="support-chat">
+        <div class="support-bar">
+            <button @onclick="() => preview = !preview" aria-expanded="@preview">
+                <Icon Type="info-circle"/> @(preview ? "返回聊天" : "关于小助手")
+            </button>
+            <button disabled="@(starting || busy)" @onclick="ResetAsync"><Icon Type="plus"/> 新对话</button>
+        </div>
+        @if (preview)
+        {
+            <div class="support-profile">
+                <h3>我能帮你做什么？</h3>
+                <p>你可以直接问我怎么用 Alife。想让我查设置、装插件或运行脚本，请在新对话里勾选「允许操作设备」。</p>
+                <details>
+                    <summary>查看我的人设</summary>
+                    <p>@AssistantService.Prompt</p>
+                </details>
+                <h3>我用到的插件</h3>
+                @foreach (AssistantService.Tool tool in AssistantService.Tools)
+                {
+                    (string status, string? tip) = assistant.Describe(tool);
+                    <div class="support-tool">
+                        <div>@tool.Name<small>Alife.Function.@(tool.Plugin)</small>
+                            @if (tip != null)
+                            {
+                                <small>@tip</small>
+                            }
+                        </div>
+                        <span class="@(tip != null ? "support-alert" : "")">@status</span>
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="support-body">
+                @if (messages.Length == 0)
+                {
+                    <div class="support-welcome">
+                        <div class="support-symbol">@AssistantIcon</div>
+                        <h2>嗨，今天想聊点什么？</h2>
+                        <p>遇到困难，或是有个新点子？我陪你一起看看。</p>
+                        <div class="support-examples">
+                            @foreach (AssistantTask task in AssistantTask.All)
+                            {
+                                <button @onclick="() => SelectTask(task)" disabled="@starting" aria-pressed="@(selectedTask == task ? "true" : "false")">
+                                    <span><Icon Type="@task.Icon"/></span>@task.Title<Icon Type="right"/>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="support-feed" role="log">
+                        @for (int index = 0; index < messages.Length; index++)
+                        {
+                            ChatMessage message = messages[index];
+                            string body = message.IsUser ? message.Content : CleanReply(message.Content);
+                            int split = review != null && message.IsUser == false ? body.IndexOf(MemoryReview.Marker, StringComparison.Ordinal) : -1;
+                            if (split >= 0)
+                                body = body[..split].TrimEnd();
+                            if (IsToolResult(message))
+                                continue;
+                            if (message.IsUser == false && index + 1 < messages.Length && IsToolResult(messages[index + 1]))
+                            {
+                                <details @key="message"><summary>查看处理过程</summary><div class="support-bubble">@body</div></details>
+                            }
+                            else if (body.Length != 0 || message.IsInputting)
+                            {
+                                <div class="support-bubble @(message.IsUser ? "mine" : "")" @key="message">@(body.Length > 0 ? body : "正在处理…")</div>
+                            }
+                        }
+                        @if (review?.BackupPath != null)
+                        {
+                            <div class="support-bubble">已更新@(review.CharacterName)的当前记忆。原始存档未改动。请等角色正常回复一次，让持久记忆插件保存更新。<details><summary>查看备份位置</summary>@review.BackupPath</details></div>
+                        }
+                        else if (review?.Error != null)
+                        {
+                            <div role="alert" class="support-alert">@review.Error</div>
+                        }
+                        else if (review?.Changes.Count > 0 && busy == false)
+                        {
+                            <section class="support-review">
+                                <strong>给@(review.CharacterName)的修改建议</strong>
+                                @foreach (MemoryReview.Change change in review.Changes)
+                                {
+                                    <div class="support-diff">
+                                        <small>@change.Title.TrimEnd()</small>
+                                        <b>原来</b><div>@change.Before</div>
+                                        <b>改成</b><div>@change.After</div>
+                                    </div>
+                                }
+                                <p>确认后先备份，再更新当前对话中的记忆。原始存档会保留。</p>
+                                <button disabled="@starting" @onclick="ApplyAsync">确认修改 @review.Changes.Count 条</button>
+                                <button disabled="@starting" @onclick="review.Changes.Clear">先不改</button>
+                            </section>
+                        }
+                    </div>
+                }
+            </div>
+            <div class="support-bottom">
+                @if (assistant.HasModel == false)
+                {
+                    <button class="support-alert" @onclick="() => preview = true">还不能聊天，点这里看看需要装什么</button>
+                }
+                @if (error != null)
+                {
+                    <div class="support-alert" role="alert">@error</div>
+                }
+                @if (selectedTask == AssistantTask.Memory && assistant.Activity == null)
+                {
+                    <div class="support-directions">
+                        @foreach ((string title, string direction) in Directions)
+                        {
+                            <button aria-pressed="@(directions.Contains(direction) ? "true" : "false")" disabled="@starting"
+                                    @onclick="() => ToggleDirection(direction)">@title</button>
+                        }
+                    </div>
+                    <small>发送时会把所选角色的存档摘要交给模型分析。你可以补充要求，确认后才会修改。</small>
+                }
+                <div class="support-options">
+                    @if (selectedTask == AssistantTask.Memory && assistant.Activity == null)
+                    {
+                        <select aria-label="选择角色" @bind="targetName" disabled="@starting">
+                            <option value="">选择已启动的角色</option>
+                            @foreach (ChatActivity activity in Activities.GetAllChatActivities())
+                            {
+                                <option value="@activity.Character.Name">@activity.Character.Name</option>
+                            }
+                        </select>
+                    }
+                    else if (character != null)
+                    {
+                        <span><Icon Type="user"/> @character.Name</span>
+                    }
+                    @if (selectedTask != AssistantTask.Memory)
+                    {
+                        <select @bind="moduleId" aria-label="想问哪个功能" disabled="@(starting || busy)">
+                            <option value="">选择功能（可选）</option>
+                            @foreach ((string id, string name) in moduleOptions)
+                            {
+                                <option value="@id">@name</option>
+                            }
+                        </select>
+                    }
+                    @if (selectedTask != AssistantTask.Memory && (assistant.Activity == null || allowOperations))
+                    {
+                        <label>
+                            <input type="checkbox" @bind="allowOperations" disabled="@(starting || assistant.Activity != null)"/>允许操作设备
+                        </label>
+                    }
+                </div>
+                @if (allowOperations && selectedTask != AssistantTask.Memory && assistant.Activity == null)
+                {
+                    <small>本次对话中，小助手可以改设置、读写文件和运行脚本。</small>
+                }
+                <form @onsubmit="SendAsync" @onsubmit:preventDefault>
+                    <input aria-label="咨询内容" placeholder="在这里问我吧…" autocomplete="off" @bind="draft" @bind:event="oninput" disabled="@starting" />
+                    @if (busy)
+                    {
+                        <button type="button" aria-label="停止" @onclick="Stop"><Icon Type="pause"/></button>
+                    }
+                    else
+                    {
+                        <button type="submit" aria-label="发送" disabled="@(starting || assistant.HasModel == false || string.IsNullOrWhiteSpace(draft))">
+                            <Icon Type="@(starting ? "loading" : "arrow-up")"/>
+                        </button>
+                    }
+                </form>
+            </div>
+        }
+    </div>
+</Drawer>
+
+<style>
+    .support-entry { background:transparent; border:0; padding:0; }
+    .support-chat { height:100%; display:flex; flex-direction:column; color:var(--alife-text); background:var(--alife-bg-container); }
+    .support-chat button { border:0; background:transparent; color:inherit; cursor:pointer; padding:0; }
+    .support-chat button:disabled { cursor:default; opacity:.5; }
+    .support-bar, .support-tool, .support-options, .support-chat form { display:flex; align-items:center; gap:10px; }
+    .support-bar, .support-tool { justify-content:space-between; border-bottom:1px solid var(--alife-border); padding:12px 0; }
+    .support-bar { padding:12px 20px; color:var(--alife-text-secondary); }
+    .support-bar button:hover { color:var(--alife-primary-text); }
+    .support-chat .support-alert { color:var(--alife-warning); font-size:13px; overflow-wrap:anywhere; }
+    .support-chat summary { cursor:pointer; color:var(--alife-text-secondary); font-size:13px; }
+    .support-profile details { margin:0 0 22px; }
+    .support-profile summary { color:var(--alife-primary-text); margin-bottom:8px; }
+    .support-profile, .support-body { overflow:auto; flex:1; min-height:0; padding:20px; }
+    .support-profile h3, .support-welcome h2 { color:inherit; font-weight:600; margin:0 0 8px; }
+    .support-chat p { white-space:pre-line; line-height:1.8; color:var(--alife-text-secondary); margin:0 0 24px; }
+    .support-tool small { display:block; color:var(--alife-text-tertiary); overflow-wrap:anywhere; }
+    .support-tool span { flex:none; color:var(--alife-primary-text); }
+    .support-body { display:flex; flex-direction:column; background:linear-gradient(var(--alife-primary-bg),var(--alife-bg-layout) 56%); }
+    .support-body:has(.support-feed) { flex-direction:column-reverse; }
+    .support-welcome { width:min(100%,410px); margin:auto; flex:none; text-align:center; text-wrap:balance; }
+    .support-symbol { display:flex; justify-content:center; color:var(--alife-primary-text); font-size:48px; margin-bottom:14px; }
+    .support-welcome h2 { font-size:clamp(20px,4vw,25px); }
+    .support-examples { padding:4px 18px; background:var(--alife-bg-container); border-radius:20px; box-shadow:var(--alife-shadow-card); }
+    .support-examples button { width:100%; display:flex; align-items:center; gap:12px; font-size:15px; padding:12px 0; }
+    .support-examples button + button { border-top:1px solid var(--alife-border); }
+    .support-examples button:hover, .support-chat button[aria-pressed="true"] { color:var(--alife-primary-text); font-weight:600; }
+    .support-directions { display:flex; flex-wrap:wrap; gap:8px; }
+    .support-directions button { background:var(--alife-bg-subtle); border-radius:20px; padding:5px 11px; font-size:13px; }
+    .support-directions button[aria-pressed="true"] { background:var(--alife-primary-bg); }
+    .support-review { background:var(--alife-bg-container); padding:16px; border-radius:var(--alife-radius); overflow-wrap:anywhere; }
+    .support-review p { margin:12px 0; font-size:13px; }
+    .support-review button { padding:8px 14px; border-radius:var(--alife-radius-sm); }
+    .support-review button:first-of-type { background:var(--alife-primary); color:var(--alife-text-inverse); }
+    .support-diff { border-top:1px solid var(--alife-border); padding:12px 0; margin-top:12px; }
+    .support-diff div { white-space:pre-wrap; }
+    .support-diff b { display:block; font-size:13px; color:var(--alife-primary-text); margin:6px 0; }
+    .support-examples button > span:first-child { display:grid; place-items:center; color:var(--alife-primary-text); background:var(--alife-primary-bg); width:32px; height:32px; border-radius:11px; font-size:17px; }
+    .support-examples button > .anticon { color:var(--alife-text-tertiary); margin-left:auto; font-size:12px; }
+    .support-feed { flex:none; display:flex; flex-direction:column; gap:16px; margin-bottom:auto; }
+    .support-bubble { align-self:flex-start; padding:12px 16px; border-radius:4px 16px 16px; max-width:92%; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; background:var(--alife-bubble-ai-bg); color:var(--alife-bubble-ai-text); }
+    .support-bubble.mine { align-self:flex-end; background:var(--alife-bubble-user-bg); color:var(--alife-bubble-user-text); border-radius:16px 4px 16px 16px; }
+    .support-bottom { padding:14px 20px 18px; display:grid; gap:10px; max-height:50%; overflow:auto; }
+    .support-options { flex-wrap:wrap; color:var(--alife-text-secondary); font-size:13px; }
+    .support-options span { max-width:100%; overflow-wrap:anywhere; }
+    .support-options select { max-width:150px; color:inherit; background:var(--alife-bg-subtle); border:0; padding:5px 8px; border-radius:var(--alife-radius-sm); }
+    .support-options label { display:flex; align-items:center; gap:5px; margin-left:auto; }
+    .support-chat form { padding:8px; border-radius:var(--alife-radius-lg); border:1px solid var(--alife-border); }
+    .support-chat form:focus-within { border-color:var(--alife-primary); }
+    .support-chat form input { flex:1; min-width:0; border:0; outline:none; background:transparent; color:inherit; padding:0 6px; font-size:15px; }
+    .support-chat form button { flex:none; border-radius:11px; background:var(--alife-primary); color:var(--alife-text-inverse); font-size:18px; width:36px; height:36px; }
+    @@media(max-width:480px) {
+        .support-examples button { padding:8px 0; }
+        .support-bar, .support-bottom { padding:12px; }
+        .support-options { gap:6px; }
+    }
+</style>
+
+@code {
+    static readonly RenderFragment AssistantIcon =
+        @<svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <rect x="3" y="6" width="18" height="15" rx="6"/>
+            <path d="M12 3v3M8.5 11v1.5m7-1.5v1.5M9.5 16q2.5 2 5 0"/>
+            <circle cx="12" cy="2.8" r="1.6" fill="currentColor" stroke="none"/>
+        </svg>;
+
+    static readonly (string Title, string Direction)[] Directions = [
+        ("合并重复内容", "精炼"), ("纠正过时信息", "纠错"), ("让记忆更短", "精简")
+    ];
+
+    readonly System.Collections.Generic.HashSet<string> directions = [];
+    AssistantTask? selectedTask;
+    MemoryReview? review;
+    ChatMessage? reviewedMessage;
+    string targetName = "";
+    AssistantService assistant = null!;
+    Character? character;
+    ChatMessage[] messages = [];
+    (string Id, string Name)[] moduleOptions = [];
+    string moduleId = "";
+    string draft = "";
+    string? error;
+    bool visible;
+    bool preview;
+    bool starting;
+    bool busy;
+    bool allowOperations;
+    bool disposed;
+    int pendingRefresh;
+
+    protected override void OnInitialized()
+    {
+        assistant = new(Services, Modules, Application, Storage, Characters, Configurations);
+        assistant.Statistics.MessageChanged += OnMessageChanged;
+        assistant.Statistics.ChatExceptionThrew += OnError;
+        Plugins.PluginSynced += OnPluginsChanged;
+    }
+
+    void Open()
+    {
+        visible = true;
+        if (review == null)
+        {
+            string path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
+            Character? selected = path.StartsWith("agent/", StringComparison.Ordinal)
+                ? Characters.GetAllCharacters().FirstOrDefault(item => item.Name == Uri.UnescapeDataString(path[6..]))
+                : null;
+            if (character != selected)
+                moduleId = "";
+            character = selected;
+            targetName = character?.Name ?? "";
+        }
+        LoadModules();
+        Refresh();
+        if (busy)
+            OnMessageChanged("");
+    }
+
+    void Close()
+    {
+        visible = false;
+        preview = false;
+    }
+
+    void Refresh()
+    {
+        messages = assistant.GetMessages();
+        busy = assistant.Activity?.ChatBot.IsChatOccupied == true || messages.LastOrDefault()?.IsInputting == true;
+        if (review != null && review.BackupPath == null && busy == false &&
+            messages.LastOrDefault() is { IsUser: false } last && reviewedMessage != last)
+        {
+            reviewedMessage = last;
+            int marker = last.Content.IndexOf(MemoryReview.Marker, StringComparison.Ordinal);
+            if (marker >= 0 && error == null)
+                review.Preview(CleanReply(last.Content[(marker + MemoryReview.Marker.Length)..]));
+        }
+    }
+
+    void SelectTask(AssistantTask task)
+    {
+        selectedTask = selectedTask == task ? null : task;
+        draft = selectedTask?.Question ?? "";
+        error = null;
+        directions.Clear();
+        if (selectedTask == AssistantTask.Memory)
+            directions.Add("精炼");
+    }
+
+    void ToggleDirection(string direction)
+    {
+        if (directions.Add(direction) == false && directions.Count > 1)
+            directions.Remove(direction);
+    }
+
+    async Task ApplyAsync()
+    {
+        starting = true;
+        error = null;
+        try
+        {
+            await review!.ApplyAsync(Activities, Storage);
+        }
+        catch (Exception exception)
+        {
+            AlifeLog.LogError(exception);
+            error = exception is InvalidOperationException ? exception.Message : "备份或更新失败，请查看日志。";
+        }
+        finally
+        {
+            starting = false;
+        }
+    }
+
+    void LoadModules()
+    {
+        moduleOptions = Modules.GetAllModules()
+            .Select(type => (ModuleSystem.GetModuleId(type), ModuleSystem.GetModuleAttribute(type)!.Name))
+            .OrderBy(item => item.Name).ToArray();
+        if (Modules.GetModule(moduleId) == null)
+            moduleId = "";
+    }
+
+    void OnPluginsChanged() => InvokeAsync(() => {
+        LoadModules();
+        Refresh();
+        StateHasChanged();
+    });
+
+    void OnMessageChanged(string name)
+    {
+        if (System.Threading.Interlocked.Exchange(ref pendingRefresh, 1) == 0)
+            _ = InvokeAsync(RefreshAsync);
+    }
+
+    async Task RefreshAsync()
+    {
+        do
+        {
+            await Task.Delay(60);
+            System.Threading.Interlocked.Exchange(ref pendingRefresh, 0);
+            if (disposed || visible == false)
+                return;
+            Refresh();
+            StateHasChanged();
+        } while (busy && messages.LastOrDefault()?.IsInputting == false &&
+            System.Threading.Interlocked.Exchange(ref pendingRefresh, 1) == 0);
+    }
+
+    void OnError(string name, Exception exception) => InvokeAsync(() => {
+        AlifeLog.LogError(exception);
+        error = exception is InvalidOperationException ? exception.Message
+            : "这次没能收到回复，请检查网络后再试。详细原因可以在日志中查看。";
+        StateHasChanged();
+    });
+
+    static bool IsToolResult(ChatMessage message) => message.IsUser && message.Content.StartsWith(ChatBot.PokeMessageTag, StringComparison.Ordinal);
+
+    static string CleanReply(string text) => Regex.Replace(text, @"<!--[\s\S]*?(?:-->|$)", "").Trim();
+
+    async Task SendAsync()
+    {
+        if (starting || busy || assistant.HasModel == false || string.IsNullOrWhiteSpace(draft))
+            return;
+        starting = true;
+        error = null;
+        string text = draft.Trim();
+        try
+        {
+            if (assistant.Activity == null)
+            {
+                MemoryReview? pending = null;
+                if (selectedTask == AssistantTask.Memory)
+                {
+                    ChatActivity? target = Activities.GetAllChatActivities().FirstOrDefault(item => item.Character.Name == targetName);
+                    if (target == null)
+                    {
+                        error = "请先启动要整理记忆的角色，再从下面选中它。";
+                        return;
+                    }
+                    character = target.Character;
+                    moduleId = "";
+                    pending = new MemoryReview(target);
+                    text = $"【{string.Join("、", directions)}】{text}";
+                }
+                await assistant.StartAsync(allowOperations, selectedTask, pending);
+                review = pending;
+            }
+            if (disposed)
+            {
+                await assistant.DisposeAsync();
+                return;
+            }
+            string feature = Modules.GetModule(moduleId) is Type type && ModuleSystem.GetModuleAttribute(type) is { } module
+                ? $"{module.Name}（{moduleId}），{module.Description}" : "无";
+            string context = $"[当前页面关联的角色：{character?.Name ?? "无"}，功能：{feature}]\n";
+            review?.Changes.Clear();
+            assistant.Send(text, context);
+            draft = "";
+            Refresh();
+        }
+        catch (Exception exception)
+        {
+            OnError("", exception);
+        }
+        finally
+        {
+            starting = false;
+        }
+    }
+
+    void Stop() => assistant.Activity?.ChatBot.ChatBreakTokenSource.Cancel();
+
+    async Task ResetAsync()
+    {
+        starting = true;
+        draft = "";
+        try
+        {
+            await assistant.DisposeAsync();
+            error = null;
+            selectedTask = null;
+            review = null;
+            reviewedMessage = null;
+            preview = false;
+            allowOperations = false;
+            Open();
+        }
+        finally
+        {
+            starting = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        Plugins.PluginSynced -= OnPluginsChanged;
+        assistant.Statistics.MessageChanged -= OnMessageChanged;
+        assistant.Statistics.ChatExceptionThrew -= OnError;
+        await assistant.DisposeAsync();
+    }
+}

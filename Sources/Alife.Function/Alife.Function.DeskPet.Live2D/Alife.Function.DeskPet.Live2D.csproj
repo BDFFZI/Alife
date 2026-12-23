@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <ItemGroup>
+    <ProjectReference Include="..\Alife.Function.DeskPet\Alife.Function.DeskPet.csproj" />
+    <ProjectReference Include="..\Alife.Function.Speech\Alife.Function.Speech.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+</Project>

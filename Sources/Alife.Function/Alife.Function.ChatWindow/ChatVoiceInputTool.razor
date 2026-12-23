@@ -1,24 +1,32 @@
 @namespace Alife.Function.ChatWindow
-@using System.Linq
+@using System
+@using System.Threading
+@using System.Threading.Tasks
 @using Alife.Framework
-@using Alife.Function.Auditory
 @using AntDesign
 @using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.Logging
 @inherits ChatInputTool
 @attribute [ChatInputTool(Order = 20)]
-@implements IAsyncDisposable
+@implements IDisposable
 @inject IMessageService MessageService
+@inject ILogger<ChatVoiceInputTool> Logger
 
-<Tooltip Title="@voiceTip">
-    <button type="button"
-            class="chat-tool-button @(isRecording ? "recording" : "")"
-            aria-label="@voiceTip"
-            aria-pressed="@(isRecording ? "true" : "false")"
-            disabled="@isProcessing"
-            @onpointerdown="OnPointerDownAsync"
-            @onpointerup="OnPointerUpAsync"
-            @onpointercancel="OnPointerCancelAsync"
-            @onpointerleave="OnPointerLeaveAsync">
+@if (ChatActivity is { } activity && state.Available)
+{
+    <button type="button" class="chat-tool-button" title="监听系统声音" aria-label="监听系统声音"
+            style="@(state.SystemAudio ? "background:var(--alife-action);color:var(--alife-text-inverse)" : null)"
+            aria-pressed="@(state.SystemAudio ? "true" : "false")" @onclick="() => ToggleAsync(activity, microphone: false)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5 6.5 8.5H3v7h3.5L11 19V5Z"/>
+            <path d="M15 8.5a5 5 0 0 1 0 7"/>
+            <path d="M18 6a9 9 0 0 1 0 12"/>
+        </svg>
+    </button>
+    <button type="button" class="chat-tool-button @(state.Microphone ? "recording" : "")"
+            title="麦克风识别，识别结果直接发送给 AI" aria-label="麦克风识别"
+            aria-pressed="@(state.Microphone ? "true" : "false")" @onclick="() => ToggleAsync(activity, microphone: true)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -27,161 +35,42 @@
             <path d="M8.5 21h7"/>
         </svg>
     </button>
-</Tooltip>
+}
 
 @code {
-    const int HoldThresholdMs = 350;
+    public void Dispose() => timer.Dispose();
 
-    bool isRecording;
-    bool isProcessing;
-    bool isDisposed;
-    bool isPointerDown;
-    bool stopOnPointerUp;
-    DateTime pointerDownAt;
-    volatile bool voiceRecognized;
-    ChatVoiceInput? voice;
+    readonly PeriodicTimer timer = new(TimeSpan.FromMilliseconds(300));
+    ChatListening state;
 
-    string voiceTip => isProcessing ? "识别中…" : isRecording ? "松开或再次点击结束" : "按住说话，点按切换";
-    ChatVoiceInput Voice => voice ??= new ChatVoiceInput(ResolveModel);
+    protected override void OnInitialized() => _ = RefreshAsync();
 
-    IAuditoryModel? ResolveModel() =>
-        ChatActivity?.Container.Instances.OfType<IAuditoryModel>().FirstOrDefault();
-
-    async Task OnPointerDownAsync(PointerEventArgs args)
+    async Task RefreshAsync()
     {
-        if (isDisposed || isProcessing || isPointerDown)
-            return;
-        if (args.PointerType == "mouse" && args.Button != 0)
-            return;
-        if (Voice.IsAvailable == false)
+        do
         {
-            MessageService.Warning("未启用听觉模型，请先安装并启用语音识别模型。");
-            return;
-        }
-
-        isPointerDown = true;
-        pointerDownAt = DateTime.UtcNow;
-        stopOnPointerUp = isRecording;
-        if (isRecording)
-            return;
-
-        await StartRecordingAsync();
+            ChatActivity? current = ChatActivity;
+            ChatListening next = current == null ? default : await ChatListening.ReadAsync(current);
+            if (current != ChatActivity)
+                continue;
+            if (next != state)
+            {
+                state = next;
+                StateHasChanged();
+            }
+        } while (await timer.WaitForNextTickAsync());
     }
 
-    Task OnPointerUpAsync(PointerEventArgs args) => FinishPointerAsync(false);
-    Task OnPointerCancelAsync(PointerEventArgs args) => FinishPointerAsync(true);
-    Task OnPointerLeaveAsync(PointerEventArgs args) => isPointerDown ? FinishPointerAsync(true) : Task.CompletedTask;
-
-    async Task FinishPointerAsync(bool cancelled)
+    async Task ToggleAsync(ChatActivity activity, bool microphone)
     {
-        if (isPointerDown == false)
-            return;
-
-        isPointerDown = false;
-        if (isRecording == false)
-            return;
-
-        bool isHeld = (DateTime.UtcNow - pointerDownAt).TotalMilliseconds >= HoldThresholdMs;
-        if (cancelled || stopOnPointerUp || isHeld)
-            await StopRecordingAsync();
-    }
-
-    async Task StartRecordingAsync()
-    {
-        if (isRecording)
-            return;
-
-        voiceRecognized = false;
-        Voice.Recognized -= OnRecognized;
-        Voice.Recognized += OnRecognized;
-        isRecording = true;
-        StateHasChanged();
-
         try
         {
-            await Voice.StartAsync();
+            await ChatListening.ToggleAsync(activity, microphone);
         }
         catch (Exception exception)
         {
-            Voice.Recognized -= OnRecognized;
-            isRecording = false;
-            StateHasChanged();
+            Logger.LogError(exception, "切换听觉服务失败。");
             MessageService.Error(exception.Message);
         }
-    }
-
-    async Task StopRecordingAsync()
-    {
-        if (isRecording == false)
-            return;
-
-        isRecording = false;
-        isProcessing = true;
-        StateHasChanged();
-
-        string text = "";
-        try
-        {
-            text = await Voice.StopAsync();
-        }
-        catch (Exception exception)
-        {
-            MessageService.Error(exception.Message);
-        }
-        finally
-        {
-            Voice.Recognized -= OnRecognized;
-            isProcessing = false;
-            StateHasChanged();
-        }
-
-        if (voiceRecognized == false)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                MessageService.Info("没有识别到语音");
-                return;
-            }
-
-            try
-            {
-                await AppendInlineText(text);
-            }
-            catch (Exception exception)
-            {
-                MessageService.Error(exception.Message);
-            }
-        }
-    }
-
-    void OnRecognized(string text)
-    {
-        if (isDisposed || string.IsNullOrWhiteSpace(text))
-            return;
-
-        voiceRecognized = true;
-        _ = InvokeAsync(async () => {
-            if (isDisposed)
-                return;
-
-            try
-            {
-                await AppendInlineText(text);
-            }
-            catch (Exception exception)
-            {
-                MessageService.Error(exception.Message);
-            }
-        });
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        isDisposed = true;
-        if (voice == null)
-            return;
-
-        voice.Recognized -= OnRecognized;
-        await voice.DisposeAsync();
     }
 }

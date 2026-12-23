@@ -1,59 +1,44 @@
 @using System.Reflection
 @inject ConfigurationSystem ConfigurationSystem
 @inject PluginContext PluginContext
-@inject PluginSystem PluginSystem
 @inject IAlifeApplication AlifeApplication
-@inject INotificationService NotificationService
 
-<ErrorWindowUI Title="插件重载失败喵！" @bind-Value="@exception"></ErrorWindowUI>
-
-<div style="display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: hidden;">
-    @* ═══ 页头：元数据（固定） ═══ *@
-    <div style="flex-shrink: 0; background: var(--alife-bg-subtle); padding: 24px; border-radius: 8px; border: 1px solid var(--alife-border);">
-        <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Start">
-            <div>
-                <Title Level="3" Style="margin: 0 0 4px 0;">@moduleAttribute.Name</Title>
-                <div style="margin-bottom: 4px; display: flex; align-items: center; gap: 6px;">
-                    <Icon Type="@IconType.Outline.Appstore" Style="font-size: 14px; color: var(--alife-text-tertiary);"/>
-                    @if (attachedPluginId == null)
-                    {
-                        <AntDesign.Text Type="@TextElementType.Secondary">内置插件</AntDesign.Text>
-                    }
-                    else
-                    {
-                        <AntDesign.Text>@attachedPluginId</AntDesign.Text>
-                        <Tooltip Title="重载此插件">
-                            <Button Type="@ButtonType.Text" Size="@ButtonSize.Small" Icon="@IconType.Outline.Reload"
-                                    Loading="@isReloadingPlugin" OnClick="@ReloadPlugin"></Button>
-                        </Tooltip>
-                        <Tooltip Title="打开插件文件夹">
-                            <Button Type="@ButtonType.Text" Size="@ButtonSize.Small" Icon="@IconType.Outline.FolderOpen"
-                                    OnClick="@OpenPluginFolder"></Button>
-                        </Tooltip>
-                    }
-                </div>
-                <Text Type="@TextElementType.Secondary" Copyable>@ModuleType.FullName</Text>
-            </div>
-            @if (moduleAttribute.LaunchOrder != 0)
-            {
-                <Tag Color="@("blue")">启动顺序: @moduleAttribute.LaunchOrder</Tag>
-            }
-        </Flex>
-
-        <Paragraph Style="margin-top: 16px; color: var(--alife-text-secondary); white-space: pre-wrap">
-            @moduleAttribute.Description
-        </Paragraph>
-
-        @if (!string.IsNullOrEmpty(moduleAttribute.Url))
+<div class="module-detail">
+    <header class="module-toolbar">
+        <h3 title="@moduleAttribute.Name">@moduleAttribute.Name</h3>
+        @if (attachedPluginId != null)
         {
-            <a href="@moduleAttribute.Url" target="_blank">
-                <Icon Type="link"/>
-                项目文档</a>
+            <Tooltip Title="重载此插件">
+                <Button Type="@ButtonType.Text" Icon="@IconType.Outline.Reload"
+                        OnClick="@(() => OnReload.InvokeAsync(attachedPluginId))"></Button>
+            </Tooltip>
+            <Tooltip Title="打开插件文件夹">
+                <Button Type="@ButtonType.Text" Icon="@IconType.Outline.FolderOpen" OnClick="@OpenPluginFolder"></Button>
+            </Tooltip>
         }
-    </div>
+        <ModuleTechnicalDetailsUI ModuleType="@ModuleType" Attribute="@moduleAttribute" PluginId="@attachedPluginId"/>
+    </header>
 
-    @* ═══ 中部：自定义 UI（可滚动） ═══ *@
-    <div style="flex: 1; overflow: auto; min-width: 0; padding: 16px 0;">
+    <div class="module-editor">
+        @if (!string.IsNullOrWhiteSpace(moduleAttribute.Description))
+        {
+            string[] description = moduleAttribute.Description.Trim().Split('\n', 2, StringSplitOptions.TrimEntries);
+            <aside class="module-description">
+                <strong>简介</strong>
+                @if (description.Length == 1)
+                {
+                    <span>@description[0]</span>
+                }
+                else
+                {
+                    <details>
+                        <summary>@description[0]<Icon Type="@IconType.Outline.Down"/></summary>
+                        <div>@description[1]</div>
+                    </details>
+                }
+            </aside>
+        }
+
         @if (moduleAttribute.EditorUI != null && typeof(IComponent).IsAssignableFrom(moduleAttribute.EditorUI))
         {
             <PluginErrorBoundary @key="@("editor#" + boundaryRevision)">
@@ -74,7 +59,7 @@
     @* ═══ 页尾：配置保存（固定） ═══ *@
     @if (configuration != null)
     {
-        <div style="flex-shrink: 0; padding: 16px 0; border-top: 1px solid var(--alife-border);">
+        <div class="module-save">
             <ConfigSaveUI ConfigurableModuleType="@ModuleType"
                           Configuration="@configuration"
                           OnConfigurationChanged="@ConfigurationChanged"
@@ -83,9 +68,83 @@
     }
 </div>
 
+<style>
+    .module-detail {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        height: 100%;
+        padding: 12px clamp(12px, 2cqw, 20px);
+        overflow: auto;
+        overflow-wrap: anywhere;
+    }
+
+    .module-toolbar {
+        display: flex;
+        flex: none;
+        align-items: center;
+        gap: 6px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--alife-border);
+    }
+    .module-toolbar > h3 {
+        margin: 0 auto 0 0;
+        font-size: 18px;
+        font-weight: 650;
+        color: var(--alife-text);
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        overflow: hidden;
+    }
+    .module-description {
+        display: flex;
+        align-items: baseline;
+        gap: 12px;
+        margin-bottom: 16px;
+        padding: 10px 14px;
+        border-radius: var(--alife-radius-sm);
+        background: color-mix(in srgb, var(--alife-warning-bg) 48%, var(--alife-bg-container));
+        color: var(--alife-text-secondary);
+        line-height: 1.65;
+    }
+    .module-description strong { flex: none; color: var(--alife-warning); font-weight: 500; }
+    .module-description details { flex: 1; }
+    .module-description summary { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
+    .module-description summary .anticon { font-size: 12px; margin-top: 6px; }
+    .module-description details[open] .anticon { transform: rotate(180deg); }
+    .module-description details div { white-space: pre-line; margin-top: 6px; }
+    .module-editor { flex: 1; min-height: 0; overflow: auto; }
+    .module-editor .ant-form-item-label > label { color: var(--alife-text); font-size: 15px; font-weight: 500; }
+    .module-editor .ant-typography-secondary { color: var(--alife-text-secondary); }
+    /* 插件常在表单内联指定 11px 的说明文字。 */
+    .module-editor .ant-form-item .ant-typography-secondary {
+        font-size: 13px !important;
+        line-height: 1.7;
+    }
+    .module-save { flex: none; padding-top: 10px; border-top: 1px solid var(--alife-border); }
+    .module-save .ant-space { flex-wrap: wrap; justify-content: flex-end; }
+
+    @@container (max-width: 520px) {
+        .module-detail { gap: 10px; padding: 10px; }
+        .module-toolbar { gap: 2px; }
+        .module-toolbar > h3 { font-size: 16px; }
+        .module-description { align-items: stretch; flex-direction: column; gap: 3px; margin-bottom: 12px; padding: 9px 12px; }
+    }
+
+    @@container (max-width: 270px) {
+        .module-toolbar .ant-btn { padding-inline: 7px; }
+        .module-toolbar .ant-btn-icon-only { width: 30px; }
+    }
+
+    @@container (max-height: 340px) {
+        .module-editor { flex: none; overflow: visible; }
+    }
+</style>
+
 @code {
     // 插件界面出错后重新加载时递增，用于强制重建错误边界
     int boundaryRevision;
+    [Parameter, EditorRequired] public EventCallback<string> OnReload { get; set; }
     [Parameter] public Type ModuleType { get; set; } = null!;
     [Parameter] public ChatActivity? ChatActivity { get; set; }
     [Parameter] public Character? Character { get; set; }
@@ -94,8 +153,6 @@
     object? module;
     object? configuration;
     string? attachedPluginId;
-    bool isReloadingPlugin;
-    Exception? exception;
 
     RenderFragment DefaultUI => __builder =>
     {
@@ -113,29 +170,6 @@
         if (ConfigurationSystem.CanConfiguration(ModuleType))
             configuration = ConfigurationSystem.GetConfiguration(ModuleType, Character?.StorageKey ?? "");
         attachedPluginId = PluginContext.GetTypeAttachedPlugin(ModuleType);
-    }
-
-    async Task ReloadPlugin()
-    {
-        if (attachedPluginId == null)
-            return;
-
-        isReloadingPlugin = true;
-        StateHasChanged();
-        try
-        {
-            await Task.Run(() => PluginSystem.ReloadPlugin(attachedPluginId));
-            _ = NotificationService.Success(new NotificationConfig { Message = $"插件 {attachedPluginId} 已重载" });
-        }
-        catch (Exception ex)
-        {
-            exception = ex;
-        }
-        finally
-        {
-            isReloadingPlugin = false;
-            StateHasChanged();
-        }
     }
 
     async Task OpenPluginFolder()

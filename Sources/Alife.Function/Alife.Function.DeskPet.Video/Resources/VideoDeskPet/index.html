@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; style-src file:; img-src file: data:; media-src file:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Alife 视频桌宠</title>
+<link rel="stylesheet" href="pet.css">
+</head><body>
+<div id="stage">
+  <canvas id="sprite" aria-hidden="true"></canvas>
+  <div id="grab" role="button" tabindex="0" aria-label="桌宠，双击戳一下，右键可输入文字"></div>
+</div>
+<div id="captions">
+  <div id="subtitle" aria-live="polite">
+    <div></div>
+    <svg viewBox="0 0 20 12" shape-rendering="crispEdges" aria-hidden="true">
+      <path fill="var(--rim)" d="M0 2H20V6H17V8H14V10H12V12H8V10H6V8H3V6H0Z"/>
+      <path fill="var(--trim)" d="M2 0H18V4H15V6H12V8H11V10H9V8H8V6H5V4H2Z"/>
+      <path fill="var(--paper)" d="M4 0H16V2H13V4H11V6H9V4H7V2H4Z"/>
+    </svg>
+  </div>
+  <div id="thought"><span></span><time></time></div>
+  <output id="using" aria-label="AI 工作中" hidden><i></i><i></i><i></i></output>
+</div>
+<form id="compose" hidden novalidate>
+  <input id="message" placeholder="说点什么…" aria-label="消息" maxlength="1000">
+  <button type="submit">发送</button><button id="close" type="button" aria-label="关闭">×</button>
+</form>
+<script src="pet.js"></script>
+</body></html>

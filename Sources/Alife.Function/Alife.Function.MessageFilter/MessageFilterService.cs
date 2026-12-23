@@ -100,7 +100,7 @@ public partial class MessageFilterService(
             Name = "调用丢失验证",
             Enabled = true,
             InputRegex = ".*",
-            OutputRegex = "<.*>",
+            OutputRegex = @"<[\s\S]*>",
             CorrectionMessage = "检测到你未使用任何函数调用，如果是遗忘了，请补上。否则请在输出中包含`<!---->`来显式表示本次输出不调用函数。"
         });
         AddMessageReplyGuidance(() => Configuration.MessageAppend);
@@ -137,6 +137,7 @@ public partial class MessageFilterService(
 
             foreach (var rule in messageReplyRules)
             {
+                if (Configuration.IsReplyRuleEnabled(rule.Name) == false) continue; //规则已关闭
                 if (rule.InputMatching(chatContext.UserMessage) == false) continue; //非约束消息
                 if (rule.OutputMatching(chatContext.AIMessage)) continue; //符合约束条件
 

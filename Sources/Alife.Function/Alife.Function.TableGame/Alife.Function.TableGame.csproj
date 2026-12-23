@@ -6,6 +6,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Alife\Alife.Framework\Alife.Framework.csproj" />
     <ProjectReference Include="..\..\Alife\Alife.Application\Alife.Application.csproj" />
-    <ProjectReference Include="..\..\Alife.Client\Alife.Client\Alife.Client.csproj" />
+    <ProjectReference Include="..\Alife.Function.FunctionCaller\Alife.Function.FunctionCaller.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug' and '$(TableGameOnly)' != ''">
+    <Compile Remove="Games/**/*.cs" />
+    <Compile Include="Games/$(TableGameOnly)/**/*.cs" />
+    <Content Remove="Games/**/*.razor" />
+    <Content Include="Games/$(TableGameOnly)/**/*.razor" />
   </ItemGroup>
 </Project>

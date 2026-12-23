@@ -1,12 +1,24 @@
 @using System.Reflection
 @inject ModuleSystem ModuleSystem
 
-<div class="module-tree-container" @onmouseup="OnGlobalMouseUp">
-    <Tree TItem="object"
-          BlockNode Selectable
-          DefaultExpandedKeys="@([Context.GetHashCode().ToString()])">
-        @RenderFolder(Context, null)
-    </Tree>
+<div class="module-directory @(SelectedModuleId != null && !browsing ? "collapsed" : null)">
+    <header>
+        <h3>@(IsReadOnly ? "角色功能" : "功能管理")</h3>
+        @if (SelectedModuleId != null)
+        {
+            <button type="button" aria-expanded="@(browsing ? "true" : "false")" @onclick="() => browsing = !browsing">
+                @(browsing ? "返回配置" : "切换功能")
+                <Icon Type="@(browsing ? IconType.Outline.Up : IconType.Outline.Down)"/>
+            </button>
+        }
+    </header>
+    <div class="module-tree-container" @onmouseup="OnGlobalMouseUp">
+        <Tree TItem="object"
+              BlockNode Selectable
+              DefaultExpandedKeys="@([Context.GetHashCode().ToString()])">
+            @RenderFolder(Context, null)
+        </Tree>
+    </div>
 
     <Modal Title="重命名"
            @bind-Visible="renameVisible"
@@ -17,6 +29,37 @@
 </div>
 
 <style>
+    .module-directory { display: flex; flex-direction: column; flex: 0 0 292px; }
+    .module-directory header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--alife-split);
+    }
+    .module-directory h3 { margin: 0; font-size: 16px; color: var(--alife-text); font-weight: 600; }
+    .module-directory header button {
+        display: none;
+        border: 0;
+        padding: 8px 0 8px 10px;
+        color: var(--alife-primary-text);
+        background: transparent;
+        cursor: pointer;
+    }
+    .module-tree-container { flex: 1; overflow: auto; padding: 8px 6px; }
+    @@media (max-width: 840px) {
+        .alife-split-view > .module-directory:first-child { max-height: none; flex: 1; }
+        .module-directory header { padding: 4px 12px; min-height: 46px; }
+        .module-directory header button { display: block; }
+        .alife-split-view > .module-directory.collapsed { flex: none; }
+        .module-directory.collapsed .module-tree-container, .module-directory:not(.collapsed) ~ .module-content { display: none; }
+        .module-directory.collapsed header { border: 0; }
+        .module-directory .ant-tree-indent-unit { width: 12px; }
+    }
+    @@media (max-width: 380px) {
+        .module-directory .ant-tree-indent-unit { width: 8px; }
+        .module-directory .node-actions .ant-space { gap: 0 !important; }
+    }
     .node-item {
         display: flex;
         align-items: center;
@@ -33,6 +76,18 @@
 
     .node-item-editable:active {
         cursor: grabbing;
+    }
+
+    .module-tree-container .node-item .anticon-folder { color: var(--alife-primary-text); }
+    .module-tree-container .node-item > .anticon-build { color: var(--alife-text-tertiary); }
+    .module-tree-container .node-item > .ant-typography { color: var(--alife-text-secondary); }
+    .module-tree-container .ant-tree-node-content-wrapper:has([aria-current="true"]) {
+        background: var(--alife-primary-bg);
+        border-radius: var(--alife-radius-sm);
+    }
+    .module-tree-container .node-item[aria-current="true"] > :is(.anticon, .ant-typography) {
+        color: var(--alife-primary-text);
+        font-weight: 600;
     }
 
     .node-dragging {
@@ -66,10 +121,12 @@
 
 @code {
     [Parameter] public StringFolder Context { get; set; } = null!;
+    [Parameter] public string? SelectedModuleId { get; set; }
     [Parameter] public bool IsReadOnly { get; set; }
     [Parameter] public Func<string, bool>? ModuleFilter { get; set; }
     [Parameter] public EventCallback<Type> OnModuleSelected { get; set; }
 
+    bool browsing;
     object? draggingData;
     StringFolder? draggingParent;
     StringFolder? hoveringFolder;
@@ -101,7 +158,7 @@
                                 <Icon Type="folder"/>
                             </SpaceItem>
                             <SpaceItem>
-                                <Text Strong>@folder.Name</Text>
+                                <Text>@folder.Name</Text>
                             </SpaceItem>
                         </Space>
 
@@ -159,8 +216,9 @@
             <TitleTemplate>
                 <div
                     class="node-item @(!IsReadOnly ? "node-item-editable" : "") @(IsDragging(type) ? "node-dragging" : "")"
+                    aria-current="@(SelectedModuleId == ModuleSystem.GetModuleId(type) ? "true" : "false")"
                     @onmousedown="@(() => OnStartDrag(type, parent))"
-                    @onclick="() => OnModuleSelected.InvokeAsync(type)"
+                    @onclick="() => SelectModule(type)"
                     @onclick:stopPropagation>
                     <Icon Type="build"/>
                     <Text>@moduleName</Text>
@@ -168,6 +226,13 @@
             </TitleTemplate>
         </TreeNode>
     };
+
+    async Task SelectModule(Type type)
+    {
+        browsing = false;
+        if (SelectedModuleId != ModuleSystem.GetModuleId(type))
+            await OnModuleSelected.InvokeAsync(type);
+    }
 
     // --- 模拟拖拽逻辑 ---
 

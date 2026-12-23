@@ -2,127 +2,35 @@
 @inject PluginCommunityService PluginCommunityService
 @implements IDisposable
 
-<div class="plugin-card" @onclick="HandleClick">
+@{
+    bool installed = PluginSystem.IsInstalled(PluginPackage.Id);
+    bool upgrade = installed && PluginSystem.HasUpdate(PluginPackage);
+}
+<article class="plugin-card">
     <div class="plugin-card-header">
-        @{
-            bool isInstalled = PluginSystem.IsInstalled(PluginPackage.Id);
-            bool hasUpdate = isInstalled && PluginSystem.HasUpdate(PluginPackage);
-        }
-        <Badge Status="@(hasUpdate ? BadgeStatus.Warning : BadgeStatus.Success)" Dot="@(isInstalled)">
-            <div class="plugin-icon">
-                <Icon Type="@IconType.Outline.Appstore" Style="font-size: 16px; color: var(--alife-primary);"/>
-            </div>
-        </Badge>
+        <PluginGlyphUI Package="@PluginPackage"/>
         <div class="plugin-info">
-            <div class="plugin-name">@PluginPackage.Name</div>
-            @if (!string.IsNullOrEmpty(PluginPackage.Author))
-            {
-                <div class="plugin-author">@PluginPackage.Author</div>
-            }
-        </div>
-        <div class="plugin-actions">
-            <Tooltip Title="@(IsInCart ? "移出插件操作" : "加入插件操作")">
-                <Button Type="@(IsInCart ? ButtonType.Primary : ButtonType.Default)" Size="@ButtonSize.Small"
-                        OnClick="@ToggleCart" OnClickStopPropagation="true"
-                        Style="@("width: 28px; height: 28px; min-width: 28px; padding: 0; border-radius: 50%;")">
-                    <WrenchIcon MarginRight="0"/>
-                </Button>
-            </Tooltip>
+            <div class="plugin-name" title="@PluginPackage.Name">@PluginPackage.Name</div>
+            <div class="plugin-author">@PluginPackage.Author</div>
         </div>
     </div>
-
-    <div class="plugin-meta">
-        <AntDesign.Text Type="@TextElementType.Secondary"
-                        Style="font-size: 11px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-overflow: ellipsis;">
-            @(string.IsNullOrWhiteSpace(PluginPackage.Description) ? PluginPackage.Id : PluginPackage.Description)
-        </AntDesign.Text>
+    <div class="plugin-summary">@(string.IsNullOrWhiteSpace(PluginPackage.Description) ? PluginPackage.Id : PluginPackage.Description)</div>
+    <div class="market-footer">
+        <button class="market-select @(IsInCart ? "selected" : null)" @onclick="ToggleCart"
+                title="@(IsInCart ? "移出批量操作" : "加入批量操作")" aria-pressed="@(IsInCart ? "true" : "false")">
+            <Icon Type="@(IsInCart ? IconType.Outline.Check : IconType.Outline.Plus)"/>
+        </button>
         <div class="plugin-votes">
-            <span><Icon Type="@IconType.Outline.ArrowUp"/> @UpVotes</span>
-            <span><Icon Type="@IconType.Outline.ArrowDown"/> @DownVotes</span>
+            <span title="赞"><Icon Type="@IconType.Outline.Like"/> @UpVotes</span>
+            <span title="踩"><Icon Type="@IconType.Outline.Dislike"/> @DownVotes</span>
         </div>
+        <button class="market-open @(installed && upgrade == false ? "installed" : null)" @onclick="HandleClick"
+                aria-label="查看 @PluginPackage.Name 详情">
+            @(upgrade ? "可升级" : installed ? "已安装" : "获取")
+            <Icon Type="@IconType.Outline.Right"/>
+        </button>
     </div>
-</div>
-
-<style>
-    .plugin-card {
-        background: var(--alife-bg-container);
-        border: 1px solid var(--alife-border);
-        border-radius: 6px;
-        padding: 10px;
-        cursor: pointer;
-        transition: all 0.3s;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .plugin-card:hover {
-        border-color: var(--alife-primary);
-        box-shadow: 0 2px 8px rgba(24, 144, 255, 0.15);
-        transform: translateY(-1px);
-    }
-
-    .plugin-card-header {
-        display: flex;
-        align-items: center;
-        margin-bottom: 8px;
-        gap: 8px;
-    }
-
-    .plugin-icon {
-        width: 32px;
-        height: 32px;
-        background: var(--alife-primary-bg);
-        border-radius: 8px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    .plugin-info {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .plugin-name {
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--alife-text);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .plugin-author {
-        font-size: 11px;
-        color: var(--alife-text-tertiary);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .plugin-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
-    }
-
-    .plugin-meta {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-    }
-
-    .plugin-votes {
-        display: flex;
-        gap: 12px;
-        margin-top: auto;
-        padding-top: 6px;
-        font-size: 11px;
-        color: var(--alife-text-tertiary);
-    }
-</style>
+</article>
 
 @code {
     [Parameter] public PluginPackage PluginPackage { get; set; } = null!;

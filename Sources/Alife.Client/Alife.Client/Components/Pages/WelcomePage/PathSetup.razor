@@ -6,8 +6,8 @@
     <div class="step-icon" style="background:var(--alife-warning-bg);color:var(--alife-warning);">
         <Icon Type="@IconType.Outline.FolderOpen" Style="font-size:28px;"/>
     </div>
-    <h2 class="step-title">路径配置</h2>
-    <p class="step-desc">检测并配置关键路径，确保路径不包含中文字符</p>
+    <h2 class="step-title">选择存储目录</h2>
+    <p class="step-desc">请选择不含中文字符的路径，以便运行环境正常工作。</p>
 
     @if (hasNonAsciiPath)
     {
@@ -168,31 +168,6 @@
         display: flex;
         flex-direction: column;
         height: 100%;
-    }
-
-    .step-icon {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 16px;
-    }
-
-    .step-title {
-        margin: 0 0 8px;
-        font-size: 20px;
-        font-weight: 700;
-        color: var(--alife-text);
-        text-align: center;
-    }
-
-    .step-desc {
-        margin: 0 0 20px;
-        font-size: 13px;
-        color: var(--alife-text-tertiary);
-        text-align: center;
     }
 
     .path-error {

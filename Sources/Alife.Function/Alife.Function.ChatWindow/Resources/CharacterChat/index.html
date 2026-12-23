@@ -4,307 +4,118 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>角色对话</title>
+    <meta name="alife-theme">
     <style>
-        :root {
-            color-scheme: light;
-            --ink: #2a3d52;
-            --ink-strong: #16283a;
-            --muted: #6d8397;
-            --faint: #93a6b8;
-            --accent: #2b8fdc;
-            --accent-deep: #1672c0;
-            --danger: #d25560;
-            --history-bg:
-                radial-gradient(ellipse 90% 34% at 50% 100%, rgba(80, 174, 255, 0.28), transparent 70%),
-                rgba(219, 237, 255, 0.58);
-            --slot: rgba(46, 102, 155, 0.34);
-            --glass-bg: linear-gradient(180deg,
-                rgba(255, 255, 255, 0.90),
-                rgba(248, 252, 255, 0.86) 46%,
-                rgba(238, 247, 255, 0.88));
-            --glass-border: rgba(255, 255, 255, 0.72) rgba(255, 255, 255, 0.24) rgba(120, 170, 210, 0.16) rgba(255, 255, 255, 0.44);
-            --glass-shadow:
-                inset 0 2px 4px rgba(255, 255, 255, 0.42),
-                inset 0 -1px 2px rgba(68, 126, 176, 0.08);
-            --bubble-ai: rgba(255, 255, 255, 0.86);
-            --bubble-user: linear-gradient(135deg, rgba(178, 214, 250, 0.90), rgba(208, 231, 253, 0.86));
-            --bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-            --scroll-thumb: linear-gradient(180deg, rgba(86, 188, 255, 0.70), rgba(42, 140, 214, 0.45));
-        }
-
-        @media (prefers-color-scheme: dark) {
-            :root {
-                color-scheme: dark;
-                --ink: #e6eef8;
-                --ink-strong: #f4f8ff;
-                --muted: #a4b6c8;
-                --faint: #7e93a8;
-                --accent: #66b8ff;
-                --accent-deep: #3a9be8;
-                --danger: #ff8a94;
-                --history-bg:
-                    radial-gradient(ellipse 90% 34% at 50% 100%, rgba(72, 158, 245, 0.24), transparent 70%),
-                    rgba(30, 46, 64, 0.70);
-                --slot: rgba(160, 205, 255, 0.30);
-                --glass-bg: linear-gradient(180deg,
-                    rgba(46, 60, 78, 0.91),
-                    rgba(32, 45, 62, 0.85) 46%,
-                    rgba(24, 36, 52, 0.88));
-                --glass-border: rgba(255, 255, 255, 0.28) rgba(255, 255, 255, 0.08) rgba(0, 0, 0, 0.20) rgba(255, 255, 255, 0.14);
-                --glass-shadow:
-                    inset 0 1px 2px rgba(255, 255, 255, 0.18);
-                --bubble-ai: rgba(40, 54, 72, 0.90);
-                --bubble-user: linear-gradient(135deg, rgba(40, 94, 150, 0.92), rgba(52, 114, 174, 0.88));
-                --bubble-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
-            }
-        }
-
-        * {
-            box-sizing: border-box;
-        }
-
-        html,
+        * { box-sizing: border-box; }
+        html, body, .surface { margin: 0; height: 100%; width: 100%; overflow: hidden; }
         body {
-            width: 100%;
-            height: 100%;
-            margin: 0;
-            padding: 0;
-            overflow: hidden;
+            font: 14px/1.55 "Segoe UI", "Microsoft YaHei UI", sans-serif;
+            color: var(--alife-text);
             background: transparent;
-        }
-
-        body {
-            color: var(--ink);
-            font: 14px/1.55 "Microsoft YaHei UI", "Segoe UI", sans-serif;
             user-select: none;
             -webkit-user-select: none;
             -webkit-tap-highlight-color: transparent;
         }
-
-        button,
-        textarea {
-            font: inherit;
-        }
-
-        button:focus {
-            outline: none;
-        }
-
-        button:focus-visible {
-            outline: 2px solid var(--accent);
-            outline-offset: 1px;
-        }
-
-        .surface {
-            display: flex;
-            flex-direction: column;
-            justify-content: flex-end;
-            gap: 0;
-            width: 100%;
-            height: 100%;
-            min-height: 0;
-        }
-
-        .surface[data-history="closed"] .history {
-            display: none;
-        }
-
+        button { border: none; background: transparent; cursor: pointer; color: inherit; padding: 0; }
+        button:focus-visible { outline: 2px solid var(--alife-primary); outline-offset: -2px; }
+        .surface { display: flex; flex-direction: column; justify-content: flex-end; }
+        .surface[data-history="closed"] .history { display: none; }
         .history {
-            position: relative;
-            flex: 1 1 auto;
-            width: calc(100% - 32px);
-            align-self: center;
-            margin-bottom: -21px;
+            flex: 1;
             min-height: 0;
             display: flex;
             flex-direction: column;
+            margin: 0 16px -21px;
             overflow: hidden;
-            background: var(--history-bg);
+            background: var(--alife-glass-panel);
             backdrop-filter: blur(16px) saturate(1.04);
-            -webkit-backdrop-filter: blur(16px) saturate(1.04);
-            -webkit-mask-image: linear-gradient(to top,
-                #000 0%,
-                rgba(0, 0, 0, 0.90) 32%,
-                rgba(0, 0, 0, 0.68) 62%,
-                rgba(0, 0, 0, 0.34) 86%,
-                transparent 100%);
-            mask-image: linear-gradient(to top,
-                #000 0%,
-                rgba(0, 0, 0, 0.90) 32%,
-                rgba(0, 0, 0, 0.68) 62%,
-                rgba(0, 0, 0, 0.34) 86%,
-                transparent 100%);
-            cursor: grab;
-            animation: history-in 0.28s cubic-bezier(0.2, 0.78, 0.34, 1) both;
+            -webkit-mask-image: var(--alife-fade-up);
+            mask-image: var(--alife-fade-up);
         }
-
-        .history.dragging {
-            cursor: grabbing;
-        }
-
-        .history.closing {
-            animation: history-out 0.18s ease-in both;
-        }
-
-        @keyframes history-in {
-            from {
-                opacity: 0;
-                transform: translateY(22px) scale(0.985);
-            }
-            to {
-                opacity: 1;
-                transform: none;
-            }
-        }
-
-        @keyframes history-out {
-            from {
-                opacity: 1;
-                transform: none;
-            }
-            to {
-                opacity: 0;
-                transform: translateY(18px) scale(0.99);
-            }
-        }
-
         .history-scroll {
-            flex: 1 1 auto;
-            min-height: 0;
-            padding: 8px 6px 46px;
-            overflow-x: hidden;
-            overflow-y: auto;
+            overflow: hidden auto;
             overscroll-behavior: contain;
-            scrollbar-color: transparent transparent;
+            flex: 1;
+            padding: 10px 9px 38px;
             scrollbar-width: thin;
+            scrollbar-color: transparent transparent;
         }
-
-        .history-scroll:hover {
-            scrollbar-color: rgba(86, 188, 255, 0.55) transparent;
-        }
-
-        .history-scroll::-webkit-scrollbar {
-            width: 4px;
-        }
-
-        .history-scroll::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        .history-scroll::-webkit-scrollbar-thumb {
-            border-radius: 999px;
-            background: transparent;
-        }
-
-        .history-scroll:hover::-webkit-scrollbar-thumb {
-            background: var(--scroll-thumb);
-        }
-
-        .history-content {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            min-height: 100%;
-        }
-
-        .history-content > .row:first-child {
-            margin-top: auto;
-        }
-
-        .row {
-            display: flex;
-            align-items: flex-start;
-            gap: 6px;
-            width: 100%;
-            min-width: 0;
-        }
-
-        .row.user {
-            justify-content: flex-end;
-        }
-
-        .avatar {
-            flex: 0 0 auto;
+        .history-scroll:hover { scrollbar-color: var(--alife-scrollbar) transparent; }
+        .history-content { min-height: 100%; display: flex; flex-direction: column; gap: 14px; }
+        .row:first-child { margin-top: auto; }
+        .row { display: flex; gap: 8px; align-items: flex-start; }
+        .row.user { justify-content: flex-end; }
+        .stack { min-width: 0; max-width: 82%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+        .user .stack { align-items: flex-end; }
+        .avatar, .grip-avatar {
             display: grid;
             place-items: center;
-            width: 26px;
-            height: 26px;
-            margin-top: 14px;
+            width: 30px;
+            height: 30px;
+            flex: none;
+            font-size: 13px;
+            font-weight: 600;
             border-radius: 50%;
-            color: #fff;
-            font-size: 11px;
-            font-weight: 600;
-            box-shadow: 0 3px 8px rgba(24, 94, 168, 0.22);
+            color: var(--alife-text-inverse);
+            background: var(--alife-action);
+            pointer-events: none;
         }
-
-        .stack {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            min-width: 0;
-            max-width: calc(100% - 32px);
-        }
-
-        .row.user .stack {
-            align-items: flex-end;
-            max-width: 84%;
-        }
-
-        .meta {
-            display: flex;
-            align-items: center;
-            gap: 5px;
-            padding: 0 3px;
-            color: var(--faint);
-            font-size: 10px;
-        }
-
-        .row.user .meta {
-            flex-direction: row-reverse;
-        }
-
-        .name {
-            color: var(--muted);
-            font-weight: 600;
-        }
-
+        .meta { display: flex; align-items: center; gap: 6px; color: var(--alife-text-tertiary); font-size: 12px; max-width: 100%; }
+        .name { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; color: var(--alife-text-secondary); font-weight: 600; }
+        .user .meta { flex-direction: row-reverse; }
         .bubble {
-            min-width: 0;
             max-width: 100%;
-            padding: 7px 10px;
-            border: 1px solid rgba(255, 255, 255, 0.42);
-            border-radius: 4px 12px 12px 12px;
-            background: var(--bubble-ai);
-            color: var(--ink-strong);
-            box-shadow: var(--bubble-shadow);
-            backdrop-filter: blur(8px) saturate(1.04);
-            -webkit-backdrop-filter: blur(8px) saturate(1.04);
+            min-width: 0;
+            padding: 9px 13px;
+            border: 1px solid var(--alife-border);
+            border-radius: 5px 15px 15px;
+            background: color-mix(in srgb, var(--alife-bubble-ai-bg) 88%, transparent);
+            color: var(--alife-bubble-ai-text);
+            box-shadow: var(--alife-shadow-card);
             user-select: text;
             -webkit-user-select: text;
-            cursor: auto;
         }
-
-        .row.user .bubble {
-            border-color: rgba(255, 255, 255, 0.34);
-            border-radius: 12px 4px 12px 12px;
-            background: var(--bubble-user);
-            color: #14263a;
+        .user .bubble {
+            border-radius: 15px 5px 15px 15px;
+            background: color-mix(in srgb, var(--alife-bubble-user-bg) 90%, transparent);
+            color: var(--alife-bubble-user-text);
+            border-color: transparent;
         }
-
-        .content {
-            font-size: 12.5px;
-            line-height: 1.55;
-            white-space: pre-wrap;
-            overflow-wrap: anywhere;
-            word-break: normal;
+        .content { white-space: pre-wrap; overflow-wrap: anywhere; }
+        @media (prefers-reduced-motion: no-preference) {
+            .history { animation: reveal .18s ease-out; }
+            .history.closing { animation: reveal .16s ease-in reverse forwards; }
+            @keyframes reveal { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
         }
-
+        .avatar, .grip-avatar {
+            background-image: var(--character-avatar, none);
+            background-size: cover;
+            color: var(--character-initial, var(--alife-text-inverse));
+        }
+        .history-content:empty::before {
+            content: '还没有聊天记录';
+            color: var(--alife-text-secondary);
+            margin: auto;
+        }
+        body.chat-files-target::after {
+            content: '松开以添加文件或文件夹';
+            position: fixed;
+            inset: 0;
+            z-index: 10;
+            display: grid;
+            place-items: center;
+            color: var(--alife-primary);
+            background: var(--alife-primary-bg);
+            border: 2px dashed var(--alife-primary);
+            border-radius: var(--alife-radius-lg);
+            pointer-events: none;
+        }
         .content.thinking {
             display: flex;
             align-items: baseline;
             gap: 6px;
-            min-width: 200px;
-            color: var(--muted);
+            width: min(200px, 50vw);
+            color: var(--alife-text-secondary);
             white-space: nowrap;
             overflow: hidden;
         }
@@ -321,332 +132,201 @@
             position: absolute;
             right: 0;
             top: 0;
-            color: var(--faint);
+            color: var(--alife-text-tertiary);
         }
 
         .thinking-elapsed {
             flex: 0 0 auto;
-            color: var(--faint);
+            color: var(--alife-text-tertiary);
         }
 
-        .composer {
+        .attachments {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 6px;
+        }
+
+        .attachment-button {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: flex-start;
+            max-width: 100%;
+            min-width: 0;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .attachment-button.image {
+            overflow: hidden;
+            border-radius: 8px;
+        }
+
+        .attachment-image {
+            display: block;
+            max-width: 100%;
+            max-height: 180px;
+            border-radius: 8px;
+            object-fit: contain;
+            background: var(--alife-bg-subtle);
+        }
+
+        .attachment-image-name {
+            max-width: 100%;
+            margin-top: 2px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--alife-text-secondary);
+            font-size: 12px;
+        }
+
+        .attachment-file {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            max-width: 100%;
+            min-width: 0;
+            padding: 5px 7px;
+            border: 1px solid var(--alife-border-strong);
+            border-radius: 8px;
+            background: var(--alife-bg-container);
+            color: var(--alife-text);
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .attachment-file:hover,
+        .attachment-button.image:hover .attachment-image-name {
+            border-color: var(--alife-primary);
+            color: var(--alife-primary);
+        }
+
+        .attachment-file svg {
             flex: 0 0 auto;
-            position: relative;
-            z-index: 1;
-            width: 100%;
-            align-self: center;
+            width: 15px;
+            height: 15px;
+            color: var(--alife-primary);
         }
 
-        .composer::before {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: 16px;
-            right: 16px;
-            z-index: 3;
-            height: 2px;
-            border-radius: 999px;
-            background: linear-gradient(90deg,
-                transparent,
-                var(--slot) 12%,
-                var(--slot) 88%,
-                transparent);
-            box-shadow: 0 0 10px rgba(104, 184, 255, 0.30);
-            pointer-events: none;
-            opacity: 0;
-            transition: opacity 0.18s ease;
+        .attachment-file-info {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
         }
 
-        .surface[data-history="open"] .composer::before {
-            opacity: 1;
+        .attachment-file-name {
+            max-width: 180px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 12px;
         }
 
-        .composer-glass {
-            position: relative;
-            isolation: isolate;
+        .attachment-file-size {
+            font-size: 12px;
+            color: var(--alife-text-secondary);
+        }
+
+        .pending:empty, [data-history="closed"] .pending { display: none; }
+        .pending {
+            display: flex;
+            gap: 6px;
+            flex-direction: column;
+            overflow: hidden auto;
+            max-height: min(126px, 36vh);
+            scrollbar-width: thin;
+            padding: 6px;
+            margin: 0 9px 4px;
+            border-radius: 14px;
+            background: var(--alife-glass);
+        }
+        .pending-item {
+            flex: none;
             display: flex;
             align-items: center;
-            gap: 3px;
-            min-height: 42px;
-            padding: 3px 6px 3px 5px;
-            overflow: hidden;
-            border-style: solid;
-            border-width: 2px 1px 1px 1px;
-            border-color: var(--glass-border);
-            border-radius: 26px;
-            background-color: rgba(255, 255, 255, 0.04);
-            box-shadow: var(--glass-shadow);
-            backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
-            -webkit-backdrop-filter: blur(36px) saturate(1.02) brightness(1.04);
-            cursor: grab;
-            touch-action: none;
-        }
-
-        .composer-glass.dragging,
-        .composer-glass.dragging textarea {
-            cursor: grabbing;
-        }
-
-        .composer-glass::before {
-            content: "";
-            position: absolute;
-            inset: 0;
-            z-index: 0;
-            border-radius: inherit;
-            background: var(--glass-bg);
-            pointer-events: none;
-        }
-
-        .composer-glass::after {
-            content: "";
-            position: absolute;
-            inset: 0;
-            z-index: 1;
-            border-radius: inherit;
-            background-image: linear-gradient(180deg,
-                rgba(255, 255, 255, 0.34) 0%,
-                rgba(255, 255, 255, 0.04) 18%,
-                transparent 42%,
-                transparent 84%,
-                rgba(115, 181, 229, 0.05) 100%);
-            box-shadow:
-                inset 0 2px 6px rgba(255, 255, 255, 0.50),
-                inset 0 -1px 3px rgba(255, 255, 255, 0.12),
-                inset 2px 0 4px rgba(255, 255, 255, 0.16),
-                inset -2px 0 4px rgba(255, 255, 255, 0.08);
-            pointer-events: none;
-        }
-
-        .composer-glass:focus-within {
-            box-shadow:
-                inset 0 0 0 2px rgba(43, 143, 220, 0.24),
-                var(--glass-shadow);
-        }
-
-        .composer-glass.error {
-            box-shadow:
-                inset 0 0 0 2px rgba(210, 85, 96, 0.35),
-                var(--glass-shadow);
-        }
-
-        .composer-glass > * {
-            position: relative;
-            z-index: 2;
-        }
-
-        .refraction {
-            position: absolute;
-            inset: 0;
-            z-index: 1;
-            overflow: hidden;
-            border-radius: inherit;
-            pointer-events: none;
-        }
-
-        .refraction span {
-            position: absolute;
-            top: 0;
-            left: 0;
-            animation-duration: 20s;
-            animation-timing-function: ease-in-out;
-            animation-iteration-count: infinite;
-        }
-
-        .refraction-blue {
-            width: 180%;
-            height: 220%;
-            background: radial-gradient(ellipse at 14% 4%, rgba(100, 180, 255, 0.22) 0%, transparent 34%);
-            animation-name: refraction-blue;
-        }
-
-        .refraction-violet {
-            width: 190%;
-            height: 220%;
-            background: radial-gradient(ellipse at 62% 100%, rgba(180, 140, 255, 0.16) 0%, transparent 36%);
-            animation-name: refraction-violet;
-        }
-
-        .refraction-rose {
-            width: 180%;
-            height: 200%;
-            background: radial-gradient(ellipse at 92% 12%, rgba(240, 150, 200, 0.13) 0%, transparent 30%);
-            animation-name: refraction-rose;
-        }
-
-        @keyframes refraction-blue {
-            0%, 100% { transform: translate(0, 0); }
-            33% { transform: translate(-25.777778%, -9.818182%); }
-            66% { transform: translate(-40.888889%, -39.272727%); }
-        }
-
-        @keyframes refraction-violet {
-            0%, 100% { transform: translate(-26.052632%, -54.545455%); }
-            33% { transform: translate(-3.789474%, -26.181818%); }
-            66% { transform: translate(-40.736842%, -6.545455%); }
-        }
-
-        @keyframes refraction-rose {
-            0%, 100% { transform: translate(-44.444444%, -5%); }
-            33% { transform: translate(-18.666667%, -44%); }
-            66% { transform: translate(-1.777778%, -17%); }
-        }
-
-        .grip {
-            flex: 0 0 auto;
-            display: grid;
-            place-items: center;
-            width: 30px;
-            height: 30px;
-            padding: 0;
-            border: 0;
-            border-radius: 50%;
-            background: transparent;
-            color: var(--accent-deep);
-            cursor: grab;
-            touch-action: none;
-            transition: background 0.16s ease, transform 0.12s ease;
-        }
-
-        .grip:hover {
-            background: rgba(43, 143, 220, 0.12);
-        }
-
-        .grip:active {
-            cursor: grabbing;
-            transform: scale(0.96);
-        }
-
-        .grip-avatar {
-            display: grid;
-            place-items: center;
-            width: 24px;
-            height: 24px;
-            border-radius: 50%;
-            color: #fff;
-            font-size: 11px;
-            font-weight: 600;
-            line-height: 1;
-            box-shadow: 0 2px 6px rgba(24, 94, 168, 0.28);
-            pointer-events: none;
-        }
-
-        textarea {
-            flex: 1 1 auto;
-            min-width: 0;
-            height: 32px;
-            max-height: 32px;
-            margin: 0;
-            padding: 6px 2px;
-            overflow-y: auto;
-            border: 0;
-            border-radius: 0;
-            outline: none;
-            background: transparent;
-            color: var(--ink-strong);
+            max-width: 100%;
+            gap: 6px;
+            padding: 3px 4px 3px 8px;
+            border-radius: 10px;
+            background: var(--alife-bg-container);
             font-size: 13px;
-            line-height: 20px;
+        }
+        .pending-thumb, .pending-item svg { flex: none; width: 24px; height: 24px; object-fit: cover; border-radius: 6px; }
+        .pending-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .pending-remove { flex: none; width: 28px; height: 28px; color: var(--alife-text-secondary); font-size: 20px; }
+        .pending-remove:hover { color: var(--alife-error); }
+        .stack, .bubble { min-width: 0; }
+        .bubble { overflow-wrap: anywhere; }
+        .composer { z-index: 1; flex: none; width: 100%; }
+        .composer-glass {
+            height: 43px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 5px;
+            border-radius: 22px;
+            border: 1px solid var(--alife-border-strong);
+            background: var(--alife-glass);
+            backdrop-filter: blur(24px);
+            cursor: grab;
+            touch-action: none;
+        }
+        .composer-glass:focus-within { border-color: var(--alife-primary); }
+        .composer-glass.error { border-color: var(--alife-error); }
+        .composer-glass.dragging, .composer-glass.dragging textarea, .grip.dragging { cursor: grabbing; }
+        .grip, .round-button {
+            display: grid;
+            place-items: center;
+            flex: none;
+            width: 34px;
+            height: 34px;
+            color: var(--alife-text-secondary);
+            border-radius: 50%;
+            touch-action: none;
+        }
+        .grip { cursor: grab; color: var(--alife-primary); }
+        .grip svg, .round-button svg { width: 18px; height: 18px; pointer-events: none; }
+        .grip:hover, .listening:hover, #upload:hover, .upload-options button:hover { background: var(--alife-bg-hover); }
+        #upload[aria-expanded="true"] { color: var(--alife-primary); background: var(--alife-primary-bg); }
+        .upload-options:not([hidden]) { flex: 1; display: flex; gap: 4px; }
+        .upload-options button {
+            flex: 1;
+            height: 32px;
+            border-radius: 16px;
+            background: var(--alife-bg-container);
+            color: var(--alife-primary);
+            font: inherit;
+        }
+        .send { color: var(--alife-text-inverse); background: var(--alife-action); }
+        .send:hover:enabled { filter: brightness(1.1); }
+        .round-button:disabled { opacity: .45; cursor: default; }
+        .listening[hidden] { display: none; }
+        .listening[aria-pressed="true"] { color: var(--alife-text-inverse); background: var(--alife-error); }
+        #systemAudio[aria-pressed="true"] { background: var(--alife-action); }
+        textarea {
+            min-width: 0;
+            flex: 1;
+            height: 32px;
+            padding: 5px 3px;
+            background: transparent;
+            color: var(--alife-text);
+            font: inherit;
+            line-height: 22px;
+            border: 0;
+            outline: none;
             resize: none;
             scrollbar-width: none;
-            user-select: text;
-            -webkit-user-select: text;
             touch-action: none;
         }
-
-        textarea::-webkit-scrollbar {
-            width: 0;
-        }
-
-        textarea::placeholder {
-            color: var(--faint);
-        }
-
-        .round-button {
-            flex: 0 0 auto;
-            display: grid;
-            place-items: center;
-            width: 28px;
-            height: 28px;
-            margin-bottom: 0;
-            padding: 0;
-            border: 0;
-            border-radius: 50%;
-            background: transparent;
-            color: var(--muted);
-            cursor: pointer;
-            touch-action: none;
-            transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-        }
-
-        .round-button svg {
-            width: 13px;
-            height: 13px;
-            pointer-events: none;
-        }
-
-        .round-button:hover:not(:disabled) {
-            background: rgba(43, 143, 220, 0.12);
-            color: var(--accent-deep);
-        }
-
-        .round-button:disabled {
-            opacity: 0.40;
-            cursor: default;
-        }
-
-        .round-button.send {
-            color: #fff;
-            background: linear-gradient(180deg, #5fb4f5, #2f86d8);
-            box-shadow: 0 2px 8px rgba(28, 112, 190, 0.32);
-        }
-
-        .round-button.send:hover:not(:disabled) {
-            color: #fff;
-            background: linear-gradient(180deg, #74c1ff, #3a93e4);
-        }
-
-        .round-button.send:disabled {
-            color: rgba(255, 255, 255, 0.80);
-            background: rgba(120, 150, 180, 0.35);
-            box-shadow: none;
-        }
-
-        .round-button.voice.recording {
-            color: #fff;
-            background: var(--danger);
-            animation: mic-pulse 1.2s ease-in-out infinite;
-        }
-
-        @keyframes mic-pulse {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(210, 85, 96, 0.35); }
-            50% { box-shadow: 0 0 0 7px rgba(210, 85, 96, 0); }
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            .history,
-            .history.closing,
-            .refraction span,
-            .round-button.voice.recording {
-                animation: none;
-            }
-        }
-
-        @media (prefers-color-scheme: dark) {
-            .row.user .bubble {
-                color: #f2f7ff;
-            }
-
-            .composer-glass::after {
-                background-image: linear-gradient(180deg,
-                    rgba(255, 255, 255, 0.16) 0%,
-                    rgba(255, 255, 255, 0.02) 18%,
-                    transparent 42%,
-                    transparent 84%,
-                    rgba(115, 181, 229, 0.05) 100%);
-                box-shadow:
-                    inset 0 2px 6px rgba(255, 255, 255, 0.14),
-                    inset 0 -1px 3px rgba(0, 0, 0, 0.18);
-            }
-        }
+        textarea::placeholder { color: var(--alife-text-tertiary); }
+        textarea::-webkit-scrollbar { display: none; }
     </style>
 </head>
 <body>
@@ -658,17 +338,30 @@
     </section>
 
     <section class="composer" id="composer">
+        <div class="pending" id="pending"></div>
         <div class="composer-glass" id="composerGlass">
-            <div class="refraction" aria-hidden="true">
-                <span class="refraction-rose"></span>
-                <span class="refraction-violet"></span>
-                <span class="refraction-blue"></span>
-            </div>
             <button class="grip" id="grip" type="button" title="点击展开聊天记录，拖动移动窗口" aria-label="展开聊天记录">
                 <span class="grip-avatar" id="gripAvatar">?</span>
             </button>
-            <textarea id="input" rows="1" placeholder="说点什么… (Enter 发送)" spellcheck="false"></textarea>
-            <button class="round-button voice" id="voice" type="button" title="按住说话" aria-label="按住说话" disabled>
+            <textarea id="input" rows="1" placeholder="说点什么…" spellcheck="false"></textarea>
+            <div class="upload-options" id="uploadOptions" hidden>
+                <button type="button" id="selectFile">文件</button>
+                <button type="button" id="selectFolder">文件夹</button>
+            </div>
+            <button class="round-button" id="upload" type="button" title="上传文件或文件夹" aria-label="上传文件或文件夹" aria-expanded="false" aria-controls="uploadOptions">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 15V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>
+                </svg>
+            </button>
+            <button class="round-button listening" id="systemAudio" type="button" title="监听系统声音" aria-label="监听系统声音" hidden>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M11 5 6.5 8.5H3v7h3.5L11 19V5Z"/>
+                    <path d="M15 8.5a5 5 0 0 1 0 7"/>
+                    <path d="M18 6a9 9 0 0 1 0 12"/>
+                </svg>
+            </button>
+            <button class="round-button listening" id="microphone" type="button" title="麦克风识别，识别结果直接发送给 AI" aria-label="麦克风识别" hidden>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                      stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="3" width="6" height="11" rx="3"/>
@@ -688,6 +381,7 @@
     </section>
 </div>
 
+<script src="files.js"></script>
 <script>
     (() => {
         const bridge = window.alifeWindow;
@@ -697,11 +391,14 @@
         const historyElement = document.getElementById('history');
         const historyScroll = document.getElementById('historyScroll');
         const messagesElement = document.getElementById('messages');
+        const pendingElement = document.getElementById('pending');
         const inputElement = document.getElementById('input');
-        const composerElement = document.getElementById('composer');
         const composerGlass = document.getElementById('composerGlass');
         const sendButton = document.getElementById('send');
-        const voiceButton = document.getElementById('voice');
+        const uploadButton = document.getElementById('upload');
+        const uploadOptions = document.getElementById('uploadOptions');
+        const microphoneButton = document.getElementById('microphone');
+        const systemAudioButton = document.getElementById('systemAudio');
         const gripButton = document.getElementById('grip');
         const gripAvatar = document.getElementById('gripAvatar');
 
@@ -710,25 +407,18 @@
         let closeTimer = 0;
         let noticeTimer = 0;
         let lastSentText = '';
-        let voiceAvailable = null;
-        let voicePhase = 'idle';
-        let voicePointerId = null;
-        let voicePressedAt = 0;
-        let voiceWasRecording = false;
         let notice = '';
+        let pendingAttachments = [];
+        let fileBinding;
+        let confirmFile;
         const thinkingStarts = new Map();
+        const previews = new Map();
 
         function refreshPlaceholder() {
-            if (voicePhase === 'recording')
-                inputElement.placeholder = '正在聆听… 松开或再次点击结束';
-            else if (voicePhase === 'processing')
-                inputElement.placeholder = '识别中…';
-            else if (notice)
+            if (notice)
                 inputElement.placeholder = notice;
-            else if (voiceAvailable === false)
-                inputElement.placeholder = '说点什么…（语音不可用）';
             else
-                inputElement.placeholder = '说点什么… (Enter 发送)';
+                inputElement.placeholder = characterName ? `和${characterName}说说话…` : '说点什么…';
         }
 
         function showNotice(text) {
@@ -744,18 +434,107 @@
         }
 
         function updateSendState() {
-            sendButton.disabled = inputElement.value.trim().length === 0;
+            sendButton.disabled = inputElement.value.trim().length === 0 && pendingAttachments.length === 0;
+        }
+
+        function formatFileSize(size) {
+            if (size < 1024)
+                return `${size} B`;
+            if (size < 1024 * 1024)
+                return `${(size / 1024).toFixed(1).replace(/\.0$/, '')} KB`;
+            return `${(size / 1024 / 1024).toFixed(1).replace(/\.0$/, '')} MB`;
+        }
+
+        function createFileIcon(isFolder) {
+            const namespace = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(namespace, 'svg');
+            svg.setAttribute('viewBox', '0 0 24 24');
+            svg.setAttribute('fill', 'none');
+            svg.setAttribute('stroke', 'currentColor');
+            svg.setAttribute('stroke-width', '2');
+            svg.setAttribute('stroke-linecap', 'round');
+            svg.setAttribute('stroke-linejoin', 'round');
+            const path = document.createElementNS(namespace, 'path');
+            path.setAttribute('d', isFolder
+                ? 'M3 5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z'
+                : 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6');
+            svg.append(path);
+            return svg;
+        }
+
+        function buildAttachmentElement(attachment) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.title = `打开 ${attachment.fileName}`;
+            button.addEventListener('click', () => post({ type: 'open_attachment', id: attachment.id }));
+            const preview = previews.get(attachment.id);
+            if (preview) {
+                button.className = 'attachment-button image';
+                const image = document.createElement('img');
+                image.className = 'attachment-image';
+                image.src = preview;
+                image.alt = attachment.fileName;
+                image.loading = 'lazy';
+                const name = document.createElement('span');
+                name.className = 'attachment-image-name';
+                name.textContent = attachment.fileName;
+                button.append(image, name);
+                return button;
+            }
+
+            button.className = 'attachment-file';
+            button.append(createFileIcon(attachment.isFolder));
+            const info = document.createElement('span');
+            info.className = 'attachment-file-info';
+            const name = document.createElement('span');
+            name.className = 'attachment-file-name';
+            name.textContent = attachment.fileName;
+            const size = document.createElement('span');
+            size.className = 'attachment-file-size';
+            size.textContent = attachment.isFolder ? '文件夹' : formatFileSize(attachment.size);
+            info.append(name, size);
+            button.append(info);
+            return button;
+        }
+
+        function renderPending() {
+            pendingElement.replaceChildren();
+            const fragment = document.createDocumentFragment();
+            for (const attachment of pendingAttachments) {
+                const item = document.createElement('div');
+                item.className = 'pending-item';
+                item.title = attachment.fileName;
+                const preview = previews.get(attachment.id);
+                if (preview) {
+                    const image = document.createElement('img');
+                    image.className = 'pending-thumb';
+                    image.src = preview;
+                    image.alt = '';
+                    item.append(image);
+                } else {
+                    item.append(createFileIcon(attachment.isFolder));
+                }
+                const name = document.createElement('span');
+                name.className = 'pending-name';
+                name.textContent = attachment.fileName;
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'pending-remove';
+                remove.title = '移除附件';
+                remove.textContent = '×';
+                remove.addEventListener('click', event => {
+                    event.stopPropagation();
+                    post({ type: 'remove_attachment', id: attachment.id });
+                });
+                item.append(name, remove);
+                fragment.append(item);
+            }
+            pendingElement.append(fragment);
+            updateSendState();
         }
 
         function isNearBottom() {
             return historyScroll.scrollHeight - historyScroll.scrollTop - historyScroll.clientHeight < 56;
-        }
-
-        function avatarGradient(name) {
-            let hue = 0;
-            for (const character of name)
-                hue = (hue * 31 + character.codePointAt(0)) % 360;
-            return `linear-gradient(135deg, hsl(${hue} 68% 64%), hsl(${(hue + 24) % 360} 62% 48%))`;
         }
 
         function updateGripTitle() {
@@ -771,18 +550,38 @@
 
             characterName = name;
             gripAvatar.textContent = [...characterName][0] || '?';
-            gripAvatar.style.background = avatarGradient(characterName);
+            refreshPlaceholder();
+
             updateGripTitle();
         }
 
         function render(state) {
             applyCharacter(state.characterName);
 
-            if (state.voiceAvailable !== voiceAvailable) {
-                voiceAvailable = !!state.voiceAvailable;
-                voiceButton.disabled = !voiceAvailable;
-                voiceButton.title = voiceAvailable ? '按住说话，点按切换' : '未启用听觉模型';
-                refreshPlaceholder();
+            if (Array.isArray(state.previews)) {
+                for (const preview of state.previews) {
+                    if (preview && preview.id && preview.dataUri)
+                        previews.set(preview.id, preview.dataUri);
+                }
+            }
+            fileBinding ??= bindChatFiles(document.body, state.maxAttachmentBytes, {
+                invokeMethodAsync(method, name, data) {
+                    if (method === 'ReportError') return showNotice(name);
+                    return new Promise(resolve => {
+                        confirmFile = resolve;
+                        post({ type: 'add_attachment', name, data });
+                    });
+                }
+            });
+            const next = state.pendingAttachments || [];
+            if (next.length !== pendingAttachments.length || next.some((file, i) => file.id !== pendingAttachments[i].id)) {
+                const added = next.length > pendingAttachments.length;
+                pendingAttachments = next;
+                renderPending();
+                if (added) {
+                    setHistoryOpen(true);
+                    pendingElement.scrollTop = pendingElement.scrollHeight;
+                }
             }
 
             const stick = isNearBottom();
@@ -810,7 +609,7 @@
                     const avatar = document.createElement('div');
                     avatar.className = 'avatar';
                     avatar.textContent = [...sender][0] || '?';
-                    avatar.style.background = avatarGradient(sender);
+
                     row.append(avatar);
                 }
 
@@ -830,7 +629,11 @@
                 const content = document.createElement('div');
                 content.className = 'content';
                 if (message.content) {
-                    content.textContent = message.content;
+                    if (message.formatted != null) {
+                        content.innerHTML = message.formatted;
+                    } else {
+                        content.textContent = message.content;
+                    }
                 } else if (message.inputting) {
                     content.classList.add('thinking');
                     if (message.reasoning) {
@@ -849,6 +652,13 @@
                     content.append(elapsed);
                 }
                 bubble.append(content);
+                if (Array.isArray(message.attachments) && message.attachments.length > 0) {
+                    const attachments = document.createElement('div');
+                    attachments.className = 'attachments';
+                    for (const attachment of message.attachments)
+                        attachments.append(buildAttachmentElement(attachment));
+                    bubble.append(attachments);
+                }
 
                 stack.append(meta, bubble);
                 row.append(stack);
@@ -867,11 +677,12 @@
             } else {
                 historyScroll.scrollTop = previousTop;
             }
+            updateSendState();
         }
 
         function sendMessage() {
             const text = inputElement.value.trim();
-            if (text.length === 0)
+            if (text.length === 0 && pendingAttachments.length === 0)
                 return;
             lastSentText = text;
             post({ type: 'send', text });
@@ -886,25 +697,6 @@
         }
         setInterval(updateThinkingElapsed, 1000);
 
-        function setVoiceState(state, message) {
-            voicePhase = state === 'recording' || state === 'processing' ? state : 'idle';
-            const recording = voicePhase === 'recording';
-            composerGlass.classList.remove('error');
-            voiceButton.classList.toggle('recording', recording);
-            voiceButton.setAttribute('aria-pressed', recording ? 'true' : 'false');
-            refreshPlaceholder();
-
-            if (state === 'error') {
-                showNotice(message || '语音识别失败');
-            } else if (message) {
-                showNotice(message);
-            }
-        }
-
-        function collapsedHeight() {
-            return Math.ceil(composerElement.getBoundingClientRect().height);
-        }
-
         function setHistoryOpen(open) {
             if (open === historyOpen)
                 return;
@@ -914,14 +706,7 @@
             if (open) {
                 surface.dataset.history = 'open';
                 historyElement.classList.remove('closing');
-                post({
-                    type: 'toggle_history',
-                    expanded: true,
-                    height: collapsedHeight(),
-                    x: Math.round(window.screenX),
-                    y: Math.round(window.screenY),
-                    currentHeight: Math.round(window.innerHeight)
-                });
+                post({ type: 'toggle_history', expanded: true });
                 requestAnimationFrame(() => {
                     historyScroll.scrollTop = historyScroll.scrollHeight;
                 });
@@ -934,14 +719,7 @@
             closeTimer = setTimeout(() => {
                 surface.dataset.history = 'closed';
                 historyElement.classList.remove('closing');
-                post({
-                    type: 'toggle_history',
-                    expanded: false,
-                    height: collapsedHeight(),
-                    x: Math.round(window.screenX),
-                    y: Math.round(window.screenY),
-                    currentHeight: Math.round(window.innerHeight)
-                });
+                post({ type: 'toggle_history', expanded: false });
             }, 190);
         }
 
@@ -973,7 +751,7 @@
             drag = null;
             current.target.classList.remove('dragging');
             post({ type: 'drag_end' });
-            if (current.moved === false && current.onTap)
+            if (event.type === 'pointerup' && current.moved === false && current.onTap)
                 current.onTap();
         }
 
@@ -990,19 +768,6 @@
             beginDrag(event, composerGlass, fromTextarea ? () => inputElement.focus() : null);
         });
 
-        // 历史区只有文字气泡负责滚动，其余位置按下即拖动整个悬浮窗。
-        historyElement.addEventListener('pointerdown', event => {
-            if (event.target.closest('.bubble'))
-                return;
-            beginDrag(event, historyElement, null);
-        });
-
-        historyElement.addEventListener('touchstart', event => {
-            if (event.target.closest('.bubble'))
-                return;
-            event.preventDefault();
-        }, { passive: false });
-
         window.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id)
                 return;
@@ -1018,14 +783,25 @@
         window.addEventListener('pointercancel', endDrag);
         gripButton.addEventListener('lostpointercapture', endDrag);
         composerGlass.addEventListener('lostpointercapture', endDrag);
-        historyElement.addEventListener('lostpointercapture', endDrag);
 
         bridge?.onMessage(message => {
             if (!message)
                 return;
             switch (message.type) {
+                case 'avatar':
+                    if (message.image) {
+                        surface.style.setProperty('--character-avatar', `url("${message.image}")`);
+                        surface.style.setProperty('--character-initial', 'transparent');
+                    } else {
+                        surface.style.removeProperty('--character-avatar');
+                        surface.style.removeProperty('--character-initial');
+                    }
+                    break;
                 case 'state':
                     render(message);
+                    break;
+                case 'attachment_received':
+                    confirmFile();
                     break;
                 case 'sent':
                     if (inputElement.value.trim() === lastSentText) {
@@ -1034,17 +810,17 @@
                     }
                     lastSentText = '';
                     break;
+                case 'notice':
+                    showNotice(message.message);
+                    break;
                 case 'send-error':
                     lastSentText = '';
                     showNotice(message.message || '发送失败');
                     break;
-                case 'voice-state':
-                    setVoiceState(message.state, message.message);
-                    break;
-                case 'voice-text':
-                    inputElement.value += message.text;
-                    inputElement.dispatchEvent(new Event('input', { bubbles: true }));
-                    inputElement.scrollTop = inputElement.scrollHeight;
+                case 'auditory':
+                    microphoneButton.hidden = systemAudioButton.hidden = !message.available;
+                    microphoneButton.setAttribute('aria-pressed', String(message.microphone));
+                    systemAudioButton.setAttribute('aria-pressed', String(message.systemAudio));
                     break;
             }
         });
@@ -1060,50 +836,29 @@
             sendMessage();
         });
 
-        const VoiceHoldThresholdMs = 350;
-
-        function stopVoice() {
-            setVoiceState('processing');
-            post({ type: 'voice_stop' });
+        function setUploadOpen(open) {
+            uploadOptions.hidden = !open;
+            inputElement.hidden = open;
+            uploadButton.setAttribute('aria-expanded', String(open));
         }
 
-        voiceButton.addEventListener('pointerdown', event => {
-            if (voiceAvailable === false || voicePhase === 'processing' || voicePointerId !== null)
-                return;
-            if (event.pointerType === 'mouse' && event.button !== 0)
-                return;
-            event.preventDefault();
-            voicePointerId = event.pointerId;
-            voicePressedAt = Date.now();
-            voiceWasRecording = voicePhase === 'recording';
-            voiceButton.setPointerCapture(event.pointerId);
-            if (voiceWasRecording === false) {
-                setVoiceState('recording');
-                post({ type: 'voice_start' });
-            }
+        uploadButton.addEventListener('click', () => setUploadOpen(uploadOptions.hidden));
+        uploadOptions.addEventListener('click', event => {
+            if (!event.target.closest('button')) return;
+            setUploadOpen(false);
+            post({ type: 'select_attachment', folder: event.target.id === 'selectFolder' });
+        });
+        document.addEventListener('pointerdown', event => {
+            if (!uploadOptions.hidden && !event.target.closest('#upload, #uploadOptions'))
+                setUploadOpen(false);
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !uploadOptions.hidden)
+                setUploadOpen(false);
         });
 
-        function finishVoice(event, cancelled) {
-            if (voicePointerId === null || event.pointerId !== voicePointerId)
-                return;
-
-            const pressedFor = Date.now() - voicePressedAt;
-            const wasRecording = voiceWasRecording;
-            voicePointerId = null;
-            voiceWasRecording = false;
-            if (voicePhase !== 'recording')
-                return;
-
-            // 点按开始后松手继续保持识别；再次点按时 wasRecording 为真，松手结束。
-            if (cancelled === false && wasRecording === false && pressedFor < VoiceHoldThresholdMs)
-                return;
-
-            stopVoice();
-        }
-        voiceButton.addEventListener('pointerup', event => finishVoice(event, false));
-        voiceButton.addEventListener('pointercancel', event => finishVoice(event, true));
-        voiceButton.addEventListener('lostpointercapture', event => finishVoice(event, true));
-        voiceButton.addEventListener('contextmenu', event => event.preventDefault());
+        microphoneButton.addEventListener('click', () => post({ type: 'toggle_microphone' }));
+        systemAudioButton.addEventListener('click', () => post({ type: 'toggle_system_audio' }));
 
         window.addEventListener('contextmenu', event => {
             if (event.target.closest('textarea, .content'))

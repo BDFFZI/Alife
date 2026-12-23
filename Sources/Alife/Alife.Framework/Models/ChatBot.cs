@@ -26,6 +26,7 @@ public struct ChatResult
     public Exception? Exception { get; init; }
 }
 
+[System.ComponentModel.DisplayName("对话核心")]
 public class ChatBot : IAsyncDisposable
 {
     public const string PokeMessageTag = "[系统推送消息]";

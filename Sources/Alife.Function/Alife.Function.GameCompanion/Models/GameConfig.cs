@@ -4,7 +4,7 @@ using Newtonsoft.Json;
 namespace Alife.Function.GameCompanion;
 
 /// <summary>
-/// 单个游戏的陪玩配置：采样项。
+/// 单个游戏的陪玩配置。
 /// 每游戏一个 JSON 文件，文件名即游戏名（存储键，配置内容不保存名称）。
 /// </summary>
 public class GameConfig
@@ -14,6 +14,9 @@ public class GameConfig
     /// </summary>
     [JsonIgnore]
     public string GameName { get; set; } = "";
+
+    public string Author { get; set; } = "";
+    public string Description { get; set; } = "";
 
     /// <summary>
     /// 采样项配置列表（多态）：以「{Name, Sampler, Config}」包装持久化，

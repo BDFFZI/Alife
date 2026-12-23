@@ -1,0 +1,12 @@
+{
+  "Version": "5.0.0",
+  "RequiresUI": true,
+  "Dependencies": {
+    "Alife.Function.FunctionCaller": ""
+  },
+  "Environments": {
+    "nuget": {
+      "Markdig": ">=1.8.0"
+    }
+  }
+}

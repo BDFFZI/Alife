@@ -10,29 +10,37 @@
         @if (Module != null)
         {
             <div>
-                <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 16px;">
-                    <Title Level="4" Style="margin: 0;">当前生效的回复规则</Title>
+                <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 8px;">
+                    <Title Level="4" Style="margin: 0;">回复规则</Title>
                     <AntDesign.Text Type="TextElementType.Secondary">
                         共 @Module.MessageReplyRules.Count 条规则
                     </AntDesign.Text>
                 </Flex>
+                <AntDesign.Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 16px;">
+                    包含内置规则与各插件注册的规则。关闭后不再触发对应的格式纠正，不影响插件本身的功能。
+                </AntDesign.Text>
 
                 @if (Module.MessageReplyRules.Count == 0)
                 {
                     <div style="padding: 16px; background: var(--alife-bg-container); border-radius: 8px; border: 1px dashed var(--alife-border-strong);">
-                        <AntDesign.Text Type="TextElementType.Secondary">暂无生效中的规则</AntDesign.Text>
+                        <AntDesign.Text Type="TextElementType.Secondary">暂无规则</AntDesign.Text>
                     </div>
                 }
                 else
                 {
                     <div style="max-height: 300px; overflow-y: auto; background: var(--alife-bg-container); border-radius: 8px; border: 1px solid var(--alife-border);">
-                        @foreach (var rule in Module.MessageReplyRules)
+                        @foreach (MessageReplyRule rule in Module.MessageReplyRules)
                         {
+                            bool enabled = Configuration.IsReplyRuleEnabled(rule.Name);
                             <div style="padding: 12px 16px; border-bottom: 1px solid var(--alife-border);">
                                 <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
                                     <Space Align="SpaceAlign.Center">
                                         <SpaceItem>
-                                            <Tag Color="TagColor.Blue">@rule.Name</Tag>
+                                            <Switch Checked="@enabled"
+                                                    CheckedChanged="@(value => Configuration.SetReplyRuleEnabled(rule.Name, value))"/>
+                                        </SpaceItem>
+                                        <SpaceItem>
+                                            <Tag Color="@(enabled ? TagColor.Blue : TagColor.Default)">@rule.Name</Tag>
                                         </SpaceItem>
                                     </Space>
                                 </Flex>

@@ -7,11 +7,11 @@
     <div class="step-icon" style="background:var(--alife-success-bg);color:var(--alife-success);">
         <Icon Type="@IconType.Outline.Setting" Style="font-size:28px;"/>
     </div>
-    <h2 class="step-title">配置 LLM 信息</h2>
-    <p class="step-desc">接入 OpenAI 兼容协议的大语言模型，也可以先跳过，之后在“OpenAI语言模型”模块中配置</p>
+    <h2 class="step-title">连接语言模型</h2>
+    <p class="step-desc">支持兼容 OpenAI 协议的模型。也可以稍后在「功能管理」中配置。</p>
 
     <Alert ShowIcon="true" Type="AlertType.Info" Style="margin: 12px;"
-           Message="LLM一般要钱，本地的又太蠢。但网上依然有很多免费鸡蛋可以领，比如 https://platform.agnes-ai.cn 就有提供免费模型。但该模型限速有甲，陪伴效果很差，有条件的最好换掉。推荐尝试使用 magpie 之类的工具搞反代额度，或者你也可以尝试市场中的本地语言模型。"></Alert>
+           Message="远程模型可能按用量计费。请使用你信任的服务商提供的密钥。"></Alert>
 
     <Form TModel="LlmConfigModel" Model="@llmConfig" Layout="@FormLayout.Vertical" Size="@FormSize.Small">
         <FormItem Label="API Base URL（端点）">
@@ -158,31 +158,6 @@
 }
 
 <style>
-    .step-icon {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 16px;
-    }
-
-    .step-title {
-        margin: 0 0 8px;
-        font-size: 20px;
-        font-weight: 700;
-        color: var(--alife-text);
-        text-align: center;
-    }
-
-    .step-desc {
-        margin: 0 0 20px;
-        font-size: 13px;
-        color: var(--alife-text-tertiary);
-        text-align: center;
-    }
-
     .step-nav {
         display: flex;
         justify-content: space-between;

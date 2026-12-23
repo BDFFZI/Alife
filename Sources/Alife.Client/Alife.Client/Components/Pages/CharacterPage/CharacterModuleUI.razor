@@ -1,0 +1,46 @@
+@inherits CharacterMenu
+@attribute [CharacterMenu("功能检视","build",30)]
+@inject CharacterSystem CharacterSystem
+@implements IDisposable
+
+<div style="height: 100%; overflow: hidden;">
+    <ModuleManagementView
+        Character="@Character"
+        ChatActivity="@ChatActivity"
+        IsReadOnly="true"
+        ModuleFilter="@(id => enabledModules.Contains(id))"/>
+</div>
+
+@code{
+
+    HashSet<string> enabledModules = new();
+
+    protected override void OnInitialized()
+    {
+        CharacterSystem.CharacterChangedAsync += OnCharacterChangedAsync;
+    }
+    public void Dispose()
+    {
+        CharacterSystem.CharacterChangedAsync -= OnCharacterChangedAsync;
+    }
+    protected override void OnParametersSet()
+    {
+        if (ChatActivity == null)
+        {
+            enabledModules = Character.Modules;
+        }
+        else
+        {
+            enabledModules = ChatActivity.Container.Instances
+                .Select(o => ModuleSystem.GetModuleId(o.GetType()))
+                .ToHashSet();
+        }
+    }
+    Task OnCharacterChangedAsync(Character arg)
+    {
+        if (Character == arg)
+            InvokeAsync(StateHasChanged);
+        return Task.CompletedTask;
+    }
+
+}

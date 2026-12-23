@@ -26,7 +26,7 @@ public sealed class WindowProbeActivity : Activity
         root = Path.Combine(FilesDir!.AbsolutePath, "window-probe");
         Directory.CreateDirectory(root);
         try {
-            var manager = new AndroidWindowManager();
+            AndroidWindowManager manager = new(new UIThemeSystem());
             foreach (var (name, bounds) in new[] {
                 ("one", new Rectangle(20, 80, 260, 360)),
                 ("two", new Rectangle(100, 460, 220, 220)),

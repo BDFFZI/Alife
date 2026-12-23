@@ -1,0 +1,721 @@
+@namespace Alife.Function.ChatWindow
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using System.Threading.Tasks
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using AntDesign
+@using Alife.Foundation
+@using Alife.Framework
+@using Alife.Client.Components.Shared.Common
+@inherits ChatWindowBase
+@attribute [CharacterMenu("对话看板", "comment", 10, Id = "Alife.Client.Components.Pages.CharacterPage.BasicChatWindow", Priority = 1)]
+@inject IJSRuntime JsRuntime
+@inject StorageSystem StorageSystem
+@inject ExtensionSystem ExtensionSystem
+
+<div class="chat-panel" @ref="panel">
+    <div class="chat-options">
+        <Popover Trigger="@([Trigger.Click])" Placement="@Placement.BottomRight">
+            <ChildContent>
+                <button title="对话设置" aria-label="对话设置"><Icon Type="@IconType.Outline.Control"/></button>
+            </ChildContent>
+            <ContentTemplate>
+                <div class="chat-toolbar">
+                    <span>消息前缀</span>
+                    <Input @bind-Value="MessageTag"/>
+                    <span>最大条数</span>
+                    <AntDesign.InputNumber @bind-Value="Statistics.MaxMessageCount" Min="10" Max="10000"/>
+                    <span>展开思考</span>
+                    <Switch Value="@ShowReasoning" ValueChanged="@OnShowReasoningChanged"/>
+                    <Button Type="@ButtonType.Text" Danger Icon="@IconType.Outline.Clear" OnClick="@OnClear">清理对话日志</Button>
+                </div>
+            </ContentTemplate>
+        </Popover>
+    </div>
+
+    @* 消息区：滚动贴底、回到底部浮标都由 alife-chat.js 接管 *@
+    <div class="chat-body" id="chatBody">
+        <div class="chat-stream" id="messageArea">
+            <div class="chat-stream-content">
+                @if (Messages.Length == 0)
+                {
+                    <div class="chat-greeting">
+                        <span class="chat-avatar" aria-hidden="true">@Character.Name.FirstOrDefault()</span>
+                        <span>@(ChatActivity == null ? $"激活「{Character.Name}」后就可以聊天了" : $"和{Character.Name}打个招呼吧")</span>
+                    </div>
+                }
+                else
+                {
+                    @foreach (ChatMessage message in Messages)
+                    {
+                        bool hasReasoning = message.HasReasoning;
+                        <div class="chat-row @(message.IsUser ? "chat-row-user" : "")" @key="message">
+                            @if (message.IsUser == false)
+                            {
+                                <span class="chat-avatar" aria-label="@Character.Name">@Character.Name.FirstOrDefault()</span>
+                            }
+                            <div class="chat-bubble @(message.IsUser ? "chat-bubble-user" : "chat-bubble-ai")">
+                                @if (hasReasoning)
+                                {
+                                    <div class="chat-reasoning">
+                                        <div class="chat-reasoning-title"
+                                             @onclick="@(() => ToggleReasoning(message))">
+                                            <Icon Type="@(message.IsReasoning ? IconType.Outline.Loading : IconType.Outline.Bulb)"/>
+                                            <span>思考过程</span>
+                                            <span class="chat-reasoning-caret @(IsReasoningExpanded(message) ? "is-open" : "")">▼</span>
+                                        </div>
+
+                                        @if (IsReasoningExpanded(message))
+                                        {
+                                            @if (!string.IsNullOrEmpty(message.ThinkingReason))
+                                            {
+                                                <div class="chat-reasoning-reason">思考原因：@message.ThinkingReason</div>
+                                            }
+                                            <div class="chat-reasoning-content">@message.Reasoning</div>
+                                        }
+                                    </div>
+                                }
+                                <ChatMessageUI Message="@message" ChatActivity="@ChatActivity"/>
+                                @if (message.IsInputting)
+                                {
+                                    <div class="chat-typing">
+                                        <Icon Type="@IconType.Outline.Loading"/>
+                                        <span>输入中</span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+
+        <button type="button" class="chat-jump" @onclick="@ScrollToLatestAsync">
+            <Icon Type="@IconType.Outline.Down"/>
+            <span>回到最新消息</span>
+        </button>
+    </div>
+
+    @if (ChatActivity != null)
+    {
+        <div id="chatSplitter" class="chat-splitter"></div>
+
+        <div class="chat-input-bar">
+            <div class="chat-input-main">
+                <ChatComposerUI ChatActivity="@ChatActivity" GetPanel="@(() => panel)"/>
+
+                <textarea id="chatInput" class="chat-input" rows="2"
+                          placeholder="@($"和{Character.Name}说说话…")" title="Enter 发送，Shift+Enter 换行"
+                          @bind="InputText" @bind:event="oninput"></textarea>
+
+                @if (isWorking)
+                {
+                    <div class="chat-busy">
+                        <Icon Type="@IconType.Outline.Loading"/>
+                        <span>@(string.IsNullOrEmpty(occupiedReasonText) ? "对话占用中" : occupiedReasonText)</span>
+                    </div>
+                }
+            </div>
+
+            <div class="chat-input-actions">
+                <div class="chat-input-tools">
+                    @foreach (ExtensionRegistration tool in inputTools)
+                    {
+                        <DynamicComponent Type="@tool.ImplementationType"
+                                          Parameters="@InputToolParameters()"
+                                          @key="tool.ImplementationType"/>
+                    }
+                </div>
+                <button class="chat-send" title="发送" aria-label="发送" @onclick="@OnSendClickAsync">
+                    <Icon Type="@IconType.Outline.ArrowUp"/>
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+<ErrorWindowUI @bind-Value="@ChatException" Title="聊天出错喵！"/>
+
+<style>
+    .chat-panel {
+        position: relative;
+        height: 100%;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+    }
+
+    .chat-options {
+        position: absolute;
+        right: 8px;
+        top: 8px;
+        z-index: 2;
+        background: var(--alife-bg-layout);
+        border-radius: var(--alife-radius);
+    }
+    .chat-options button, .chat-send {
+        width: 38px;
+        height: 38px;
+        display: grid;
+        place-items: center;
+        border: none;
+        border-radius: var(--alife-radius);
+        color: var(--alife-text-secondary);
+        font-size: 19px;
+        background: transparent;
+        cursor: pointer;
+    }
+    .chat-options button:hover { background: var(--alife-bg-hover); }
+    .chat-send { background: var(--alife-action); color: var(--alife-text-inverse); }
+    .chat-send:hover { filter: brightness(1.08); }
+    .chat-toolbar {
+        display: grid;
+        grid-template-columns: auto 158px;
+        justify-items: start;
+        align-items: center;
+        gap: 14px;
+        padding: 6px;
+    }
+    .chat-toolbar .ant-btn { grid-column: 1 / -1; }
+
+    .chat-body {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+    }
+
+    .chat-stream {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 26px max(54px, var(--alife-gutter)) 16px var(--alife-gutter);
+    }
+
+    .chat-stream-content {
+        display: flow-root;
+        max-width: 1080px;
+        margin: auto;
+    }
+
+    .chat-jump {
+        position: absolute;
+        right: 24px;
+        bottom: 16px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        border: 1px solid var(--alife-border);
+        border-radius: 999px;
+        background: var(--alife-bg-elevated);
+        color: var(--alife-primary);
+        font-size: 12px;
+        cursor: pointer;
+        box-shadow: var(--alife-shadow-float);
+        opacity: 0;
+        transform: translateY(8px);
+        pointer-events: none;
+        transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .chat-body[data-at-bottom="false"] .chat-jump {
+        opacity: 1;
+        transform: none;
+        pointer-events: auto;
+    }
+
+    .chat-jump:hover {
+        border-color: var(--alife-primary-border);
+    }
+
+    .chat-row {
+        display: flex;
+        width: 100%;
+        margin-bottom: 22px;
+    }
+
+    /* 历史消息离屏时跳过排版：流式输出每次刷新只重排当前这一行，
+       否则整段对话（实测 60 万字符）会在每个节拍上被完整重排一次。
+       末尾两行是刚插入的「用户消息 + 输入中占位」，新行还没排版过，
+       contain-intrinsic-size 会先按 120px 估算，贴底滚动就会少算长消息的高度。 */
+    .chat-row:not(:nth-last-child(-n + 2)) {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 120px;
+    }
+
+    .chat-avatar {
+        flex: 0 0 36px;
+        height: 36px;
+        line-height: 36px;
+        text-align: center;
+        margin-right: 12px;
+        user-select: none;
+        border-radius: 50%;
+        color: var(--character-initial, var(--alife-avatar-text));
+        background: var(--alife-avatar-bg) var(--character-avatar, none) center / cover;
+    }
+
+    .chat-greeting {
+        display: grid;
+        justify-items: center;
+        gap: 22px;
+        margin-top: clamp(12px, 17vh, 200px);
+        color: var(--alife-text-secondary);
+        font-size: 16px;
+        overflow-wrap: anywhere;
+    }
+    .chat-greeting .chat-avatar {
+        margin: 0;
+        width: 112px;
+        height: 112px;
+        line-height: 112px;
+        font-size: 44px;
+        box-shadow: 0 0 0 6px var(--alife-bg-container), 0 0 0 12px var(--alife-primary-bg);
+    }
+
+    .chat-row-user {
+        justify-content: flex-end;
+    }
+
+    .chat-bubble {
+        max-width: 78%;
+        padding: 11px 16px;
+        border-radius: var(--alife-radius-lg);
+        box-shadow: var(--alife-shadow-card);
+    }
+
+    .chat-bubble-user {
+        background: var(--alife-bubble-user-bg);
+        color: var(--alife-bubble-user-text);
+        border-top-right-radius: 6px;
+    }
+
+    .chat-bubble-ai {
+        background: var(--alife-bubble-ai-bg);
+        color: var(--alife-bubble-ai-text);
+        border: 1px solid var(--alife-border);
+        border-top-left-radius: 6px;
+    }
+
+    .chat-text {
+        font-size: 16px;
+        line-height: 1.8;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+
+    .chat-typing {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--alife-text-tertiary);
+    }
+
+    .chat-reasoning {
+        margin-bottom: 10px;
+        padding: 8px 10px;
+        background: var(--alife-bg-subtle);
+        border-left: 3px solid var(--alife-border-strong);
+        border-radius: 6px;
+        font-size: 14px;
+        line-height: 1.75;
+    }
+
+    .chat-reasoning-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--alife-text-tertiary);
+        font-weight: 500;
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .chat-reasoning-caret {
+        display: inline-block;
+        font-size: 11px;
+        transition: transform 0.15s ease;
+    }
+
+    .chat-reasoning-caret.is-open {
+        transform: rotate(180deg);
+    }
+
+    .chat-reasoning-content {
+        margin-top: 6px;
+        color: var(--alife-text-secondary);
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
+    }
+
+    .chat-reasoning-reason {
+        margin-top: 6px;
+        padding: 4px 8px;
+        color: var(--alife-primary);
+        background: var(--alife-primary-bg);
+        border: 1px solid var(--alife-primary-border);
+        border-radius: 6px;
+        font-size: 12px;
+    }
+
+    .chat-splitter {
+        flex: 0 0 auto;
+        height: 10px;
+        touch-action: none;
+        position: relative;
+        z-index: 10;
+        cursor: row-resize;
+        background: transparent;
+    }
+
+    .chat-splitter::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 4px;
+        width: 40px;
+        height: 2px;
+        transform: translateX(-50%);
+        border-radius: 2px;
+        background: var(--alife-border-strong);
+        transition: background 0.2s;
+    }
+
+    .chat-splitter:hover::before {
+        background: var(--alife-primary);
+    }
+
+    .chat-input-bar {
+        flex: none;
+        max-height: 55%;
+        display: flex;
+        flex-direction: column;
+        width: min(1080px, 100% - 2 * var(--alife-gutter));
+        margin: 6px auto 20px;
+        padding: 10px 12px 10px 16px;
+        min-height: 106px;
+        background: var(--alife-bg-container);
+        border: 1px solid var(--alife-border-strong);
+        border-radius: var(--alife-radius-lg);
+        box-shadow: var(--alife-shadow-card);
+    }
+    .chat-input-bar:focus-within { border-color: var(--alife-primary-border); }
+
+    .chat-input-main {
+        flex: 1 1 auto;
+        align-self: stretch;
+        overflow: auto;
+        position: relative;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .chat-input-actions {
+        flex: 0 0 auto;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .chat-input-tools {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+    }
+
+    .chat-tool-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 1px solid var(--alife-border);
+        border-radius: 8px;
+        background: var(--alife-bg-container);
+        color: var(--alife-text-secondary);
+        cursor: pointer;
+        touch-action: none;
+        transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .chat-tool-button:hover:not(:disabled) {
+        color: var(--alife-primary);
+        border-color: var(--alife-primary);
+    }
+
+    .chat-tool-button:disabled {
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    .chat-tool-button svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    .chat-panel .chat-input {
+        flex: 1 1 auto;
+        color: var(--alife-text);
+        outline: none;
+        width: 100%;
+        min-height: 40px;
+        padding: 3px 0;
+        border: none;
+        box-shadow: none;
+        font-size: 15px;
+        line-height: 1.5;
+        background: transparent;
+        resize: none;
+    }
+    @@media (pointer: coarse) and (min-height: 541px) {
+        .chat-text, .chat-panel .chat-input { font-size: 18px; }
+        .chat-avatar { flex-basis: 42px; height: 42px; line-height: 42px; }
+        .chat-send { width: 44px; height: 44px; }
+    }
+    @@media (max-height: 540px) {
+        .chat-input-bar { margin-block: 2px 8px; min-height: 60px; flex-direction: row; align-items: center; gap: 8px; }
+        .chat-row { margin-bottom: 12px; }
+        .chat-stream { padding-block: 10px 0; }
+    }
+    @@media (max-height: 340px) {
+        .chat-splitter { display: none; }
+        .chat-input-bar { max-height: 60px; }
+    }
+
+    .chat-busy {
+        position: absolute;
+        bottom: 8px;
+        right: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 10px;
+        border: 1px solid var(--alife-primary-border);
+        border-radius: 20px;
+        background: var(--alife-primary-bg);
+        color: var(--alife-primary);
+        font-size: 12px;
+        z-index: 10;
+        pointer-events: none;
+        animation: chat-busy-pulse 2s infinite;
+    }
+
+    @@keyframes chat-busy-pulse {
+        0% { opacity: 0.6; }
+        50% { opacity: 1; }
+        100% { opacity: 0.6; }
+    }
+</style>
+
+@code {
+    /// <summary>消息区元素 id：贴底跟随与“回到最新消息”都以它为键，页面上可能并存多个消息流。</summary>
+    const string streamId = "messageArea";
+    static readonly Dictionary<string, string> Drafts = new();
+    ElementReference panel;
+    bool isWorking;
+    bool isInputAreaBound;
+    string? occupiedReasonText = "";
+    DotNetObjectReference<ChatWindowUI>? dotNetRef;
+    IJSObjectReference? chatModule;
+    ChatWindowSettings settings = null!;
+    IReadOnlyList<ExtensionRegistration> inputTools = [];
+    readonly Dictionary<ChatMessage, bool> reasoningExpandedOverrides = new();
+
+    string InputText
+    {
+        get => Drafts.GetValueOrDefault(Character.Name) ?? "";
+        set
+        {
+            if (value.Length == 0)
+                Drafts.Remove(Character.Name);
+            else
+                Drafts[Character.Name] = value;
+        }
+    }
+
+    string MessageTag
+    {
+        get => settings.UserTag;
+        set
+        {
+            settings.UserTag = value;
+            SaveSettings();
+        }
+    }
+    bool ShowReasoning => settings.ShowReasoning;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+
+        settings = StorageSystem.GetObject(ChatWindowSettings.StorageKey, new ChatWindowSettings()) ?? new ChatWindowSettings();
+        RefreshTools();
+        ExtensionSystem.RegistrationsChanged += OnToolsChanged;
+
+        _ = StartUpdateLoop();
+
+        async Task StartUpdateLoop()
+        {
+            try
+            {
+                while (IsDisposed == false)
+                {
+                    if (ChatActivity != null)
+                    {
+                        ChatBot chatBot = ChatActivity.ChatBot;
+
+                        bool working = isWorking;
+                        string? occupiedReason = occupiedReasonText;
+                        chatBot.ResourceOccupiedReason.Query(list => {
+                            working = chatBot.IsChatOccupied || chatBot.IsChatHistoryOccupied || list.Count != 0;
+                            occupiedReason = string.Join(" | ", list.Select(marker => marker.Reason));
+                        });
+
+                        if (working != isWorking || occupiedReasonText != occupiedReason)
+                        {
+                            isWorking = working;
+                            occupiedReasonText = occupiedReason;
+                            await InvokeAsync(StateHasChanged);
+                        }
+                    }
+                    await Task.Delay(200);
+                }
+            }
+            catch (Exception e)
+            {
+                AlifeLog.LogError(e);
+            }
+        }
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            IJSObjectReference module = await ImportModuleAsync();
+            if (IsDisposed)
+            {
+                await module.DisposeAsync();
+                return;
+            }
+            chatModule = module;
+            await module.InvokeVoidAsync("setupStream", "chatBody", streamId);
+        }
+
+        // 导入期间可能再次渲染；等待脚本返回时也可能已切换到完整背景。
+        if (chatModule == null || IsDisposed)
+            return;
+        // 输入区只在角色激活后存在，出现与消失都要重新绑定一次（绑定本身是幂等的）
+        bool hasInputArea = ChatActivity != null;
+        if (hasInputArea == isInputAreaBound)
+            return;
+
+        isInputAreaBound = hasInputArea;
+        if (hasInputArea == false)
+            return;
+
+        dotNetRef ??= DotNetObjectReference.Create(this);
+        await chatModule.InvokeVoidAsync("setupEnter", "chatInput", dotNetRef);
+    }
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        ExtensionSystem.RegistrationsChanged -= OnToolsChanged;
+
+        dotNetRef?.Dispose();
+        dotNetRef = null;
+
+        if (chatModule != null)
+        {
+            await chatModule.InvokeVoidAsync("releaseStream", streamId);
+            await chatModule.DisposeAsync();
+        }
+    }
+
+    [JSInvokable]
+    public Task OnEnterAsync(string domInputText) => SendAsync(domInputText);
+
+    void OnClear()
+    {
+        Statistics.ClearMessages(Character.Name);
+        reasoningExpandedOverrides.Clear();
+        StateHasChanged();
+    }
+
+    void OnToolsChanged() => InvokeAsync(() => {
+        RefreshTools();
+        StateHasChanged();
+    });
+    void RefreshTools()
+    {
+        inputTools = ExtensionSystem.GetEnabledRegistrations<ChatInputToolAttribute>()
+            .OrderBy(registration => ((ChatInputToolAttribute)registration.Attribute).Order)
+            .ThenBy(registration => registration.Id, StringComparer.Ordinal)
+            .ToList();
+    }
+    Dictionary<string, object?> InputToolParameters() => new() {
+        [nameof(ChatInputTool.ChatActivity)] = ChatActivity,
+        [nameof(ChatInputTool.AppendText)] = (Func<string, Task>)AppendTextAsync,
+        [nameof(ChatInputTool.AppendInlineText)] = (Func<string, Task>)AppendInlineTextAsync,
+    };
+
+    bool IsReasoningExpanded(ChatMessage message) =>
+        reasoningExpandedOverrides.TryGetValue(message, out bool expanded) ? expanded : settings.ShowReasoning;
+    void ToggleReasoning(ChatMessage message) =>
+        reasoningExpandedOverrides[message] = IsReasoningExpanded(message) == false;
+    /// <summary>全局开关只管“新到达的消息默认展开”和“把所有已显示的思考一次性展开/收起”，之后用户仍然可以自己点开某一条。</summary>
+    void OnShowReasoningChanged(bool value)
+    {
+        settings.ShowReasoning = value;
+        SaveSettings();
+        reasoningExpandedOverrides.Clear();
+        StateHasChanged();
+    }
+    Task AppendTextAsync(string text) => AppendInlineTextAsync(
+        InputText.Length == 0 || InputText.EndsWith('\n') ? text : "\n" + text);
+    Task AppendInlineTextAsync(string text) => InvokeAsync(() => {
+        InputText += text;
+        StateHasChanged();
+    });
+    async Task OnSendClickAsync()
+    {
+        string domInputText = await ChatModule.InvokeAsync<string>("readInput", "chatInput");
+        await SendAsync(domInputText);
+    }
+    Task ScrollToLatestAsync() => ChatModule.InvokeVoidAsync("scrollToLatest", streamId).AsTask();
+    async Task SendAsync(string rawInputText)
+    {
+        if (ChatActivity == null)
+            return;
+
+        string message = rawInputText.Trim();
+        bool sent = ChatFiles.Send(Statistics, Character.Name, settings.UserTag, message);
+        if (sent == false)
+            return;
+
+        InputText = "";
+        await ChatModule.InvokeVoidAsync("clearInput", "chatInput");
+
+        await InvokeAsync(StateHasChanged);
+
+        await ChatModule.InvokeVoidAsync("scrollToLatest", streamId);
+    }
+
+    Task<IJSObjectReference> ImportModuleAsync() =>
+        JsRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/Alife.Client/alife-chat.js").AsTask();
+    IJSObjectReference ChatModule => chatModule ?? throw new InvalidOperationException("对话看板的脚本模块尚未加载");
+    void SaveSettings() => StorageSystem.SetObject(ChatWindowSettings.StorageKey, settings);
+}

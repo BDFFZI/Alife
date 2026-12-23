@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -33,8 +34,9 @@ public sealed class GameCompanionEditorController : IDisposable
 
     readonly ILogger<GameCompanionModule> logger;
     readonly IAlifeApplication alifeApplication;
+    readonly GameCompanionMarket market;
     readonly string editorDirectory;
-    readonly string configPath;
+    readonly GameCompanionStore store;
     /// <summary>浮窗当前选中的游戏名（打开编辑器时由此传入，持久化到文件）。</summary>
     public string LastGameName { get; set; } = "";
 
@@ -44,11 +46,8 @@ public sealed class GameCompanionEditorController : IDisposable
     /// <summary>暂停/继续请求回调（由模块注册，切换陪玩监控的暂停状态）。</summary>
     public Action? TogglePaused;
 
-    /// <summary>获取所有已配置游戏（由模块注册）。</summary>
-    public Func<List<GameConfig>>? GetGamesList;
-
     /// <summary>启动指定游戏陪玩（由模块注册）。</summary>
-    public Func<string, Task>? StartGame;
+    public required Func<string, Task> StartGame { get; init; }
 
     /// <summary>停止当前陪玩（由模块注册）。</summary>
     public Action? StopGame;
@@ -72,25 +71,27 @@ public sealed class GameCompanionEditorController : IDisposable
     Rectangle floatBounds = new(30, 30, FloatBallSize, FloatBallSize);
     Rectangle testSceneBounds = new(0, 0, 640, 400);
     const int FloatExpandedW = 420;
-    const int FloatExpandedH = 440;
+    const int FloatExpandedH = 492;
     const int FloatBallSize = 44;
 
     public GameCompanionEditorController(
         ILogger<GameCompanionModule> logger,
         IAlifeApplication alifeApplication,
         PluginSystem pluginSystem,
-        string configPath,
+        GameCompanionMarket market,
+        GameCompanionStore store,
         string characterName,
         Func<string> readConfigJson,
         Action<string> writeConfigJson)
     {
         this.logger = logger;
         this.alifeApplication = alifeApplication;
-        this.configPath = configPath;
+        this.market = market;
+        this.store = store;
         this.characterName = characterName;
         this.readConfigJson = readConfigJson;
         this.writeConfigJson = writeConfigJson;
-        editorDirectory = ResolveEditorDirectory(pluginSystem);
+        editorDirectory = ResolveResourceDirectory(pluginSystem);
     }
 
     /// <summary>
@@ -98,7 +99,7 @@ public sealed class GameCompanionEditorController : IDisposable
     /// 插件部署模式 → {插件目录}/Resources（随插件分发）；
     /// 内嵌模式（本项目直接编译进客户端）→ 客户端输出目录 Resources（csproj Content 复制）。
     /// </summary>
-    static string ResolveEditorDirectory(PluginSystem pluginSystem)
+    static string ResolveResourceDirectory(PluginSystem pluginSystem)
     {
         string pluginResources = Path.Combine(pluginSystem.PluginContext.GetPluginDirectoryPath(PluginId), "Resources");
         if (Directory.Exists(pluginResources))
@@ -201,7 +202,7 @@ public sealed class GameCompanionEditorController : IDisposable
             switch (kind)
             {
                 case WindowKind.Editor:
-                    await SendEventAsync(window, "companion:config-path", configPath);
+                    await SendEventAsync(window, "companion:config-path", store.RootDirectory);
                     break;
                 case WindowKind.Float:
                     await SendEventAsync(window, "companion:float-character", characterName);
@@ -273,6 +274,9 @@ public sealed class GameCompanionEditorController : IDisposable
         "companion:collector-types" => CollectorTypesAsync(),
         "companion:save-config" => Task.FromResult<object?>(SaveConfig(payload)),
         "companion:save-config-sync" => Task.FromResult<object?>(SaveConfig(payload)),
+        "companion:refresh-market" => RefreshMarketAsync(),
+        "companion:download-online-game" => DownloadOnlineGameAsync(payload),
+        "companion:open-market-directory" => Task.FromResult<object?>(OpenMarketDirectory()),
         "companion:show-overlay" => ShowOverlayFromRequestAsync(payload),
         "companion:hide-overlay" => HideOverlayFromRequestAsync(),
         "companion:region-changed" => Task.FromResult<object?>(ForwardRegionChange(payload)),
@@ -343,6 +347,7 @@ public sealed class GameCompanionEditorController : IDisposable
             try
             {
                 await editorWindow.ShowAsync();
+                await SendEventAsync(editorWindow, "companion:select-game", LastGameName);
                 return;
             }
             catch (ObjectDisposedException)
@@ -470,7 +475,7 @@ public sealed class GameCompanionEditorController : IDisposable
     object FloatExpand()
     {
         SwitchFloatState(false);
-        return true;
+        return GameCompanionMarket.NeedsRefresh;
     }
 
     object FloatCollapse()
@@ -541,42 +546,32 @@ public sealed class GameCompanionEditorController : IDisposable
     /// <summary>返回游戏列表给浮窗选择（含各游戏采样项明细，供未运行时可展示/开关）。</summary>
     object FloatGames()
     {
-        try
+        Dictionary<string, GameCompanionMarket.Listing> online = GameCompanionMarket.GetListings();
+        List<object> games = [];
+        foreach (GameConfig game in store.ListGames())
         {
-            if (GetGamesList == null)
-                return new JArray();
-            var games = GetGamesList().Select(g => new {
-                name = g.GameName,
-                targets = g.Collectors.Count,
-                collectors = g.Collectors.Select(c => new {
-                    name = c.Name,
-                    sampler = CollectorRegistry.TypeName(c),
-                    enabled = c.IsEnable,
-                    validator = c.IsValidator
-                })
+            games.Add(new {
+                name = game.GameName,
+                author = game.Author,
+                description = game.Description,
+                installed = true,
+                hasUpdate = online.Remove(game.GameName, out GameCompanionMarket.Listing? listing) && market.HasUpdate(game.GameName, listing.Sha),
+                width = game.BaseScreenWidth,
+                height = game.BaseScreenHeight,
+                collectors = game.Collectors.Select(collector => new { name = collector.Name, enabled = collector.IsEnable })
             });
-            return JToken.FromObject(games);
         }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "读取游戏列表失败");
-            return new JArray();
-        }
+        foreach ((string name, GameCompanionMarket.Listing listing) in online)
+            games.Add(new { name, author = listing.Author, description = listing.Description, installed = false });
+        return games;
     }
 
-    /// <summary>启动指定游戏陪玩。</summary>
     async Task<object?> FloatStart(JToken? payload)
     {
-        try
-        {
-            string? name = PayloadString(payload);
-            if (!string.IsNullOrWhiteSpace(name) && StartGame != null)
-                await StartGame(name);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "浮窗启动陪玩失败");
-        }
+        string name = PayloadString(payload)!;
+        if (store.GetGame(name) == null)
+            throw new InvalidOperationException("本地配置已不存在，请返回菜单重新选择。");
+        await StartGame(name);
         return true;
     }
 
@@ -630,10 +625,14 @@ public sealed class GameCompanionEditorController : IDisposable
 
         try
         {
-            // 始终保持左上角锚点不变：收起为小球（左上角即小球位置），
-            // 展开为面板，面板标题也在左上角 → 球与标题位置重合，点击一处即可收展
-            floatBounds.Width = floatCollapsed ? FloatBallSize : FloatExpandedW;
-            floatBounds.Height = floatCollapsed ? FloatBallSize : FloatExpandedH;
+            (int width, int height) = GetLogicalScreenSize();
+            floatBounds.Width = floatCollapsed ? FloatBallSize : Math.Min(FloatExpandedW, width);
+            floatBounds.Height = floatCollapsed ? FloatBallSize : Math.Min(FloatExpandedH, height);
+            if (floatCollapsed == false)
+            {
+                floatBounds.X = Math.Clamp(floatBounds.X, 0, width - floatBounds.Width);
+                floatBounds.Y = Math.Clamp(floatBounds.Y, 0, height - floatBounds.Height);
+            }
             await floatWindow.SetBoundsAsync(floatBounds);
             logger.LogInformation("浮窗{State}后 bounds=({X},{Y},{W},{H})",
                 floatCollapsed ? "收起" : "展开",
@@ -830,10 +829,7 @@ public sealed class GameCompanionEditorController : IDisposable
     string BuildOverlayViewItems()
     {
         var items = new List<object>();
-        if (GetGamesList == null)
-            return "[]";
-        GameConfig? game = GetGamesList().FirstOrDefault(g => string.Equals(g.GameName, LastGameName, StringComparison.OrdinalIgnoreCase))
-            ?? GetGamesList().FirstOrDefault();
+        GameConfig? game = store.GetGame(LastGameName);
         if (game == null)
             return "[]";
 
@@ -1045,7 +1041,7 @@ public sealed class GameCompanionEditorController : IDisposable
             if (!string.IsNullOrWhiteSpace(json))
             {
                 writeConfigJson(json);
-                NotifyFloatConfigChanged();
+                NotifyConfigChanged();
             }
             return true;
         }
@@ -1057,10 +1053,57 @@ public sealed class GameCompanionEditorController : IDisposable
     }
 
     /// <summary>通知数据浮窗配置已变更（编辑器保存后），让其立即刷新采样项清单。</summary>
-    void NotifyFloatConfigChanged()
+    void NotifyConfigChanged()
     {
         if (floatWindow != null)
             _ = SendEventAsync(floatWindow, "companion:config-saved", null);
+    }
+
+    void NotifyEditorGameSaved(GameConfig game)
+    {
+        if (editorWindow == null)
+            return;
+        JObject jo = JObject.FromObject(game);
+        jo["GameName"] = game.GameName;
+        _ = SendEventAsync(editorWindow, "companion:game-saved", jo);
+    }
+
+    async Task<object?> RefreshMarketAsync()
+    {
+        try
+        {
+            await GameCompanionMarket.RefreshAsync();
+        }
+        catch (Exception ex) when (ex is System.Net.Http.HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.LogWarning(ex, "刷新在线陪玩配置失败");
+            return null;
+        }
+        return FloatGames();
+    }
+
+    async Task<object?> DownloadOnlineGameAsync(JToken? payload)
+    {
+        string name = payload!["name"]!.ToString();
+        GameConfig game = await market.InstallAsync(name, payload["update"]!.Value<bool>());
+        NotifyEditorGameSaved(game);
+        return game.GameName;
+    }
+
+    object OpenMarketDirectory()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(GameCompanionMarket.DirectoryUrl) {
+                UseShellExecute = true
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "打开陪玩仓库目录失败");
+            return false;
+        }
     }
 
     /// <summary>转发覆盖层上报的区域变更给编辑主窗口。</summary>
@@ -1087,15 +1130,8 @@ public sealed class GameCompanionEditorController : IDisposable
     {
         try
         {
-            if (string.IsNullOrEmpty(configPath))
-                return true;
-            // 配置目录不存在时先创建，再打开（避免"定位配置文件"打不开）
-            if (!Directory.Exists(configPath))
-                Directory.CreateDirectory(configPath);
-            if (Directory.Exists(configPath))
-                _ = alifeApplication.RevealFolderAsync(configPath);
-            else if (File.Exists(configPath))
-                _ = alifeApplication.RevealFileAsync(configPath);
+            Directory.CreateDirectory(store.RootDirectory);
+            _ = alifeApplication.RevealFolderAsync(store.RootDirectory);
         }
         catch (Exception ex)
         {

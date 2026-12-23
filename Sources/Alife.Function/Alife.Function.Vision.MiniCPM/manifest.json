@@ -1,7 +1,7 @@
 {
-  "Version": "5.0.1",
+  "Version": "5.0.2",
   "Dependencies": {
-    "Alife.Function.AIModelUtility": "",
+    "Alife.Function.AIModelUtility": ">=5.2.0",
     "Alife.Function.Vision": ""
   },
   "Environments": {

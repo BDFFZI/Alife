@@ -75,6 +75,11 @@
     onConfigPath: (cb) => subscribe('companion:config-path', (p) => cb(p)),
     openConfigFolder: () => invoke('companion:open-config-folder'),
     onConfigSaved: (cb) => subscribe('companion:config-saved', () => cb()),
+    refreshMarket: () => invoke('companion:refresh-market'),
+    downloadOnlineGame: (name, update) => invoke('companion:download-online-game', { name, update }),
+    openMarketDirectory: () => invoke('companion:open-market-directory'),
+    onGameSaved: (cb) => subscribe('companion:game-saved', cb),
+    onSelectGame: (cb) => subscribe('companion:select-game', cb),
 
     // 覆盖层控制（主窗口调用）
     showOverlay: (items) => invoke('companion:show-overlay', items),

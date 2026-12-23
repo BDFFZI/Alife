@@ -64,14 +64,15 @@ public class ZipformerAuditoryKeywordModel(IAlifeApplication alifeApplication) :
 
     protected override async Task OnAwake()
     {
+        Progress?.Report(("正在准备 Zipformer 关键词模型文件", null));
         encoderPath = await ModelDownloader.EnsureModelExistingAsync(
-            alifeApplication, ModelId, EncoderFile, DestroyCancellationToken);
+            alifeApplication, ModelId, EncoderFile, Progress, DestroyCancellationToken);
         decoderPath = await ModelDownloader.EnsureModelExistingAsync(
-            alifeApplication, ModelId, DecoderFile, DestroyCancellationToken);
+            alifeApplication, ModelId, DecoderFile, Progress, DestroyCancellationToken);
         joinerPath = await ModelDownloader.EnsureModelExistingAsync(
-            alifeApplication, ModelId, JoinerFile, DestroyCancellationToken);
+            alifeApplication, ModelId, JoinerFile, Progress, DestroyCancellationToken);
         tokensPath = await ModelDownloader.EnsureModelExistingAsync(
-            alifeApplication, ModelId, TokensFile, DestroyCancellationToken);
+            alifeApplication, ModelId, TokensFile, Progress, DestroyCancellationToken);
     }
 
     const string ModelId = "pkufool/sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01";

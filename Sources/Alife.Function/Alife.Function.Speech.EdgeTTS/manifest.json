@@ -1,9 +1,11 @@
 {
-  "Version": "5.0.2",
+  "Version": "5.0.3",
   "Dependencies": {
-    "Alife.Function.Speech": ""
+    "Alife.Function.AIModelUtility": "",
+    "Alife.Function.Speech": ">=5.2.0"
   },
   "Environments": {
+    "nuget": { "NLayer": ">=1.16.0" },
     "pip": {
       "edge-tts": ""
     }

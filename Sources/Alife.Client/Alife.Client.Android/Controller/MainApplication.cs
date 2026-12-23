@@ -67,15 +67,12 @@ class AndroidAlifeClientInitialize(AndroidAlifeFoundation alifeFoundation) : IAl
     public async Task OnInitializeAsync(IProgress<string>? progress)
     {
         progress?.Report("正在检查 Shizuku...");
-        if (ShizukuBridge.IsAvailable == false)
-            throw new InvalidOperationException("未检测到 Shizuku。请先下载并安装 Shizuku，启动服务并授予本应用权限后重试。");
-        if (ShizukuBridge.HasPermission == false)
-            await ShizukuBridge.RequestPermissionAsync();
-        if (ShizukuBridge.HasPermission == false)
-            throw new InvalidOperationException("未获得 Shizuku 授权，请允许本应用使用 Shizuku 后重试。");
+        await AndroidEnvironment.EnsureShizukuAsync();
 
         progress?.Report("正在检查存储路径...");
         await alifeFoundation.TryUseDocumentsStorageAsync();
         AndroidEnvironment.SyncEnvironment(alifeFoundation);
+        await MainThread.InvokeOnMainThreadAsync(() =>
+            (Microsoft.Maui.ApplicationModel.Platform.CurrentActivity as MainActivity)?.RequestNotificationPermission());
     }
 }

@@ -1,0 +1,15 @@
+@namespace Alife.Function.Speech.BertVITS2
+@inherits Alife.Framework.ModuleUIBase<BertVits2SpeechModel, BertVits2SpeechModelConfig>
+@using AntDesign
+
+<Form TModel="BertVits2SpeechModelConfig" Model="@Configuration" Layout="@FormLayout.Vertical">
+    <FormItem Label="音色">
+        <Select TItemValue="int" TItem="string" @bind-Value="Configuration.SpeakerId" Style="width:100%">
+            @for (int i = 0; i < BertVits2SpeechModel.Speakers.Count; i++)
+            {
+                int index = i;
+                <SelectOption TItemValue="int" TItem="string" Value="@index" Label="@BertVits2SpeechModel.Speakers[index]" />
+            }
+        </Select>
+    </FormItem>
+</Form>

@@ -14,14 +14,16 @@ sealed partial class WindowsAlifeWindow
     const int WS_EX_TRANSPARENT = 0x20;
     const int SWP_NOSIZE = 0x0001;
     const int SWP_NOMOVE = 0x0002;
+    const int SWP_NOZORDER = 0x0004;
     const int SWP_NOACTIVATE = 0x0010;
+    const int SWP_NOCOPYBITS = 0x0100;
     static readonly nint HwndTopMost = -1;
 
     [DllImport("user32.dll")]
     static extern int GetWindowLong(nint hWnd, int nIndex);
     [DllImport("user32.dll")]
     static extern int SetWindowLong(nint hWnd, int nIndex, int dwNewLong);
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError = true)]
     static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int x, int y, int cx, int cy, uint flags);
 }
 
@@ -54,13 +56,31 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         await webView.EnsureCoreWebView2Async(environment);
 
         CoreWebView2 core = webView.CoreWebView2;
+        if (options.UserAgent != null)
+            core.Settings.UserAgent = options.UserAgent;
         core.WebMessageReceived += OnWebMessageReceived;
         await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript);
 
         Uri navigateTo = NormalizeUrl(options.Url);
+        if (navigateTo.IsFile)
+        {
+            core.DOMContentLoaded += (_, _) => ApplyTheme();
+            theme.ThemeChanged += ApplyTheme;
+            Disposed += (_, _) => theme.ThemeChanged -= ApplyTheme;
+        }
         core.Navigate(navigateTo.ToString());
 
+        void ApplyTheme()
+        {
+            if (IsDisposed == false)
+                BeginInvoke(() => {
+                    if (IsDisposed == false)
+                        _ = core.ExecuteScriptAsync(theme.WindowThemeScript);
+                });
+        }
+
         Controls.Add(webView);
+
         static Uri NormalizeUrl(string url)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(url);
@@ -81,24 +101,17 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
     public Task ShowAsync()
     {
         if (InvokeRequired)
-        {
-            Invoke(() => {
-                Show();
-                Activate();
-            });
-            return Task.CompletedTask;
-        }
+            return Invoke(ShowAsync);
         Show();
+        webView?.Show();
         Activate();
         return Task.CompletedTask;
     }
     public Task HideAsync()
     {
         if (InvokeRequired)
-        {
-            Invoke(Hide);
-            return Task.CompletedTask;
-        }
+            return Invoke(HideAsync);
+        webView?.Hide();
         Hide();
         return Task.CompletedTask;
     }
@@ -112,10 +125,10 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         }
 
         Rectangle? previousPublished = publishedBounds;
-        Size size = (bounds.Size * dpiScale).ToSize();
+        Size size = Size.Round(bounds.Size * dpiScale);
         Point location = new Point(
-            (int)(bounds.Location.X * dpiScale - clientOffsetPs.X),
-            (int)(bounds.Location.Y * dpiScale - clientOffsetPs.Y)
+            (int)Math.Round(bounds.X * dpiScale) - clientOffsetPs.X,
+            (int)Math.Round(bounds.Y * dpiScale) - clientOffsetPs.Y
         );
         Screen targetScreen = Screen.FromRectangle(new Rectangle(location, size));
         Rectangle screen = targetScreen.Bounds;
@@ -126,8 +139,17 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         int visibleHeight = Math.Min(height, Math.Max(height / 3, (int)Math.Round(MinVisibleDip * dpiScale)));
         int x = Math.Clamp(location.X, screen.Left + visibleWidth - width, screen.Right - visibleWidth);
         int y = Math.Clamp(location.Y, screen.Top + visibleHeight - height, screen.Bottom - visibleHeight);
-        ClientSize = new Size(width, height);
-        Location = new Point(x, y);
+        if (options.Transparent && IsHandleCreated && ClientSize != new Size(width, height))
+        {
+            // 透明无边框窗口移动和缩放一次完成，避免把旧尺寸的 WebView 画面复制到新客户区。
+            if (SetWindowPos(Handle, 0, x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS) == false)
+                throw new System.ComponentModel.Win32Exception();
+        }
+        else
+        {
+            ClientSize = new Size(width, height);
+            Location = new Point(x, y);
+        }
         Rectangle? applied = GetActualBounds();
         if (applied is { } actual) {
             bool wasClamped = actual != bounds;
@@ -203,6 +225,7 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         return await tcs.Task;
     }
 
+    readonly UIThemeSystem theme;
     readonly AlifeWindowOptions options;
     readonly float dpiScale;
     Rectangle[]? mouseInputRegions;
@@ -254,8 +277,9 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
     const int MinVisibleDip = 50;
     readonly Point clientOffsetPs;
 
-    public WindowsAlifeWindow(AlifeWindowOptions options)
+    public WindowsAlifeWindow(AlifeWindowOptions options, UIThemeSystem theme)
     {
+        this.theme = theme;
         this.options = options;
         inputRegionTimer.Tick += (_, _) => {
             // Preserve the input receiver until a press or drag completes.

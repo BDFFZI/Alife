@@ -17,19 +17,7 @@ public static class TypeUtility
     /// </summary>
     public static IEnumerable<Type> GetAllLoadedTypes()
     {
-        HashSet<Assembly> visited = new();
-
-        foreach (AssemblyLoadContext context in AssemblyLoadContext.All)
-        {
-            foreach (Assembly assembly in context.Assemblies)
-            {
-                if (visited.Add(assembly) == false)
-                    continue;
-
-                foreach (Type type in GetAssemblyTypes(assembly))
-                    yield return type;
-            }
-        }
+        return GetAllAssemblies().SelectMany(GetAssemblyTypes);
     }
 
     /// <summary>
@@ -37,12 +25,46 @@ public static class TypeUtility
     /// </summary>
     public static IEnumerable<Type> GetLoadedTypes(AssemblyLoadContext assemblyLoadContext)
     {
-        foreach (Assembly assembly in assemblyLoadContext.Assemblies)
-        {
-            foreach (Type type in GetAssemblyTypes(assembly))
-                yield return type;
-        }
+        return assemblyLoadContext.Assemblies.SelectMany(GetAssemblyTypes);
     }
+
+    public static IEnumerable<Type> GetAttributeCandidateTypes(Type attributeType, AssemblyLoadContext? context = null)
+    {
+        return GetAttributeAssemblies(attributeType, context).SelectMany(GetAssemblyTypes);
+    }
+
+    internal static IEnumerable<Assembly> GetAttributeAssemblies(Type attributeType, AssemblyLoadContext? context)
+    {
+        if (context != null && context != AssemblyLoadContext.Default)
+            return context.Assemblies;
+
+        // 派生特性和继承模块可以间接引用特性所在程序集。只跳过依赖已全部加载且与特性无关的程序集。
+        Assembly[] assemblies = (context?.Assemblies ?? GetAllAssemblies()).ToArray();
+        HashSet<string> unrelated = new(StringComparer.OrdinalIgnoreCase);
+        List<(string Name, AssemblyName[] References)> dependencies = [];
+        foreach (Assembly assembly in assemblies)
+        {
+            if (assembly.IsDynamic) continue;
+            string name = assembly.GetName().Name!;
+            unrelated.Add(name);
+            dependencies.Add((name, assembly.GetReferencedAssemblies()));
+        }
+
+        unrelated.Remove(attributeType.Assembly.GetName().Name!);
+        int previousCount;
+        do
+        {
+            previousCount = unrelated.Count;
+            foreach ((string name, AssemblyName[] references) in dependencies)
+                if (unrelated.Contains(name) && references.Any(reference => unrelated.Contains(reference.Name!) == false))
+                    unrelated.Remove(name);
+        } while (previousCount != unrelated.Count);
+
+        return assemblies.Where(assembly => assembly.IsDynamic || unrelated.Contains(assembly.GetName().Name!) == false);
+    }
+
+    static IEnumerable<Assembly> GetAllAssemblies() =>
+        AssemblyLoadContext.All.SelectMany(context => context.Assemblies).Distinct();
 
     /// <summary>
     /// 取单个程序集中的类型：程序集整体加载失败时返回空；单个类型读不到特性的那些由调用方自己处理。

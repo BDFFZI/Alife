@@ -34,7 +34,7 @@ partial class WindowsAlifeApplication
 }
 
 /// <summary>桌面端 MCP 传输：ASP.NET 自托管 HTTP。</summary>
-partial class WindowsAlifeApplication(AlifeClientConfig config) : IAlifeApplication
+partial class WindowsAlifeApplication(AlifeClientConfig config, UIThemeSystem theme) : IAlifeApplication
 {
     public Task RevealFolderAsync(string path)
     {
@@ -104,7 +104,7 @@ partial class WindowsAlifeApplication(AlifeClientConfig config) : IAlifeApplicat
         // 每个 Html 二级窗口（桌宠等）一条专属 STA UI 线程，窗口之间、与主窗口互相隔离。
         TaskCompletionSource<IAlifeWindow> tcs = new();
         Thread thread = new(_ => {
-            WindowsAlifeWindow alifeWindow = new(options);
+            WindowsAlifeWindow alifeWindow = new(options, theme);
             alifeWindow.FormClosed += (_, _) => {
                 Application.ExitThread();
             };

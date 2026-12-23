@@ -7,18 +7,18 @@ public class ZipPluginProvider(string zipUrl) : IPluginProvider
 {
     readonly string repoDir = Path.Combine(AlifePath.TempFolderPath, "PluginRepo");
 
-    public async Task<PluginPackage[]> GetPluginsAsync()
+    public async Task<PluginPackage[]> GetPluginsAsync(Action<long, long>? progress = null)
     {
-        await FetchRepositoryAsync();
+        await FetchRepositoryAsync(progress);
         return LoadPlugins();
     }
 
-    async Task FetchRepositoryAsync()
+    async Task FetchRepositoryAsync(Action<long, long>? progress)
     {
         if (Directory.Exists(repoDir))
             Directory.Delete(repoDir, true);
 
-        await AlifeUtility.DownloadZipFileAsync(zipUrl, repoDir, TimeSpan.FromSeconds(23));
+        await AlifeUtility.DownloadZipFileAsync(zipUrl, repoDir, TimeSpan.FromSeconds(23), progress);
     }
 
     PluginPackage[] LoadPlugins()

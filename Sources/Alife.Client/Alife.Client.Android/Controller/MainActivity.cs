@@ -10,9 +10,9 @@ namespace Alife.Client.Android;
     LaunchMode = LaunchMode.SingleTask,
     Theme = "@style/Maui.SplashTheme",
     WindowSoftInputMode = SoftInput.AdjustResize,
-    ScreenOrientation = ScreenOrientation.SensorLandscape,
+    ScreenOrientation = ScreenOrientation.FullUser,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.Density)]
-public class MainActivity : MauiAppCompatActivity
+public class MainActivity : MauiAppCompatActivity, global::Android.Views.View.IOnApplyWindowInsetsListener
 {
     internal static MainActivity? Current { get; private set; }
 
@@ -24,7 +24,16 @@ public class MainActivity : MauiAppCompatActivity
         base.OnCreate(savedInstanceState);
         Current = this;
         HideSystemBars();
-        RequestNotificationPermission();
+        if (OperatingSystem.IsAndroidVersionAtLeast(30))
+            FindViewById(global::Android.Resource.Id.Content)!.SetOnApplyWindowInsetsListener(this);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("android30.0")]
+    public WindowInsets OnApplyWindowInsets(global::Android.Views.View view, WindowInsets insets)
+    {
+        // 沉浸模式下窗口覆盖系统栏，单独给软键盘留出输入区域。
+        view.SetPadding(0, 0, 0, insets.GetInsets(WindowInsets.Type.Ime()).Bottom);
+        return insets;
     }
 
     protected override void OnResume()
@@ -73,7 +82,7 @@ public class MainActivity : MauiAppCompatActivity
 #pragma warning restore CS0618
     }
 
-    void RequestNotificationPermission()
+    internal void RequestNotificationPermission()
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(33) == false)
             return;

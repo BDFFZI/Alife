@@ -159,8 +159,7 @@ public class BrowserWindow : Form
 
             coreWebView2Environment = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
             await webView2.EnsureCoreWebView2Async(coreWebView2Environment);
-            webView2.CoreWebView2.Settings.UserAgent =
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edge/122.0.0.0";
+            webView2.CoreWebView2.Settings.UserAgent = BrowserHostFactory.DesktopUserAgent;
             webView2.Source = new Uri("https://www.bing.com");
 
             launched();

@@ -1,24 +1,25 @@
 @inject ChatActivitySystem ChatActivitySystem
 @implements IDisposable
 
-<CharacterLoadingUI Visible="@isLoading"
-                    Title=@($"正在激活 {activeCharacterName}")
+<CharacterLoadingUI Character="@activeCharacter"
                     TaskDescription="@loadingTask"
+                    ModuleProgress="@moduleProgress"
                     Progress="@loadingProgress"/>
 
 <ErrorWindowUI Title="角色激活失败喵！" @bind-Value="@activityException"/>
 
 @code {
-    bool isLoading;
-    string activeCharacterName = "";
-    string loadingTask = "正在初始化环境喵...";
+    Character? activeCharacter;
+    string loadingTask = "";
     float loadingProgress;
+    (string Step, float? Fraction)? moduleProgress;
     Exception? activityException;
 
     protected override void OnInitialized()
     {
         ChatActivitySystem.Activating += OnActivating;
         ChatActivitySystem.ActivatingProcess += OnActivatingProcess;
+        ChatActivitySystem.ModuleProgressChanged += OnModuleProgressChanged;
         ChatActivitySystem.Activated += OnActivated;
         ChatActivitySystem.ActivationFailed += OnActivationFailed;
     }
@@ -27,38 +28,41 @@
     {
         ChatActivitySystem.Activating -= OnActivating;
         ChatActivitySystem.ActivatingProcess -= OnActivatingProcess;
+        ChatActivitySystem.ModuleProgressChanged -= OnModuleProgressChanged;
         ChatActivitySystem.Activated -= OnActivated;
         ChatActivitySystem.ActivationFailed -= OnActivationFailed;
     }
 
-    void OnActivating(Character character)
-    {
-        activeCharacterName = character.Name;
-        isLoading = true;
+    void OnActivating(Character character) => InvokeAsync(() => {
+        activeCharacter = character;
         loadingProgress = 0;
-        loadingTask = "正在初始化环境喵...";
+        moduleProgress = null;
+        loadingTask = "正在准备运行环境";
         activityException = null;
-        InvokeAsync(StateHasChanged);
-    }
-    void OnActivated(ChatActivity chatActivity)
-    {
-        isLoading = false;
-        InvokeAsync(StateHasChanged);
-    }
+        StateHasChanged();
+    });
 
-    void OnActivatingProcess(Character character, (string Task, float Progress) tuple)
-    {
-        if (character.Name != activeCharacterName) return;
+    void OnActivatingProcess(Character character, (string Task, float Progress) tuple) => InvokeAsync(() => {
+        if (character != activeCharacter) return;
         loadingTask = tuple.Task;
         loadingProgress = tuple.Progress;
-        InvokeAsync(StateHasChanged);
-    }
-    void OnActivationFailed(Character character, Exception ex)
-    {
-        if (character.Name != activeCharacterName) return;
-        isLoading = false;
+        moduleProgress = null;
+        StateHasChanged();
+    });
 
+    void OnModuleProgressChanged(Character character, (string Step, float? Fraction) value) => InvokeAsync(() => {
+        if (character != activeCharacter) return;
+        moduleProgress = value;
+        StateHasChanged();
+    });
+
+    void OnActivated(ChatActivity activity) => FinishLoading(activity.Character, null);
+    void OnActivationFailed(Character character, Exception ex) => FinishLoading(character, ex);
+
+    void FinishLoading(Character character, Exception? ex) => InvokeAsync(() => {
+        if (character != activeCharacter) return;
+        activeCharacter = null;
         activityException = ex;
-        InvokeAsync(StateHasChanged);
-    }
+        StateHasChanged();
+    });
 }

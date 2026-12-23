@@ -28,10 +28,15 @@
 
 <style>
     .app-shell {
-        height: 100vh;
+        height: 100dvh;
         display: flex;
         overflow: hidden;
         background: var(--alife-bg-layout);
+    }
+
+    @@media (prefers-reduced-motion: no-preference) {
+        .app-shell { animation: alife-enter 300ms ease-out; }
+        @@keyframes alife-enter { from { opacity: 0; } }
     }
 
     .app-sidebar {
@@ -39,8 +44,6 @@
         width: var(--alife-sidebar-width);
         display: flex;
         flex-direction: column;
-        /* 底部留出与侧栏上边距对称的空白，日志入口落在这一格里 */
-        padding-bottom: 12px;
         background: var(--alife-sidebar-bg);
         border-right: 1px solid var(--alife-sidebar-border);
     }

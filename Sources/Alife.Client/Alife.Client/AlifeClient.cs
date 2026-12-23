@@ -17,16 +17,15 @@ public static class AlifeClient
         where TAlifeApplication : class, IAlifeApplication
         where TAlifeClient : class, IAlifeClient
     {
-        services.AddAlife<TAlifeFoundation, TCSharpCompiler, TNuGetEnvironmentInstaller, TPipEnvironmentInstaller, TAlifeApplication>(); //alife框架
+        services.AddAlife<TAlifeFoundation, TCSharpCompiler, TNuGetEnvironmentInstaller, TPipEnvironmentInstaller, TAlifeApplication>(headless: false);
 
         //客户端功能
         services.AddSingletonChain<IAlifeClient, TAlifeClient>();
+        services.AddSingleton<ClientInitialization>();
         services.AddSingleton<AlifeClientConfig>();
         services.AddSingleton<ClientDataStore>();
         services.AddSingleton<UIThemeSystem>();
         services.AddSingleton<PluginCommunityService>();
-        services.AddSingleton<UIAttributeSystem>();
-        services.AddSingleton<ChatMessageStatistics>();
     }
     public static async Task InitAlifeClient(this IServiceProvider provider, IProgress<string>? progress = null)
     {
@@ -57,8 +56,6 @@ public static class AlifeClient
             }
         }
 
-        ChatMessageStatistics chatMessageStatistics = provider.GetRequiredService<ChatMessageStatistics>(); //启动即挂接角色对话事件，插件缺席时客户端看板也能完整记录
-
         //额外的客户端功能
         {
             progress?.Report("初始化客户端功能...");
@@ -66,7 +63,7 @@ public static class AlifeClient
             ChatActivitySystem chatActivitySystem = provider.GetRequiredService<ChatActivitySystem>();
             //增加额外的基于客户端的功能
             chatActivitySystem.InjectedObjects.Add(provider.GetRequiredService<IAlifeClient>());
-            chatActivitySystem.InjectedObjects.Add(chatMessageStatistics);
+            chatActivitySystem.InjectedObjects.Add(provider.GetRequiredService<ClientDataStore>());
         }
 
         //初始化后回调
@@ -75,4 +72,25 @@ public static class AlifeClient
             if (initialized != null) await initialized.OnInitializedAsync(progress);
         }
     }
+}
+
+sealed class ClientInitialization(IServiceProvider provider) : IProgress<string>
+{
+    public event Action? ProgressChanged;
+    public string? Progress { get; private set; }
+
+    public Task StartAsync()
+    {
+        lock (gate)
+            return initialization ??= Task.Run(() => provider.InitAlifeClient(this));
+    }
+
+    void IProgress<string>.Report(string value)
+    {
+        Progress = value;
+        ProgressChanged?.Invoke();
+    }
+
+    readonly Lock gate = new();
+    Task? initialization;
 }

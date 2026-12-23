@@ -8,9 +8,12 @@ public record QChatServiceConfig
     public string Url { get; set; } = "ws://127.0.0.1:3001";
     public string Token { get; set; } = "";
     public int AutoReconnectSeconds { get; set; } = 60; //自动尝试重连的间隔（秒）
+    public string OfficialAppId { get; set; } = "";
+    public string OfficialAppSecret { get; set; } = "";
+    public string OfficialOwnerOpenId { get; set; } = "";
     //提示词
     public string AppendDocumentPrompt { get; set; } =
-        "注意！如果回复QQ消息，必须保持极简的文本（0-20字）来保证自然感。同时群聊消息要选择性忽略，避免刷屏。此外注意分清语境，群聊环境人声嘈杂，不要回复与自己无关的内容，回复时请使用CQ码功能指定回复人。";
+        "注意！如果回复QQ消息，必须保持极简的文本（0-20字）来保证自然感。同时群聊消息要选择性忽略，避免刷屏。此外注意分清语境，群聊环境人声嘈杂，不要回复与自己无关的内容，回复时请按当前后端的规则指定回复人。";
     public string AppendPrivateChatPrompt { get; set; } = "(回复请保持1-20字)"; //收到私聊消息时附加给ai的提示词
     public string AppendGroupChatPrompt { get; set; } = "(回复请保持1-20字。注意分清群聊场合，不要随便插话，避免刷屏)"; //收到群聊消息时附加给ai的提示词
     //群监听唤醒

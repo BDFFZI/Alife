@@ -1,5 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -17,239 +20,210 @@ public static class OneBotSegment
             : $"{basicMessage.UserId}";
         return $"[{sayerLabel}]";
     }
-    public static string? GetPrivateName(this OneBotBasicMessageEvent basicMessage)
-    {
-        if (basicMessage is OneBotMessageEvent messageEvent)
-            return messageEvent.Sender?.Nickname;
-        return null;
-    }
-    public static string? GetGroupName(this OneBotBasicMessageEvent basicMessage)
-    {
-        if (basicMessage is OneBotMessageEvent messageEvent)
-            return messageEvent.GroupName;
-        return null;
-    }
 
-    /// <summary>
-    /// 将消息转换为 AI 友好的可读文本（处理回复、@、图片、表情等）。
-    /// </summary>
-    public static async Task<string> GetReadableMessage(this OneBotMessageEvent messageEvent, OneBotClient oneBotClient)
-    {
-        string content = string.IsNullOrEmpty(messageEvent.RawMessage) && messageEvent.Message is System.Text.Json.JsonElement elem
-            ? elem.ToCQString()
-            : messageEvent.RawMessage;
-        content = FilterFace(content);
-        content = FilterAt(content);
-        content = await FilterReply(content, oneBotClient);
-        content = await FilterFile(content, messageEvent.GroupId, oneBotClient);
-        content = FilterForward(content);
-        content = FilterImage(content);
-        content = FilterRecord(content);
-        return content;
-    }
-    /// <summary>
-    /// 处理转发消息中的内容（处理嵌套转发、图片、表情等）。
-    /// </summary>
-    public static string GetReadableForwardContent(System.Text.Json.JsonElement content, OneBotClient oneBotClient)
-    {
-        string text = content.ToCQString();
-        text = FilterFace(text);
-        text = FilterAt(text);
-        text = FilterForward(text, true);
-        text = FilterImage(text);
-        text = FilterRecord(text);
-        return text;
-    }
+    public static async Task<string> GetReadableMessage(this OneBotMessageEvent message, IOneBotClient client) =>
+        (await message.ReadAsync(client)).Content;
 
-    /// <summary>
-    /// 将 JsonElement (可能是 string 或 segment array) 转换为 CQ 码字符串。
-    /// </summary>
-    public static string ToCQString(this System.Text.Json.JsonElement element)
+    internal static async Task<(string Content, bool Mentioned)> ReadAsync(this OneBotMessageEvent message, IOneBotClient client)
     {
-        if (element.ValueKind == System.Text.Json.JsonValueKind.String)
-            return element.GetString() ?? "";
-
-        if (element.ValueKind == System.Text.Json.JsonValueKind.Array)
+        StringBuilder text = new();
+        bool mentioned = false;
+        foreach (Segment segment in Segments(message))
         {
-            StringBuilder sb = new();
-            foreach (System.Text.Json.JsonElement item in element.EnumerateArray())
-            {
-                if (item.TryGetProperty("type", out System.Text.Json.JsonElement typeElem) == false) continue;
-                string type = typeElem.GetString() ?? "";
-                if (item.TryGetProperty("data", out System.Text.Json.JsonElement dataElem) == false) continue;
+            if (segment.Type == "at" && segment["qq"] == client.BotId.ToString())
+                mentioned = true;
 
-                if (type == "text")
+            if (client is IOneBotApi quotes && segment.Type == "reply" && long.TryParse(segment["id"], out long id) && id != 0)
+            {
+                try
                 {
-                    if (dataElem.TryGetProperty("text", out System.Text.Json.JsonElement textElem))
-                        sb.Append(textElem.GetString());
-                }
-                else
-                {
-                    sb.Append($"[CQ:{type}");
-                    foreach (System.Text.Json.JsonProperty prop in dataElem.EnumerateObject())
+                    OneBotMessageEvent? quoted = await quotes.GetMessage(id);
+                    if (quoted != null)
                     {
-                        string val = prop.Value.ValueKind == System.Text.Json.JsonValueKind.String
-                            ? prop.Value.GetString() ?? ""
-                            : prop.Value.GetRawText();
-                        sb.Append($",{prop.Name}={val}");
+                        text.Append($"[对“{quoted.UserId}：{Preview(Segments(quoted))}”的回复]");
+                        continue;
                     }
-                    sb.Append(']');
+                }
+                catch (OneBotActionException error)
+                {
+                    // SnowLuma 可能已经清理了本地引用记录，仍需保留这条消息的正文。
+                    text.Append($"[引用消息 {id} 不可用：{error.Message}]");
+                    continue;
                 }
             }
-            return sb.ToString();
-        }
 
-        return "";
-    }
-    /// <summary>
-    /// 将转发消息列表格式化为 AI 可读的 Markdown 文本。
-    /// </summary>
-    public static string FormatForwardList(string forwardId, List<OneBotForwardMessage> messages, OneBotClient oneBotClient)
-    {
-        StringBuilder sb = new();
-        sb.AppendLine($"# 转发消息内容 (ID: {forwardId})");
-        foreach (OneBotForwardMessage msg in messages)
-        {
-            string readableContent = GetReadableForwardContent(msg.Content, oneBotClient);
-            sb.AppendLine($"## {msg.Sender?.UserId}({msg.Sender?.Nickname})：");
-            sb.AppendLine(readableContent);
-        }
-        return sb.ToString();
-    }
-    public static string FilterFace(string text)
-    {
-        return Regex.Replace(text, @"\[CQ:face,.*?id=(?<id>\d+).*?\]", "[表情: ${id}]");
-    }
-    public static string FilterForward(string text, bool isNested = false)
-    {
-        string label = isNested ? "嵌套转发消息" : "转发消息";
-        return Regex.Replace(text, @"\[CQ:forward,.*?id=(?<id>[^,\]]+).*?\]", $"[{label}: ${{id}}]");
-    }
-    public static string FilterAt(string text)
-    {
-        return Regex.Replace(text, @"\[CQ:at,.*?qq=(?<qq>\d+)[^\]]*\]", "@${qq}");
-    }
-    public static async Task<string> FilterReply(string text, OneBotClient client)
-    {
-        var matches = Regex.Matches(text, @"\[CQ:reply,.*?id=(?<id>-?\d+)[^\]]*\]");
-        foreach (Match match in matches)
-        {
-            if (long.TryParse(match.Groups["id"].Value, out long replyId))
+            if (client is IOneBotApi files && segment.Type == "file" && segment["url"] == null && segment.FileId is { } fileId)
             {
-                OneBotMessageEvent? quoted = await client.GetMessage(replyId);
-                string quotedInfo = quoted != null
-                    ? $"[对“{quoted.UserId}：{await quoted.GetReadableMessage(client)}”的回复]"
-                    : "[对其他消息的回复]";
-                text = text.Replace(match.Value, quotedInfo);
+                try
+                {
+                    OneBotFile? file = message.GroupId != 0
+                        ? await files.GetGroupFileUrl(message.GroupId, fileId)
+                        : await files.GetPrivateFileUrl(message.UserId, fileId, segment["file_hash"] ?? "");
+                    text.Append(segment.FileDescription(file?.Url));
+                }
+                catch (OneBotActionException error)
+                {
+                    text.Append(segment.FileDescription(null)).Append($"[下载地址不可用：{error.Message}]");
+                }
+                continue;
+            }
+
+            text.Append(segment.Describe(false));
+        }
+        return (text.ToString(), mentioned);
+    }
+
+    public static string FormatForwardList(string forwardId, List<OneBotForwardMessage> messages)
+    {
+        StringBuilder text = new();
+        text.AppendLine($"# 转发消息内容 (ID: {forwardId})");
+        foreach (OneBotForwardMessage node in messages)
+        {
+            text.AppendLine($"## {node.Sender?.UserId ?? node.UserId}({node.Sender?.Nickname})：");
+            text.AppendLine(Preview(Segments(node)));
+        }
+        return text.ToString();
+    }
+
+    public static long? GetAtID(this OneBotMessageEvent message) => FirstId(Segments(message), "at", "qq");
+    public static long? GetAtID(string rawMessage) => FirstId(ParseCq(rawMessage), "at", "qq");
+    public static long? GetReplyId(this OneBotMessageEvent message) => FirstId(Segments(message), "reply", "id");
+    public static long? GetReplyId(string rawMessage) => FirstId(ParseCq(rawMessage), "reply", "id");
+    public static bool HasFile(this OneBotMessageEvent message) => Segments(message).Any(part => part.Type == "file");
+    public static string? GetFileId(this OneBotMessageEvent message) => FirstFile(message).FileId;
+    public static string? GetFileName(this OneBotMessageEvent message) => FirstFile(message).FileName;
+    public static long? GetFileSize(this OneBotMessageEvent message) =>
+        long.TryParse(FirstFile(message).FileSize, out long size) ? size : null;
+    public static string? GetForwardId(this OneBotMessageEvent message) =>
+        Segments(message).FirstOrDefault(part => part.Type == "forward").ForwardId;
+
+    public static string GetPlainText(string text) => Decode(CqPattern.Replace(text, "")).Trim();
+
+    internal static string Escape(string text) =>
+        text.Replace("&", "&amp;").Replace("[", "&#91;").Replace("]", "&#93;").Replace(",", "&#44;");
+
+    static readonly Regex CqPattern = new(@"\[CQ:(\w+)(,[^\]]*)?\]");
+
+    // 数组直接读取原值。只有字符串协议需要在分段后还原 CQ 转义。
+    internal readonly record struct Segment(string Type, JsonElement Data, string? Raw = null)
+    {
+        public string? FileId => this["file_id"] ?? this["id"];
+        public string? FileName => this["file"] ?? this["name"];
+        public string? FileSize => this["file_size"] ?? this["size"];
+        public string? ForwardId => this["id"] ?? this["res_id"] ?? this["forward_id"];
+
+        public string? this[string key]
+        {
+            get
+            {
+                if (Data.ValueKind == JsonValueKind.Object && Data.TryGetProperty(key, out JsonElement value))
+                    return value.ToString() is { Length: > 0 } field ? field : null;
+                if (Raw == null)
+                    return null;
+                if (Type == "text")
+                    return Decode(Raw);
+
+                string prefix = $",{key}=";
+                int start = Raw.IndexOf(prefix, StringComparison.Ordinal);
+                if (start < 0)
+                    return null;
+                start += prefix.Length;
+                int end = Raw.IndexOf(',', start);
+                string encoded = end < 0 ? Raw[start..] : Raw[start..end];
+                return encoded.Length == 0 ? null : Decode(encoded);
             }
         }
-        return text;
-    }
-    public static string FilterImage(string text)
-    {
-        text = Regex.Replace(text, @"\[CQ:image,.*?path=(?<path>[^,\]]+).*?\]", "[图片: ${path}]");
-        text = Regex.Replace(text, @"\[CQ:image,.*?url=(?<url>[^,\]]+).*?\]", "[图片: ${url}]");
-        text = Regex.Replace(text, @"\[CQ:image,.*?file=(?<file>[^,\]]+).*?\]", "[图片: ${file}]");
-        text = Regex.Replace(text, @"\[CQ:image[^\]]*\]", "[图片]");
-        return text;
-    }
-    public static string FilterRecord(string text)
-    {
-        text = Regex.Replace(text, @"\[CQ:record,.*?path=(?<path>[^,\]]+).*?\]", "[音频: ${path}]");
-        text = Regex.Replace(text, @"\[CQ:record,.*?url=(?<url>[^,\]]+).*?\]", "[音频: ${url}]");
-        text = Regex.Replace(text, @"\[CQ:record,.*?file=(?<file>[^,\]]+).*?\]", "[音频: ${file}]");
-        text = Regex.Replace(text, @"\[CQ:record[^\]]*\]", "[音频]");
-        return text;
-    }
-    public static async Task<string> FilterFile(string text, long groupId, OneBotClient client)
-    {
-        var matches = Regex.Matches(text, @"\[CQ:file,.*?\]");
-        foreach (Match match in matches)
+
+        public string FileDescription(string? url)
         {
-            string segment = match.Value;
-            string fileId = Regex.Match(segment, @"file_id=(?<id>[^,\]]+)").Groups["id"].Value;
-            string fileName = Regex.Match(segment, @"file=(?<name>[^,\]]+)").Groups["name"].Value;
-
-            if (string.IsNullOrEmpty(fileId)) continue;
-
-            OneBotFile? fileInfo = groupId != 0
-                ? await client.GetGroupFileUrl(groupId, fileId)
-                : await client.GetPrivateFileUrl(fileId);
-
-            string info = fileInfo != null
-                ? $"[文件: {fileName}, 大小: {fileInfo.Size}b, 下载地址: {fileInfo.Url}]"
-                : $"[文件: {fileName}]";
-
-            text = text.Replace(segment, info);
+            string size = FileSize is { } bytes ? $", 大小: {bytes} B" : "";
+            string link = string.IsNullOrEmpty(url) ? "" : $", 下载地址: {url}";
+            return $"[文件: {FileName ?? FileId}{size}{link}]";
         }
-        return text;
+
+        public string Describe(bool nested) => Type switch
+        {
+            "text" => this["text"] ?? "",
+            "face" => $"[表情: {this["id"]}]",
+            "at" => this["qq"] == "all" ? "@全体成员" : $"@{this["qq"]}",
+            "forward" => $"[{(nested ? "嵌套转发消息" : "转发消息")}: {ForwardId}]",
+            "reply" => Quote(),
+            "file" => FileDescription(this["url"]),
+            "image" => Media("图片"),
+            "record" => Media("音频"),
+            "video" => Media("视频"),
+            "json" or "xml" => $"[{Type}: {this["data"]}]",
+            _ => $"[{Type}]"
+        };
+
+        string Media(string label) => (this["url"] ?? this["path"] ?? this["file"]) is { } source
+            ? $"[{label}: {source}]" : $"[{label}]";
+
+        string Quote()
+        {
+            if (Data.ValueKind != JsonValueKind.Object || Data.TryGetProperty("message", out JsonElement quoted) == false)
+                return $"[引用消息: {this["id"]}]";
+
+            string author = this["qq"] is { } user ? $"{user}：" : "";
+            return $"[对“{author}{Preview(Parse(quoted))}”的回复]";
+        }
     }
 
+    static Segment FirstFile(OneBotMessageEvent message) => Segments(message).FirstOrDefault(part => part.Type == "file");
 
-    /// <summary>
-    /// 提取消息中的 @ ID（如果存在）。
-    /// </summary>
-    public static long? GetAtID(this OneBotMessageEvent message) => GetAtID(message.RawMessage);
-    public static long? GetAtID(string rawMessage)
+    static long? FirstId(IEnumerable<Segment> segments, string type, string key)
     {
-        if (string.IsNullOrEmpty(rawMessage)) return null;
-        Match match = Regex.Match(rawMessage, @"\[CQ:at,.*?qq=(?<id>-?\d+)");
-        if (match.Success == false) return null;
-        if (long.TryParse(match.Groups["id"].Value, out long id))
-            return id;
+        foreach (Segment segment in segments)
+            if (segment.Type == type && long.TryParse(segment[key], out long id))
+                return id;
         return null;
     }
 
-    /// <summary>
-    /// 提取消息中的回复消息 ID（如果存在）。
-    /// </summary>
-    public static long? GetReplyId(this OneBotMessageEvent message) => GetReplyId(message.RawMessage);
-    public static long? GetReplyId(string rawMessage)
+    // 转发节点里的引用属于转发包，不能把节点 ID 当成当前账号的 get_msg 参数。
+    static string Preview(IEnumerable<Segment> segments)
     {
-        if (string.IsNullOrEmpty(rawMessage)) return null;
-        Match match = Regex.Match(rawMessage, @"\[CQ:reply,.*?id=(?<id>-?\d+)");
-        if (match.Success == false) return null;
-        if (long.TryParse(match.Groups["id"].Value, out long id))
-            return id;
-        return null;
+        StringBuilder text = new();
+        foreach (Segment segment in segments)
+            text.Append(segment.Describe(true));
+        return text.ToString();
     }
 
-    public static bool HasFile(this OneBotMessageEvent message) => message.RawMessage.Contains("[CQ:file");
-
-    public static string? GetFileId(this OneBotMessageEvent message)
+    static IEnumerable<Segment> Segments(OneBotMessageEvent message)
     {
-        Match match = Regex.Match(message.RawMessage, @"\[CQ:file,.*?file_id=(?<id>[^,\]]+)");
-        return match.Success ? match.Groups["id"].Value : null;
+        if (message.Message is JsonElement { ValueKind: JsonValueKind.Array or JsonValueKind.String } body)
+            return Parse(body);
+        if (message is OneBotForwardMessage { Content.ValueKind: JsonValueKind.Array or JsonValueKind.String } node)
+            return Parse(node.Content);
+        return ParseCq(message.RawMessage);
     }
 
-    public static string? GetFileName(this OneBotMessageEvent message)
+    static IEnumerable<Segment> Parse(JsonElement body)
     {
-        Match match = Regex.Match(message.RawMessage, @"file=(?<name>[^,\]]+)");
-        return match.Success ? match.Groups["name"].Value : null;
+        if (body.ValueKind == JsonValueKind.String)
+        {
+            foreach (Segment segment in ParseCq(body.GetString()!))
+                yield return segment;
+            yield break;
+        }
+
+        foreach (JsonElement item in body.EnumerateArray())
+            yield return new Segment(item.GetProperty("type").GetString()!, item.GetProperty("data"));
     }
 
-    public static long? GetFileSize(this OneBotMessageEvent message)
+    internal static IEnumerable<Segment> ParseCq(string text)
     {
-        Match match = Regex.Match(message.RawMessage, @"file_size=(?<size>\d+)");
-        if (match.Success && long.TryParse(match.Groups["size"].Value, out long result))
-            return result;
-        return null;
+        int position = 0;
+        foreach (Match match in CqPattern.Matches(text))
+        {
+            if (match.Index > position)
+                yield return new Segment("text", default, text[position..match.Index]);
+            yield return new Segment(match.Groups[1].Value, default, match.Groups[2].Value);
+            position = match.Index + match.Length;
+        }
+        if (position < text.Length)
+            yield return new Segment("text", default, text[position..]);
     }
 
-    /// <summary>
-    /// 提取消息中的转发消息 ID（如果存在）。
-    /// </summary>
-    public static string? GetForwardId(this OneBotMessageEvent message)
-    {
-        Match match = Regex.Match(message.RawMessage, @"\[CQ:forward,.*?id=(?<id>[^,\]]+)");
-        return match.Success ? match.Groups["id"].Value : null;
-    }
-    /// <summary>
-    /// 移除所有 CQ 码，保留纯文本。
-    /// </summary>
-    public static string GetPlainText(string text)
-    {
-        if (string.IsNullOrEmpty(text)) return string.Empty;
-        return Regex.Replace(text, @"\[CQ:.*?\]", "").Trim();
-    }
+    static string Decode(string text) =>
+        text.Replace("&#91;", "[").Replace("&#93;", "]").Replace("&#44;", ",").Replace("&amp;", "&");
 }

@@ -1,0 +1,90 @@
+* { box-sizing: border-box; }
+html,body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body { background: rgba(0, 0, 0, .002); font: 13px/1.4 system-ui, sans-serif; user-select: none; }
+#stage { position: absolute; top: var(--caption-height); height: var(--sprite-height); }
+canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+#grab { position: absolute; touch-action: none; cursor: grab; }
+#grab:active { cursor: grabbing; }
+#captions {
+    position: absolute; bottom: calc(100% - var(--caption-height) + 10px);
+    left: calc(var(--clip-left, 0px) + 5px); right: calc(var(--clip-right, 0px) + 5px);
+    display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-items: end; pointer-events: none;
+    --offset: calc((var(--clip-right, 0px) - var(--clip-left, 0px)) / 2);
+}
+#captions.below {
+    top: calc(var(--caption-height) + var(--sprite-height) + 10px);
+    bottom: auto; align-items: start;
+}
+#captions > div, #compose {
+    --rim: #503c48; --paper: #fff8e6; --trim: #efb574;
+    background: var(--paper); border: 2px solid var(--trim);
+    box-shadow: 0 -2px var(--rim), 0 2px var(--rim), -2px 0 var(--rim), 2px 0 var(--rim),
+        inset 0 2px #fff, 0 4px #412e4129;
+}
+#captions > div {
+    grid-area: 1 / 1; position: relative; width: max-content; max-width: min(100%, 290px);
+    opacity: 0; transform: translateY(4px);
+    transition: opacity .2s ease, transform .2s ease;
+}
+#captions > .visible { opacity: 1; transform: none; }
+#subtitle {
+    min-width: 48px; padding: 6px 10px; color: #412f38;
+    font: 500 14px/20px "Microsoft YaHei UI", sans-serif;
+}
+#subtitle > div {
+    max-height: 3lh; overflow: hidden; overflow-anchor: none; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+#subtitle > div > div { transition: color .32s; }
+#subtitle > div > div:not(:last-child) { color: #86685d; }
+#subtitle svg {
+    position: absolute; left: clamp(16px, calc(50% + var(--offset)), 100% - 16px);
+    width: 20px; height: 12px; bottom: -12px; transform: translateX(-50%);
+}
+.below #subtitle svg { bottom: auto; top: -12px; transform: translateX(-50%) scaleY(-1); }
+#captions > #thought {
+    --paper: #f5f1ff; --rim: #423e63; --trim: #b8a9de;
+    width: min(100%, 212px); display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center; gap: 7px;
+    padding: 6px 9px; color: #4c4569; font-size: 13px;
+}
+#thought span {
+    grid-area: 1 / 1; white-space: pre; text-align: right; overflow: hidden; display: flex; justify-content: flex-end;
+    mask-image: linear-gradient(to right, transparent, #000 14px);
+}
+#thought time {
+    grid-area: 1 / 2; padding-left: 7px; border-left: 2px solid var(--trim);
+    font: bold 12px/16px ui-monospace, Consolas, monospace; color: #645589;
+}
+#thought::after {
+    content: ""; position: absolute; bottom: -10px; left: clamp(10px, calc(50% + var(--offset)), 100% - 20px);
+    width: 7px; height: 7px; background: var(--paper); border: 2px solid var(--rim); border-radius: 4px;
+    box-shadow: -7px 8px 0 -3px var(--paper), -7px 8px 0 -1px var(--rim);
+}
+.below #thought::after { bottom: auto; top: -10px; transform: scaleY(-1); }
+#using {
+    position: absolute; left: clamp(2px, calc(50% + var(--offset) + 24px), 100% - 18px);
+    bottom: -16px; gap: 4px;
+}
+#using:not([hidden]) { display: flex; }
+.below #using { bottom: auto; top: -16px; }
+#using i {
+    width: 3px; height: 3px; background: #ffce7b; outline: 1px solid #503c48;
+    animation: work 1.2s steps(2) infinite;
+}
+#using i:nth-child(2) { animation-delay: .16s; }
+#using i:nth-child(3) { animation-delay: .32s; }
+@keyframes work {
+    0%, 48%, 100% { transform: none; }
+    24% { transform: translateY(-3px); background: #fff8e6; }
+}
+body:has(#compose:not([hidden])) #captions { visibility: hidden; }
+#compose { position: absolute; padding: 4px;
+    display: flex; flex-wrap: wrap; gap: 4px; color: #412f38; }
+#compose[hidden] { display: none; }
+#compose input { flex: 1; min-width: 0; font: inherit; background: #fff9ed; color: inherit; border: 1px solid #975e43; border-radius: 0; }
+#compose button { font: inherit; min-width: 26px; padding: 0 4px; color: inherit; background: #f2ca8a; border: 1px solid #975e43; border-radius: 0; cursor: pointer; }
+#compose.compact input { flex-basis: 100%; }
+#compose.compact button { flex: 1; min-width: 0; padding: 0; white-space: nowrap; }
+#compose.compact button[type=submit] { flex-grow: 2; }
+video { position: absolute; top: -2px; left: -2px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+

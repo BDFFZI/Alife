@@ -1,0 +1,186 @@
+@namespace Alife.Function.ChatWindow
+@using System
+@using System.IO
+@using System.Threading.Tasks
+@using Alife.Framework
+@using Microsoft.JSInterop
+@using Microsoft.AspNetCore.Components.Web
+@using AntDesign
+@using Microsoft.AspNetCore.Components
+@implements IAsyncDisposable
+@inject PluginSystem PluginSystem
+@inject IJSRuntime JsRuntime
+@inject IMessageService MessageService
+
+@if (pendingAttachments.Length > 0)
+{
+    <div class="chat-pending-list">
+        @foreach (ChatAttachment attachment in pendingAttachments)
+        {
+            <div @key="attachment.Id" class="chat-pending-item" title="@attachment.FileName">
+                @if (attachment.PreviewDataUri != null)
+                {
+                    <img class="chat-pending-thumb" src="@attachment.PreviewDataUri" alt=""/>
+                }
+                else
+                {
+                    <Icon Type="@(attachment.IsFolder ? IconType.Outline.Folder : attachment.IsImage ? IconType.Outline.FileImage : IconType.Outline.File)"/>
+                }
+                <span class="chat-pending-name">@attachment.FileName</span>
+                <button type="button" class="chat-pending-remove" title="移除附件"
+                        @onclick="@(() => ChatFiles.Remove(ChatActivity.Character.Name, attachment.Id))">
+                    <Icon Type="@IconType.Outline.Close"/>
+                </button>
+            </div>
+        }
+    </div>
+}
+
+
+<style>
+    .chat-files-target::after {
+        content: '松开以添加文件或文件夹';
+        position: absolute;
+        inset: 12px;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 2px dashed var(--alife-primary);
+        border-radius: 14px;
+        background: var(--alife-primary-bg);
+        color: var(--alife-primary);
+        font-size: 18px;
+        font-weight: 600;
+        pointer-events: none;
+    }
+
+    .chat-pending-list {
+        display: flex;
+        flex: none;
+        overflow-x: auto;
+        scrollbar-width: thin;
+        gap: 6px;
+        margin-bottom: 8px;
+    }
+
+    .chat-pending-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
+        max-width: min(230px, 88%);
+        padding: 4px 6px 4px 8px;
+        border: 1px solid var(--alife-border);
+        border-radius: 8px;
+        background: var(--alife-bg-container);
+        color: var(--alife-text);
+        font-size: 12px;
+    }
+
+    .chat-pending-item .anticon {
+        color: var(--alife-text-secondary);
+    }
+
+    .chat-pending-thumb {
+        width: 24px;
+        height: 24px;
+        flex: 0 0 auto;
+        border-radius: 4px;
+        object-fit: cover;
+    }
+
+    .chat-pending-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .chat-pending-remove {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        flex: 0 0 auto;
+        padding: 0;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--alife-text-tertiary);
+        cursor: pointer;
+    }
+
+    .chat-pending-remove:hover {
+        color: var(--alife-error);
+        background: var(--alife-error-bg);
+    }
+
+
+</style>
+
+@code {
+    [Parameter, EditorRequired] public ChatActivity ChatActivity { get; set; } = null!;
+    [Parameter, EditorRequired] public Func<ElementReference> GetPanel { get; set; } = null!;
+
+    [JSInvokable]
+    public Task AddFile(string name, string? data) => ChatFiles.AddAsync(ChatActivity.Character.Name, name, data);
+
+    [JSInvokable]
+    public void ReportError(string message) => MessageService.Error(message);
+
+    ChatAttachment[] pendingAttachments = [];
+    DotNetObjectReference<ChatComposerUI>? receiver;
+    Task<IJSObjectReference>? binding;
+
+    protected override void OnInitialized()
+    {
+        ChatFiles.PendingChanged += OnPendingChanged;
+        pendingAttachments = ChatFiles.Pending(ChatActivity.Character.Name);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false)
+            return;
+
+        receiver = DotNetObjectReference.Create(this);
+        string pluginId = PluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(ChatComposerUI))!;
+        string resources = Path.Combine(PluginSystem.PluginContext.GetPluginDirectoryPath(pluginId), "Resources");
+        string files = await File.ReadAllTextAsync(Path.Combine(resources, "CharacterChat", "files.js"));
+        string board = await File.ReadAllTextAsync(Path.Combine(resources, "board.js"));
+        string script = files + "\nexport { bindChatFiles };\n" + board;
+        await using IJSObjectReference module = await JsRuntime.InvokeAsync<IJSObjectReference>("import",
+            "data:text/javascript;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(script)));
+        // 读取脚本期间可能已经从对话看板切走，原面板随组件一起销毁。
+        if (receiver == null)
+            return;
+        binding = module.InvokeAsync<IJSObjectReference>("bindChatFiles", GetPanel(), ChatFiles.MaxBytes, receiver).AsTask();
+        await binding;
+        if (receiver != null)
+            await module.InvokeVoidAsync("setupSplitter", "chatSplitter", "messageArea", 100, 100);
+    }
+
+    void OnPendingChanged(string name)
+    {
+        if (name == ChatActivity.Character.Name)
+            _ = InvokeAsync(() => {
+                pendingAttachments = ChatFiles.Pending(name);
+                StateHasChanged();
+            });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        ChatFiles.PendingChanged -= OnPendingChanged;
+        if (binding != null)
+        {
+            await using IJSObjectReference listener = await binding;
+            await listener.InvokeVoidAsync("abort");
+            binding = null;
+        }
+        receiver?.Dispose();
+        receiver = null;
+    }
+}

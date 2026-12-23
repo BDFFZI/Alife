@@ -1,0 +1,160 @@
+@inject PluginContext PluginContext
+@inject PluginSystem PluginSystem
+@inject INotificationService NotificationService
+
+<Modal Visible="@(title != null)" Header="null" Footer="null" Closable="false" MaskClosable="false"
+       Centered="true" Width="@("min(456px, 94vw)")">
+    @if (title != null)
+    {
+        <section class="plugin-operation" aria-label="@title">
+            <header>
+                <Icon Type="@IconType.Outline.Reload" Style="color: var(--alife-primary-text);"/>
+                @title
+            </header>
+            @if (steps.Count == 0)
+            {
+                <LoadingProgressUI Value="@stage"/>
+            }
+            @foreach ((Character character, (string name, (string Step, float? Fraction) value)) in steps)
+            {
+                <div @key="character">
+                    <div class="plugin-operation-module">@character.Name · @name</div>
+                    <LoadingProgressUI Value="@value"/>
+                </div>
+            }
+        </section>
+    }
+</Modal>
+<ErrorWindowUI @bind-Value="@exception"/>
+
+@code {
+    public bool IsRunning => title != null;
+
+    public Task<bool> RefreshMarketAsync(bool syncEnvironment) =>
+        RunAsync("正在刷新插件市场", "正在获取插件目录", async progress => {
+            await PluginSystem.SyncOnlinePluginPackages(progress);
+            if (syncEnvironment)
+            {
+                progress.Report(("正在同步插件环境", null));
+                await PluginSystem.SyncLocalPluginEnvironment(true, progress);
+            }
+        });
+
+    public Task<bool> ReloadAsync(string pluginId) =>
+        RunAsync("正在重载插件", pluginId, progress => PluginSystem.ReloadPlugin(pluginId, progress), $"插件 {pluginId} 已重载");
+
+    public Task<bool> SyncAsync() =>
+        RunAsync("正在同步插件环境", "同步依赖和插件", progress => PluginSystem.SyncLocalPluginEnvironment(true, progress), "插件环境已同步");
+
+    public Task<bool> RecompileAsync() =>
+        RunAsync("正在重新编译所有插件", "编译并加载插件", async progress => {
+            await PluginContext.ClearAllPluginDll();
+            await PluginSystem.SyncLocalPluginEnvironment(true, progress);
+        }, "所有插件已重新编译");
+
+    public Task<bool> UninstallAsync(List<PluginPackage> packages) =>
+        RunAsync("正在卸载插件", string.Join("、", packages.Select(item => item.Name)),
+            _ => PluginSystem.UninstallPlugins(packages), $"已卸载 {packages.Count} 个插件");
+
+    public async Task<int> InstallLatestAsync(IEnumerable<PluginPackage> packages)
+    {
+        List<KeyValuePair<PluginPackage, string>> list = [];
+        foreach (PluginPackage package in packages)
+            if (PluginSystem.GetLatestVersion(package) is { Length: > 0 } version)
+                list.Add(new(package, version));
+
+        if (list.Count == 0)
+        {
+            _ = NotificationService.Warning(new NotificationConfig { Message = "没有兼容当前客户端的版本" });
+            return 0;
+        }
+        return await InstallAsync(list, $"已安装 {list.Count} 个插件") ? list.Count : 0;
+    }
+
+    public Task<bool> InstallAsync(List<KeyValuePair<PluginPackage, string>> packages, string success,
+        List<KeyValuePair<PluginPackage, string>>? rollback = null) =>
+        RunAsync(rollback == null ? "正在安装插件" : "正在升级插件", "正在准备安装", async progress => {
+            try
+            {
+                await PluginSystem.InstallPlugins(packages, progress);
+            }
+            catch (Exception upgradeError) when (rollback != null)
+            {
+                await InvokeAsync(() => {
+                    title = "升级失败，正在回滚";
+                    StateHasChanged();
+                });
+                try
+                {
+                    await PluginSystem.InstallPlugins(rollback, progress);
+                }
+                catch (Exception rollbackError)
+                {
+                    throw new AggregateException("插件升级和回滚均失败", upgradeError, rollbackError);
+                }
+                throw new InvalidOperationException($"升级失败，已回滚 {rollback.Count} 个插件", upgradeError);
+            }
+        }, success);
+
+    readonly Dictionary<Character, (string Name, (string Step, float? Fraction) Value)> steps = [];
+    string? title;
+    (string Step, float? Fraction) stage;
+    Exception? exception;
+
+    async Task<bool> RunAsync(string operation, string detail,
+        Func<IProgress<(string Step, float? Fraction)>, Task> execute, string? success = null)
+    {
+        if (IsRunning) return false;
+        title = operation;
+        stage = (detail, null);
+        StateHasChanged();
+        Progress<(string Step, float? Fraction)> progress = new(value => {
+            if (IsRunning == false) return;
+            stage = value;
+            StateHasChanged();
+        });
+        try
+        {
+            bool allAwakened = await Task.Run(() => ModuleReloadProgress.TrackAsync(() => execute(progress), OnProgress));
+            if (allAwakened == false)
+                _ = NotificationService.Warning(new NotificationConfig { Message = "有模块初始化失败，请查看日志" });
+            else if (success != null)
+                _ = NotificationService.Success(new NotificationConfig { Message = success });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            exception = ex;
+            return false;
+        }
+        finally
+        {
+            title = null;
+            steps.Clear();
+            StateHasChanged();
+        }
+    }
+
+    void OnProgress(Character character, string name, (string Step, float? Fraction)? progress) => InvokeAsync(() => {
+        if (progress is { } value)
+            steps[character] = (name, value);
+        else if (steps.Remove(character) == false)
+            return;
+        StateHasChanged();
+    });
+}
+
+<style>
+    .plugin-operation {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+        max-height: 72vh;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+        color: var(--alife-text);
+        font-variant-numeric: tabular-nums;
+    }
+    .plugin-operation header { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; }
+    .plugin-operation-module { font-size: 14px; font-weight: 500; margin-bottom: 8px; }
+</style>

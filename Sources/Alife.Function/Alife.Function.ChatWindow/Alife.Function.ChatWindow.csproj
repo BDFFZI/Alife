@@ -5,8 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Alife.Function.Auditory\Alife.Function.Auditory.csproj" />
+    <ProjectReference Include="..\Alife.Function.FunctionCaller\Alife.Function.FunctionCaller.csproj" />
     <ProjectReference Include="..\..\Alife\Alife.Framework\Alife.Framework.csproj" />
-    <ProjectReference Include="..\..\Alife\Alife.Application\Alife.Application.csproj" />
     <ProjectReference Include="..\..\Alife.Client\Alife.Client\Alife.Client.csproj" />
+    <ProjectReference Include="..\Alife.Function.UIUtility\Alife.Function.UIUtility.csproj" />
   </ItemGroup>
 </Project>

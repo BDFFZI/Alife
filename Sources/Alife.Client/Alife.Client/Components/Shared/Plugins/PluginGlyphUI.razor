@@ -1,0 +1,61 @@
+@{
+    string? icon = Package.Icon?.Trim();
+}
+@if (icon != failedImage && Uri.TryCreate(icon, UriKind.Absolute, out Uri? image) && image.Scheme == Uri.UriSchemeHttps)
+{
+    <img @key="icon" class="market-glyph" src="@image.AbsoluteUri" alt="" referrerpolicy="no-referrer"
+         @onerror="@(() => failedImage = icon)"/>
+}
+else
+{
+    (string glyph, string tone) = GetGlyph();
+    if (icon is { Length: > 0 } && IconService.IconExists(iconName: icon))
+        glyph = icon;
+    <span class="market-glyph @tone" aria-hidden="true"><Icon Type="@glyph"/></span>
+}
+
+@code {
+    [Parameter, EditorRequired] public PluginPackage Package { get; set; } = null!;
+
+    static readonly Dictionary<string, (string Glyph, string Tone)> Icons = new(StringComparer.OrdinalIgnoreCase) {
+        ["Alife.Function.Browser"] = ("global", "mint"),
+        ["Alife.Function.AIModelUtility"] = ("cluster", "mint"),
+        ["Alife.Function.FunctionCaller"] = ("api", "amber"),
+        ["Alife.Function.AuditoryKeyword.Zipformer"] = ("bell", "rose"),
+        ["Alife.Function.Todo"] = ("check-square", "mint"),
+        ["Alife.Function.FileService"] = ("folder-open", "amber"),
+        ["Alife.Function.TokenStatistics"] = ("bar-chart", "mint"),
+        ["Alife.Function.ChatWindow"] = ("message", "iris"),
+        ["Alife.Function.VirtualWorld"] = ("team", "iris"),
+        ["生图模型"] = ("picture", "rose"),
+        ["记忆"] = ("book", "amber"),
+        ["桌宠"] = ("heart", "rose"),
+        ["语音模型"] = ("sound", "iris"),
+        ["听觉模型"] = ("audio", "mint"),
+        ["视觉模型"] = ("eye", "iris"),
+        ["语言模型"] = ("robot", "iris"),
+        ["游戏陪玩"] = ("rocket", "rose"),
+        ["自动化"] = ("control", "amber"),
+        ["聊天"] = ("message", "iris"),
+        ["音乐"] = ("customer-service", "rose"),
+        ["OCR"] = ("scan", "mint"),
+        ["QQ"] = ("qq", "iris"),
+        ["工具"] = ("tool", "amber"),
+        ["MCP"] = ("api", "mint"),
+        ["媒体"] = ("play-circle", "rose")
+    };
+
+    string? failedImage;
+
+    (string, string) GetGlyph()
+    {
+        if (Icons.TryGetValue(Package.Id, out (string, string) icon))
+            return icon;
+        foreach (string tag in Package.Tags ?? [])
+        {
+            if (Icons.TryGetValue(tag, out icon))
+                return icon;
+        }
+        return ("appstore", "iris");
+    }
+}

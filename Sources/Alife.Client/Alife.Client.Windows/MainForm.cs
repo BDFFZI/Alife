@@ -1,5 +1,8 @@
+using System.Runtime.InteropServices;
 using Alife.Foundation;
 using Microsoft.AspNetCore.Components.WebView.WindowsForms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace Alife.Client.Windows;
 
@@ -20,6 +23,10 @@ class MainForm : Form
             blazor.RootComponents.Add(new RootComponent("#app", typeof(Components.Routes), null));
             blazor.BlazorWebViewInitializing += (_, args) => {
                 args.UserDataFolder = Path.Combine(alifeFoundation.RuntimeFolderPath, "AlifeMainWindow");
+            };
+            blazor.BlazorWebViewInitialized += (_, args) => {
+                browser = args.WebView;
+                browser.CoreWebView2.WebMessageReceived += OnTitleBarThemeChanged;
             };
             Controls.Add(blazor);
 
@@ -85,10 +92,52 @@ class MainForm : Form
     }
 
     Rectangle? savedBounds;
+    WebView2? browser;
     bool shuttingDown;
+    (int Dark, int Background, int Text)? titleBar;
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(nint window, int attribute, in int value, int size);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        // 进出托盘时更改 ShowInTaskbar 会重建窗口句柄。
+        ApplyTitleBarTheme();
+    }
+
+    void OnTitleBarThemeChanged(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        const string Prefix = "alife-titlebar:";
+        string message = e.TryGetWebMessageAsString();
+        if (message.StartsWith(Prefix, StringComparison.Ordinal) == false) return;
+
+        string[] values = message[Prefix.Length..].Split(',');
+        titleBar = (values[0] == "dark" ? 1 : 0, ToColorRef(values[1]), ToColorRef(values[2]));
+        ApplyTitleBarTheme();
+
+        static int ToColorRef(string color) => ColorTranslator.ToWin32(ColorTranslator.FromHtml(color));
+    }
+
+    void ApplyTitleBarTheme()
+    {
+        if (titleBar is not { } theme || SystemInformation.HighContrast) return;
+        const int UseImmersiveDarkMode = 20;
+        const int CaptionColor = 35;
+        const int TextColor = 36;
+        DwmSetWindowAttribute(Handle, UseImmersiveDarkMode, theme.Dark, sizeof(int));
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) == false) return;
+        DwmSetWindowAttribute(Handle, CaptionColor, theme.Background, sizeof(int));
+        DwmSetWindowAttribute(Handle, TextColor, theme.Text, sizeof(int));
+    }
 
     void ShowWindow()
     {
+        if (browser != null)
+        {
+            browser.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+            browser.Show();
+        }
         Show();
         ShowInTaskbar = true;
 
@@ -108,11 +157,16 @@ class MainForm : Form
 
         Activate();
     }
-    void HideWindow()
+    async void HideWindow()
     {
         savedBounds = WindowState == FormWindowState.Normal ? new Rectangle(Left, Top, Width, Height) : null;
+        // 仅隐藏父窗体不会让 WebView2 控制器及时进入可挂起状态。
+        browser?.Hide();
         ShowInTaskbar = false;
         WindowState = FormWindowState.Minimized;
         Hide();
+        if (browser == null) return;
+        browser.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+        await browser.CoreWebView2.TrySuspendAsync();
     }
 }

@@ -1,5 +1,5 @@
 <div class="step-content">
-    <div class="step-icon" style="background:rgba(114,46,209,.1);color:#722ed1;">
+    <div class="step-icon" style="background:var(--alife-primary-bg);color:var(--alife-primary);">
         <Icon Type="@IconType.Outline.CloudServer" Style="font-size:28px;"/>
     </div>
     <h2 class="step-title">配置下载镜像</h2>
@@ -8,7 +8,7 @@
     </p>
 
     <Alert ShowIcon="true" Type="AlertType.Warning" Style="margin: 12px;"
-           Message="Github镜像很不稳定，你需要定期在镜像设置页面更新，否则将无法正常使用！"></Alert>
+           Message="GitHub 镜像可能失效。下载异常时，可在「镜像配置」里更新。"></Alert>
     
     <div class="mirror-list">
         @foreach (var mirror in AvailableMirrors)
@@ -179,31 +179,6 @@
 }
 
 <style>
-    .step-icon {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 16px;
-    }
-
-    .step-title {
-        margin: 0 0 8px;
-        font-size: 20px;
-        font-weight: 700;
-        color: var(--alife-text);
-        text-align: center;
-    }
-
-    .step-desc {
-        margin: 0 0 20px;
-        font-size: 13px;
-        color: var(--alife-text-tertiary);
-        text-align: center;
-    }
-
     .step-nav {
         display: flex;
         justify-content: space-between;
@@ -254,5 +229,11 @@
         gap: 6px;
         font-size: 11px;
         line-height: 1.6;
+    }
+    @@media (max-width: 480px) {
+        .mirror-item { position: relative; }
+        .mirror-item > .ant-switch { position: absolute; right: 12px; top: 12px; }
+        .mirror-name { padding-right: 50px; flex-wrap: wrap; }
+        .mirror-url-row { flex-direction: column; align-items: flex-start; gap: 2px; overflow-wrap: anywhere; }
     }
 </style>

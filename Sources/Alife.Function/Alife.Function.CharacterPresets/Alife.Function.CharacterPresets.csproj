@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Alife.Function.DeskPet.Video/Alife.Function.DeskPet.Video.csproj" />
+    <ProjectReference Include="../Alife.Function.Speech/Alife.Function.Speech.csproj" />
+    <ProjectReference Include="../Alife.Function.Speech.VITS/Alife.Function.Speech.VITS.csproj" />
+    <ProjectReference Include="../Alife.Function.Speech.BertVITS2/Alife.Function.Speech.BertVITS2.csproj" />
+  </ItemGroup>
+  <Target Name="ExcludeWebViewWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+</Project>
