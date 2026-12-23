@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -83,15 +84,19 @@ public class DeskPetService(
 
     [XmlFunction(FunctionMode.OneShot)]
     [Description("表演一个动作（具体选项见附加说明）")]
-    public Task Motion(string option)
+    public async Task Motion(string option, CancellationToken cancellationToken = default)
     {
         option = option.Trim();
-        if (string.IsNullOrWhiteSpace(option))
-            return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(option)) return;
         if (pet.SupportedMotions.Contains(option) == false)
             throw new Exception("选项不存在");
 
-        return pet.ShowMotion(option);
+        Task playing = pet.ShowMotion(option);
+        try { await playing.WaitAsync(cancellationToken); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            if (playing.IsCompleted == false) await pet.ShowMotion(null);
+        }
     }
 
     [XmlFunction(FunctionMode.OneShot)]
@@ -118,25 +123,28 @@ public class DeskPetService(
         interactor.Poke($"移动成功，当前位置: x={position.X}, y={position.Y}");
     }
 
+    string DescribeOptions()
+    {
+        static string Options(string function, string[] values) =>
+            values.Length == 0 ? $"当前不支持<{function}>功能" : string.Join(", ", values);
+
+        return $"""
+                ## 支持选项
+                - 支持的 {nameof(Expression)} 选项：{Options(nameof(Expression), pet.SupportedExpressions)}
+                - 支持的 {nameof(Motion)} 选项：{Options(nameof(Motion), pet.SupportedMotions)}
+                """;
+    }
+
     long lastBubbleEndTime;
     bool lastStatus;
 
     protected override Task OnAwake()
     {
-        //注册提示词
-        string supportedExpressionsDescription = string.Join(", ", pet.SupportedExpressions);
-        if (string.IsNullOrEmpty(supportedExpressionsDescription)) supportedExpressionsDescription = $"当前不支持<{nameof(Expression)}>功能";
-        string supportedMotionsDescription = string.Join(", ", pet.SupportedMotions);
-        if (string.IsNullOrEmpty(supportedMotionsDescription)) supportedMotionsDescription = $"当前不支持<{nameof(Motion)}>功能";
-        XmlHandler xmlHandler = new(this) {
+        XmlHandler handler = new(this) {
             Description = "此服务让你获得一副可交互的桌宠身体。这是你主要的对外输出表情动作等外观信息的工具，需要积极使用。",
-            Explanation = $"""
-                           ## 支持选项
-                           - 支持的 {nameof(Expression)} 选项：{supportedExpressionsDescription}
-                           - 支持的 {nameof(Motion)} 选项：{supportedMotionsDescription}
-                           """
+            Explanation = DescribeOptions()
         };
-        functionService.RegisterHandler(xmlHandler, cancellationToken: DestroyCancellationToken);
+        functionService.RegisterHandler(handler, cancellationToken: DestroyCancellationToken);
 
         //注册消息回复规则
         messageFilterService.AddMessageReplyRule(new MessageReplyRule {

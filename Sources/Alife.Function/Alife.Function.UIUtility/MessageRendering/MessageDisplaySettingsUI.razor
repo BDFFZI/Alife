@@ -1,0 +1,28 @@
+@namespace Alife.Function.MessageRendering
+@using System
+@using Alife.Framework
+@using AntDesign
+@attribute [SettingsItem("消息显示", Order = 10)]
+@implements IDisposable
+
+@if (MessageDisplay.CanFormat)
+{
+    <div class="alife-field">
+        <div class="alife-field-head">
+            <span class="alife-field-title">消息显示</span>
+            <RadioGroup TValue="bool" Value="@MessageDisplay.ShowRawMessages" ValueChanged="@MessageDisplay.SetShowRawMessages" ButtonStyle="@RadioButtonStyle.Solid">
+                <Radio RadioButton Value="@false">美化</Radio>
+                <Radio RadioButton Value="@true">原文</Radio>
+            </RadioGroup>
+        </div>
+        <span class="alife-hint">应用于增强对话窗口、聊天悬浮窗和完整背景。</span>
+    </div>
+}
+
+@code {
+    public void Dispose() => MessageDisplay.Changed -= OnDisplayChanged;
+
+    protected override void OnInitialized() => MessageDisplay.Changed += OnDisplayChanged;
+
+    void OnDisplayChanged() => InvokeAsync(StateHasChanged);
+}

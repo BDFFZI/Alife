@@ -22,6 +22,8 @@ interface IBrowserHost : IAsyncDisposable
 
 static class BrowserHostFactory
 {
+    public const string DesktopUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Edge/122.0.0.0";
+
     public static IBrowserHost Create(IAlifeApplication alifeApplication, PluginSystem pluginSystem)
     {
 #if WINDOWS

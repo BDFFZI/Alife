@@ -20,6 +20,8 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.DeskPet\Alife.Function.DeskPet.csproj"/>
+        <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.DeskPet.Live2D\Alife.Function.DeskPet.Live2D.csproj"/>
+        <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.DeskPet.Video\Alife.Function.DeskPet.Video.csproj"/>
     </ItemGroup>
 
 </Project>

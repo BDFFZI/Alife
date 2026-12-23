@@ -44,42 +44,6 @@ class WindowsAlifeClient(WindowsAlifeFoundation windowsAlifeFoundation, WindowsE
         windowsAlifeFoundation.SetTempFolderPath(path);
     }
 
-    public IReadOnlyList<string> GetRecommendedPluginIds()
-    {
-        return [
-            //客户端
-            "Alife.Function.ChatWindow",
-            "Alife.Function.TokenStatistics",
-            //环境
-            "Alife.Function.Developer",
-            "Alife.Function.Memory",
-            "Alife.Function.MessageFilter",
-            "Alife.Function.SystemEvent",
-            //地基
-            "Alife.Function.FunctionCaller",
-            "Alife.Function.Mcp",
-            "Alife.Function.Skill",
-            //工具
-            "Alife.Function.Browser",
-            "Alife.Function.Execution",
-            "Alife.Function.TimedTask",
-            "Alife.Function.ComputerUse",
-            "Alife.Function.Todo",
-            //交互
-            "Alife.Function.Auditory",
-            "Alife.Function.Vision",
-            "Alife.Function.Speech",
-            "Alife.Function.DeskPet",
-            "Alife.Function.VirtualWorld",
-            //模型
-            "Alife.Function.Language.OpenAI",
-            "Alife.Function.Ocr.Rapid",
-            "Alife.Function.Auditory.SenseVoice",
-            "Alife.Function.AuditoryKeyword.Zipformer",
-            "Alife.Function.Speech.VITS",
-        ];
-    }
-
     public bool GetAutoStart()
     {
         using RegistryKey? key = Registry.CurrentUser.OpenSubKey(AutoStartRegistryPath);

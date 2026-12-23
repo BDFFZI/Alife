@@ -16,6 +16,9 @@ public class PluginPackage
     [JsonProperty("description")]
     public string Description { get; set; } = string.Empty;
 
+    [JsonProperty("icon")]
+    public string? Icon { get; set; }
+
     [JsonProperty("tags")]
     public List<string>? Tags { get; set; }
     

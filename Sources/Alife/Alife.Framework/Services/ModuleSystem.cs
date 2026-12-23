@@ -114,7 +114,7 @@ public partial class ModuleSystem
         List<Type> moduleTypes = new();
         assemblyToModules.Add(assemblyLoadContext, moduleTypes);
 
-        foreach (Assembly assembly in assemblyLoadContext.Assemblies)
+        foreach (Assembly assembly in TypeUtility.GetAttributeAssemblies(typeof(ModuleAttribute), assemblyLoadContext))
         {
             try
             {

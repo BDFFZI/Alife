@@ -33,9 +33,51 @@ public interface IAlifeClient
     #region 新手引导
 
     /// <summary>
-    /// 获取当前平台推荐安装的插件 Id 列表。
+    /// 获取推荐安装的插件 Id 列表。
     /// </summary>
-    IReadOnlyList<string> GetRecommendedPluginIds();
+    IReadOnlyList<string> GetRecommendedPluginIds() => [
+        //客户端
+        "Alife.Function.CharacterPresets",
+        "Alife.Function.ChatWindow",
+        "Alife.Function.ChatHistory",
+        "Alife.Function.TokenStatistics",
+        //环境
+        "Alife.Function.Developer",
+        "Alife.Function.Memory",
+        "Alife.Function.MessageFilter",
+        "Alife.Function.SystemEvent",
+        "Alife.Function.VirtualWorld",
+        //地基
+        "Alife.Function.FunctionCaller",
+        "Alife.Function.Mcp",
+        "Alife.Function.Skill",
+        //工具
+        "Alife.Function.Browser",
+        "Alife.Function.ComputerUse",
+        "Alife.Function.Execution",
+        "Alife.Function.TimedTask",
+        "Alife.Function.Todo",
+        //交互
+        "Alife.Function.Auditory",
+        "Alife.Function.DeskPet",
+        "Alife.Function.Speech",
+        "Alife.Function.Vision",
+        //模型
+        "Alife.Function.Auditory.SenseVoice",
+        "Alife.Function.AuditoryKeyword.Zipformer",
+        "Alife.Function.DeskPet.Video",
+        "Alife.Function.Language.OpenAI",
+        "Alife.Function.Ocr.Rapid",
+        "Alife.Function.Speech.BertVITS2",
+    ];
+
+    /// <summary>
+    /// 获取按需安装的可选插件 Id 列表。
+    /// </summary>
+    IReadOnlyList<string> GetOptionalPluginIds() => [
+        "Alife.Function.GameCompanion",
+        "Alife.Function.TableGame"
+    ];
 
     #endregion
 

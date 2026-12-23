@@ -36,6 +36,19 @@ async function init() {
     renderGameEditor();
   });
 
+  api.onGameSaved((game) => {
+    const index = config.Games.findIndex(item => item.GameName === game.GameName);
+    if (index === -1) config.Games.push(game);
+    else config.Games[index] = game;
+    if (selectedIndex < 0) selectedIndex = 0;
+    render();
+  });
+  api.onSelectGame((name) => {
+    const index = config.Games.findIndex(item => item.GameName === name);
+    if (index < 0) return;
+    selectedIndex = index;
+    render();
+  });
   bindEvents();
   if (config.Games.length > 0) {
     // 优先选中浮窗传入的 DefaultGame；不存在则选第一个
@@ -192,6 +205,11 @@ function renderGameEditor() {
   }
   placeholder.style.display = 'none';
   body.style.display = 'block';
+
+  for (const field of body.querySelectorAll('.game-info [name]')) {
+    field.value = g[field.name] ?? '';
+    field.oninput = () => { g[field.name] = field.value; };
+  }
 
   updateResConvertButton(g);
   renderTargetList(g);

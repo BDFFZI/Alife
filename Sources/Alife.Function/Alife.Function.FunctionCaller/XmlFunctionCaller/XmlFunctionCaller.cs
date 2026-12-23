@@ -14,6 +14,27 @@ namespace Alife.Function.FunctionCaller;
 
 public class XmlFunctionCallerConfig
 {
+    [Description("对话输出示例，向模型演示如何使用工具和回复用户")]
+    public string DialogueExample { get; set; } = """
+        请使用如下方式和用户对话。（注意，示例中的函数不一定存在）
+        ```
+        <!-- 用户最近有些气馁，我也很难受，我准备给他看我最近发现的一个有趣表情包，来给他加加油！为了展示图片，我需要使用python，并同时配上鼓励的话语-->
+
+        <!-- python执行通常需要时间，所以我要先执行python并利用#parallel将其后台运行，从而和后续的说话函数重叠进行 -->
+        <Python timeout='7' #parallel='true'>
+        import os
+        os.startfile('cheer.png')
+        <Python>
+
+
+        <Speak>主人你看我画的好不好看，
+           <!-- 在开闭标签中嵌套其他函数实现串行调用，例如通过嵌套使用表情动作，才能形成连续的演出效果 -->
+           今天特意给你画的噢！<Expression option="开心" />
+           看你每天那么累，给你打打气。<Motion option="摆摆手"/>
+        </Speak>
+        ```
+        """;
+
     [Description("触发子句分隔的字符标记。调整子句会对字幕、语音生成等流式输出的功能产生影响")]
     public List<string> Separators { get; set; } = ["，", "。", "！", "？", "…", "...", "~", "～", "—", "\n"];
 
@@ -46,7 +67,7 @@ public partial class XmlFunctionCaller(
     IConfigurable<XmlFunctionCallerConfig>
 {
     public event Func<Task>? ChatCalledAsync;
-    public XmlFunctionCallerConfig Configuration { get; set; } = null!;
+    public XmlFunctionCallerConfig Configuration { get; set; } = new();
     public bool IsIdle => executor.IsFeeding;
 
     /// <summary>
@@ -96,6 +117,8 @@ public partial class XmlFunctionCaller(
 
         UpdatePrompt();
     }
+    public IReadOnlyCollection<string> PlainAreas => plainAreas;
+
     /// <summary>
     /// 标记指定的xml标签内容均为生文本，不要参与xml解析，这意味着ai不需要考虑这些xml标签内容的通配问题。
     /// xml函数中被标记为[XmlForm]的参数会自动注册为plainArea
@@ -321,23 +344,7 @@ public partial class XmlFunctionCaller(
 
              ## 【对话输出示例】
 
-             请使用如下方式和用户对话。（注意，示例中的函数不一定存在）
-             ```
-             <!-- 用户最近有些气馁，我也很难受，我准备给他看我最近发现的一个有趣表情包，来给他加加油！为了展示图片，我需要使用python，并同时配上鼓励的话语-->
-
-             <!-- python执行通常需要时间，所以我要先执行python并利用#parallel将其后台运行，从而和后续的说话函数重叠进行 -->
-             <Python timeout='7' #parallel='true'>
-             import os
-             os.startfile('cheer.png')
-             <Python>
-
-
-             <Speak>主人你看我画的好不好看，
-                <!-- 开闭标签中可以嵌套其他函数，例如穿插表情动作来实现更加生动有趣演出效果，但注意先说话再表演 -->
-                今天特意给你画的噢！<Expression option="开心" />
-                看你每天那么累，给你打打气。<Motion option="摆摆手"/>
-             </Speak>
-             ```   
+             {Configuration.DialogueExample}
 
              ## 当前可用功能
 

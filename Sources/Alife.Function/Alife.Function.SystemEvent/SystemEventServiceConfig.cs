@@ -28,7 +28,7 @@ public class SystemEventServiceConfig
     public int ScheduledWakeIntervalMultiplier { get; set; } = 4;
     public int ScheduledWakeIntervalMaxPowerCount { get; set; } = 5;
     public string ScheduledWakePrompt { get; set; } =
-        "触发唤醒(来自自动计划唤醒)，建议遵照【日常行动建议】";
+        "触发唤醒(来自自动计划唤醒)，请按照【日常行动建议】行动";
 
     // 用户离开返回事件
 
@@ -55,5 +55,5 @@ public class SystemEventServiceConfig
     public int ActiveWakeIntervalSeconds { get; set; } = 1200;
     public int ActiveWakeRandomOffsetSeconds { get; set; } = 300;
     public string ActiveWakePrompt { get; set; } =
-        "触发唤醒(来自用户在设备前时的自动唤醒)，建议遵照【日常行动建议】";
+        "触发唤醒(来自用户在设备前时的自动唤醒)，请按照【日常行动建议】行动";
 }

@@ -1,0 +1,8 @@
+{
+  "Version": "5.0.0",
+  "RequiresUI": true,
+  "Dependencies": {
+    "Alife.Function.DeskPet": ">=5.4.0",
+    "Alife.Function.Speech": ">=5.2.0"
+  }
+}

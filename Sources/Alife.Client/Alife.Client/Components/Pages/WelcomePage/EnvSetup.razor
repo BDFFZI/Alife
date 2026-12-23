@@ -2,7 +2,7 @@
 
 <div class="step-content">
     <ErrorWindowUI @bind-Value="@installException"/>
-    <div class="step-icon" style="background:var(--alife-primary-border);color:var(--alife-primary);">
+    <div class="step-icon" style="background:var(--alife-primary-bg);color:var(--alife-primary);">
         <Icon Type="@IconType.Outline.CloudDownload" Style="font-size:28px;"/>
     </div>
     <h2 class="step-title">配置运行环境</h2>
@@ -171,31 +171,6 @@
 }
 
 <style>
-    .step-icon {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 16px;
-    }
-
-    .step-title {
-        margin: 0 0 8px;
-        font-size: 20px;
-        font-weight: 700;
-        color: var(--alife-text);
-        text-align: center;
-    }
-
-    .step-desc {
-        margin: 0 0 20px;
-        font-size: 13px;
-        color: var(--alife-text-tertiary);
-        text-align: center;
-    }
-
     .step-hint {
         margin: -12px 0 16px;
         font-size: 11px;

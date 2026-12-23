@@ -1,10 +1,11 @@
-﻿using Alife.Foundation;
+using Alife.Foundation;
 
 namespace Alife.Framework;
 
 public class FileSystemPluginInstaller(string directory) : IPluginInstaller
 {
-    public async Task InstallPlugin(PluginPackage pluginPackage, string version)
+    public async Task InstallPlugin(PluginPackage pluginPackage, string version,
+        Action<long, long>? progress = null)
     {
         if (pluginPackage.Releases == null)
             throw new Exception($"Plugin {pluginPackage.Id} is not released");
@@ -22,7 +23,7 @@ public class FileSystemPluginInstaller(string directory) : IPluginInstaller
             {
                 case ".zip":
                     await UninstallPlugin(pluginPackage.Id);
-                    await AlifeUtility.DownloadZipFileAsync(pluginRelease.File, pluginDirectory);
+                    await AlifeUtility.DownloadZipFileAsync(pluginRelease.File, pluginDirectory, progress: progress);
                     break;
                 default:
                     throw new Exception($"Plugin {pluginPackage.Id} file type is not supported");

@@ -1,0 +1,42 @@
+@namespace Alife.Client.Components.Pages.SystemManagement
+@attribute [SettingsItem("外观主题", Order = 20)]
+@inject UIThemeSystem UITheme
+
+<div class="alife-field">
+    <span class="alife-field-title">外观主题</span>
+    <div class="theme-options" role="group" aria-label="外观主题">
+        @foreach ((string mode, string name) in UIThemeSystem.Themes)
+        {
+            <button type="button" aria-pressed="@(mode == UITheme.Mode ? "true" : "false")" @onclick="() => UITheme.SetTheme(mode)">
+                <span class="alife-theme-sample" data-theme="@mode" aria-hidden="true">
+                    <span></span>
+                    <span></span>
+                </span>
+                @name
+            </button>
+        }
+    </div>
+</div>
+
+<style>
+    .theme-options { container-type: inline-size; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(4px, 1.3vw, 8px); margin-top: 10px; }
+    .theme-options button {
+        min-width: 0; background: var(--alife-bg-container); border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius); color: var(--alife-text-secondary); padding: 4px 4px 6px; cursor: pointer;
+    }
+    .theme-options button:hover { border-color: var(--alife-primary-border); }
+    .theme-options button[aria-pressed="true"] {
+        box-shadow: inset 0 0 0 1px var(--alife-primary); border-color: var(--alife-primary);
+        color: var(--alife-primary-text); font-weight: 600;
+    }
+    .alife-theme-sample {
+        display: flex; flex-direction: column; gap: 5px; padding: 9px; margin-bottom: 5px;
+        border-radius: var(--alife-radius-sm); background: var(--alife-canvas);
+    }
+    .alife-theme-sample span { width: 70%; height: 10px; background: var(--alife-bubble-ai-bg); border: 1px solid var(--alife-border); border-radius: 6px 6px 6px 2px; }
+    .alife-theme-sample span + span { align-self: end; width: 52%; background: var(--alife-primary); border: none; border-radius: 6px 6px 2px 6px; }
+    @@container (max-width: 360px) {
+        .theme-options button { padding: 3px 2px 5px; }
+        .alife-theme-sample { padding: 7px 4px; }
+    }
+</style>

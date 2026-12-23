@@ -30,6 +30,7 @@ public class PluginContext(
     public event Action<PluginSyncReport>? PluginEnvironmentSynced;
 
     public string PluginRootDirectory => pluginRootDirectory;
+    public bool Headless { get; init; }
     public IReadOnlyDictionary<string, PluginLoadContext> CurrentPluginLoadContexts => currentPluginLoadContexts;
     public IReadOnlyDictionary<string, PluginManifest> AllPluginManifests => allPluginManifests;
     public Func<string, PluginManifest> PluginManifestFallback { get; set; } = _ => new PluginManifest() { Version = "0.0.0" };
@@ -43,6 +44,9 @@ public class PluginContext(
         PluginSyncReport report = new();
 
         SyncPluginManifests();
+        Dictionary<string, PluginManifest> loadablePlugins = Headless
+            ? allPluginManifests.Where(entry => entry.Value.RequiresUI == false).ToDictionary()
+            : allPluginManifests;
         if (reloadEnvironment)
         {
             try
@@ -81,7 +85,7 @@ public class PluginContext(
         {
             //汇总所有环境依赖
             Dictionary<string, List<KeyValuePair<string, string>>> allEnvironments = new();
-            foreach (PluginManifest dependency in allPluginManifests.Values)
+            foreach (PluginManifest dependency in loadablePlugins.Values)
             {
                 foreach (KeyValuePair<string, Dictionary<string, string>> dependencyEnvironment in dependency.GetEffectiveEnvironments())
                 {
@@ -109,7 +113,7 @@ public class PluginContext(
         async Task SyncPlugin()
         {
             report.UnloadedPlugins = currentPluginLoadContexts.Keys
-                .Where(pluginId => !allPluginManifests.ContainsKey(pluginId))
+                .Where(pluginId => loadablePlugins.ContainsKey(pluginId) == false)
                 .ToArray();
 
             //清除已不在的插件
@@ -119,11 +123,12 @@ public class PluginContext(
                     await context.DisposeAsync();
             }
 
-            report.ReloadedPlugins = allPluginManifests.Keys
+            report.ReloadedPlugins = loadablePlugins.Keys
                 .Where(pluginId => !currentPluginLoadContexts.ContainsKey(pluginId))
                 .ToArray();
 
             //加载新增的插件
+            using CompilationScope scope = new(codeCompiler);
             foreach (string pluginId in report.ReloadedPlugins)
             {
                 try
@@ -131,7 +136,7 @@ public class PluginContext(
                     if (currentPluginLoadContexts.ContainsKey(pluginId) == false)
                     {
                         progress?.Report($"正在编译并加载插件：{pluginId}");
-                        await ReloadPluginDll(pluginId);
+                        await ReloadPluginDll(pluginId, scope);
                     }
                 }
                 catch (Exception e)
@@ -143,13 +148,20 @@ public class PluginContext(
     }
     public async Task ReloadPluginDll(string pluginId, bool recompile = false)
     {
+        using CompilationScope scope = new(codeCompiler);
+        await ReloadPluginDll(pluginId, scope, recompile);
+    }
+    async Task ReloadPluginDll(string pluginId, CompilationScope scope, bool recompile = false)
+    {
         PluginManifest pluginManifest = LoadPluginManifest(pluginId);
+        if (Headless && pluginManifest.RequiresUI)
+            throw new NotSupportedException($"插件 {pluginId} 需要图形界面，无法在无头模式下加载。");
 
         //卸载旧dll
         if (currentPluginLoadContexts.TryGetValue(pluginId, out PluginLoadContext? pluginLoadContext))
             await pluginLoadContext.DisposeAsync();
         if (recompile)
-            File.Delete(GetPluginCompiledDllPath(pluginId));
+            DeletePluginCompiledFiles(pluginId);
 
         //确保依赖插件环境存在
         if (pluginManifest.Dependencies != null)
@@ -157,13 +169,13 @@ public class PluginContext(
             foreach ((string dependentPluginId, string _) in pluginManifest.Dependencies)
             {
                 if (currentPluginLoadContexts.ContainsKey(dependentPluginId) == false)
-                    await ReloadPluginDll(dependentPluginId);
+                    await ReloadPluginDll(dependentPluginId, scope);
             }
         }
 
         //加载新插件dll
         pluginLoadContext = new(pluginId, [GetPluginDirectoryPath(pluginId)]);
-        foreach (string dll in RequirePluginDll(pluginId))
+        foreach (string dll in RequirePluginDll(pluginId, scope))
             pluginLoadContext.LoadDll(dll);
         currentPluginLoadContexts.Add(pluginId, pluginLoadContext);
         pluginLoadContext.Disposed += async () => {
@@ -202,18 +214,18 @@ public class PluginContext(
     public async Task ClearPluginDll(string pluginId)
     {
         {
-            if (currentPluginLoadContexts.TryGetValue(pluginId, out var value))
+            if (currentPluginLoadContexts.TryGetValue(pluginId, out PluginLoadContext? value))
                 await value.DisposeAsync();
-            File.Delete(GetPluginCompiledDllPath(pluginId));
+            DeletePluginCompiledFiles(pluginId);
         }
 
         //同时清理被依赖插件的的dll，以重新编译
         List<string> beDependentPlugins = GetBeDependentPlugins(pluginId);
         foreach (string beDependentPluginId in beDependentPlugins)
         {
-            if (currentPluginLoadContexts.TryGetValue(beDependentPluginId, out var value))
+            if (currentPluginLoadContexts.TryGetValue(beDependentPluginId, out PluginLoadContext? value))
                 await value.DisposeAsync();
-            File.Delete(GetPluginCompiledDllPath(beDependentPluginId));
+            DeletePluginCompiledFiles(beDependentPluginId);
         }
     }
     public async Task ClearAllPluginDll()
@@ -274,8 +286,22 @@ public class PluginContext(
     readonly Dictionary<string, PluginManifest> allPluginManifests = new();
     readonly Dictionary<string, PluginLoadContext> currentPluginLoadContexts = new();
 
+    void DeletePluginCompiledFiles(string pluginId)
+    {
+        string pluginCompiledDllPath = GetPluginCompiledDllPath(pluginId);
+        File.Delete(pluginCompiledDllPath);
+        File.Delete(Path.ChangeExtension(pluginCompiledDllPath, ".pdb"));
+    }
 
-    void CompilePluginCode(string pluginId)
+    sealed class CompilationScope(CSharpCompiler compiler) : IDisposable
+    {
+        public CSharpCompiler.CompilationBatch GetBatch() => batch ??= compiler.BeginBatch();
+        public void Dispose() => batch?.Dispose();
+
+        CSharpCompiler.CompilationBatch? batch;
+    }
+
+    void CompilePluginCode(string pluginId, CompilationScope scope)
     {
         string pluginDirectory = GetPluginDirectoryPath(pluginId);
         if (!Directory.Exists(pluginDirectory))
@@ -309,16 +335,16 @@ public class PluginContext(
                 if (!pluginDependencyResolver.IsSatisfiedVersion(dependencyPlugin, manifest.Version))
                     throw new Exception($"环境中的 {dependencyPlugin} 插件版本不满足于 {pluginId} 的要求，请更换插件版本，或调整版本号要求。");
 
-                foreach (var pluginDll in RequirePluginDll(dependencyPlugin))
+                foreach (string pluginDll in RequirePluginDll(dependencyPlugin, scope))
                     dllFiles.Add(pluginDll);
                 AddDependencies(manifest);
             }
         }
 
-        codeCompiler.Compile(GetPluginCompiledDllPath(pluginId), codeFiles, dllFiles.ToArray());
+        scope.GetBatch().Compile(GetPluginCompiledDllPath(pluginId), codeFiles, dllFiles.ToArray());
     }
 
-    List<string> RequirePluginDll(string pluginId)
+    List<string> RequirePluginDll(string pluginId, CompilationScope scope)
     {
         List<string> result = new List<string>();
 
@@ -328,7 +354,7 @@ public class PluginContext(
         {
             string pluginCompiledDllPath = GetPluginCompiledDllPath(pluginId);
             if (AlifeUtility.IsValidDll(pluginCompiledDllPath, out _) == false)
-                CompilePluginCode(pluginId);
+                CompilePluginCode(pluginId, scope);
             result.Add(pluginCompiledDllPath);
         }
 

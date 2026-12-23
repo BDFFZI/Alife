@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Alife.Demo.Framework\Alife.Demo.Framework.csproj" />
     <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.DeskPet\Alife.Function.DeskPet.csproj" />
+    <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.DeskPet.Live2D\Alife.Function.DeskPet.Live2D.csproj" />
   </ItemGroup>
 
 </Project>

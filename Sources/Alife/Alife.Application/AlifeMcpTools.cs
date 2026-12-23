@@ -190,6 +190,7 @@ public class AlifeMcpTools(
                    "name": "示例插件",//插件显示名称
                    "author": "作者名",//插件作者
                    "description": "插件功能描述",//插件显示描述
+                   "icon": "robot",//可选，填 Ant Design 线框图标名或 HTTPS 图片直链。未填或加载失败时按插件 ID 和标签自动匹配
                    "tags": ["视觉模型", "官方"],//插件标签，用于分类筛选（可选）
                    "platforms": ["Windows", "Android"],//平台可用性
                    "source": "https://github.com/xxx",//插件主页或联系方式（可选）

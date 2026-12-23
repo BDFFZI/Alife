@@ -1,0 +1,98 @@
+@implements IDisposable
+@inject ClientDataStore ClientDataStore
+@inject NavigationManager Navigation
+@inject ExtensionSystem Extensions
+
+@if (selected != null)
+{
+    <PluginErrorBoundary @key="selected" OnPluginError="@OnError">
+        <DynamicComponent Type="@selected" Parameters="@parameters"/>
+    </PluginErrorBoundary>
+}
+else if (options.Count > 0)
+{
+    <link rel="stylesheet" href="@Assets["_content/Alife.Client/Alife.Client.bundle.scp.css"]" />
+    <Modal Title="创建新角色" Visible="true" Centered="true" Width="@("min(420px, 94vw)")"
+           Footer="@null" OnCancel="@Close">
+        <div class="creation-options">
+            @foreach (ExtensionRegistration option in options)
+            {
+                CharacterCreationOptionAttribute item = (CharacterCreationOptionAttribute)option.Attribute;
+                <button type="button" @onclick="() => selected = option.ImplementationType">
+                    <Icon Type="@item.IconType"/>
+                    <span>@item.Name</span>
+                    <Icon Type="@IconType.Outline.Right"/>
+                </button>
+            }
+        </div>
+    </Modal>
+}
+<ErrorWindowUI @bind-Value="@error"/>
+
+@code {
+    [Parameter] public EventCallback OnCreated { get; set; }
+
+    public void Open()
+    {
+        options = GetOptions();
+        if (options.Count == 1) selected = options[0].ImplementationType;
+        StateHasChanged();
+    }
+
+    public void Dispose() => Extensions.RegistrationsChanged -= OnRegistrationsChanged;
+
+    IReadOnlyList<ExtensionRegistration> options = [];
+    Type? selected;
+    Exception? error;
+    Dictionary<string, object> parameters = null!;
+
+    protected override void OnInitialized()
+    {
+        parameters = new() {
+            [nameof(CharacterCreationOption.OnClose)] = EventCallback.Factory.Create<CharacterCreationRequest?>(this, OnCloseAsync)
+        };
+        Extensions.RegistrationsChanged += OnRegistrationsChanged;
+    }
+
+    IReadOnlyList<ExtensionRegistration> GetOptions() => Extensions.GetEnabledRegistrations<CharacterCreationOptionAttribute>()
+        .OrderByDescending(item => ((CharacterCreationOptionAttribute)item.Attribute).Order).ToArray();
+
+    void OnRegistrationsChanged() => _ = InvokeAsync(() => {
+        if (options.Count == 0) return;
+        options = GetOptions();
+        if (selected != null && options.All(item => item.ImplementationType != selected)) Close();
+        StateHasChanged();
+    });
+
+    void Close()
+    {
+        selected = null;
+        options = [];
+    }
+
+    void OnError(Exception exception)
+    {
+        Close();
+        error = exception;
+    }
+
+    async Task OnCloseAsync(CharacterCreationRequest? request)
+    {
+        if (request == null)
+        {
+            Close();
+            return;
+        }
+        try
+        {
+            Character character = await ClientDataStore.CreateCharacterAsync(request);
+            Close();
+            await OnCreated.InvokeAsync();
+            Navigation.NavigateTo($"/agent/{Uri.EscapeDataString(character.Name)}");
+        }
+        catch (Exception exception)
+        {
+            error = exception;
+        }
+    }
+}

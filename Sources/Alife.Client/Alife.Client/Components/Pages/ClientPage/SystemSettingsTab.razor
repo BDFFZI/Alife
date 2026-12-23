@@ -1,0 +1,320 @@
+@namespace Alife.Client.Components.Pages.SystemManagement
+@attribute [SystemMenu("系统配置","home",60)]
+@inject INotificationService NotificationService
+@inject IAlifeClient AlifeClient
+@inject IAlifeApplication AlifeApplication
+@inject AlifeClientConfig AlifeClientConfig
+@inject ExtensionSystem ExtensionSystem
+@implements IDisposable
+
+<div class="alife-page">
+    <div class="settings-columns">
+        <div class="settings-stack">
+            <section class="alife-panel settings-switches">
+                <h3><Icon Type="@IconType.Outline.Setting"/> 常规</h3>
+                @foreach (ExtensionRegistration item in settingsItems)
+                {
+                    <PluginErrorBoundary @key="@item.ImplementationType">
+                        <ChildContent>
+                            <DynamicComponent Type="@item.ImplementationType"/>
+                        </ChildContent>
+                        <ErrorContent Context="ex">
+                            <PluginErrorPanel Value="ex"/>
+                        </ErrorContent>
+                    </PluginErrorBoundary>
+                }
+            </section>
+            <section class="alife-panel">
+                <h3><Icon Type="@IconType.Outline.FolderOpen"/> 文件目录</h3>
+                <p class="alife-hint">目录变更将在重启后生效。</p>
+                <div class="alife-field">
+                    <div class="alife-field-head"><span class="alife-field-title">数据存储目录</span></div>
+                    <div class="alife-field-row">
+                        <Input @bind-Value="storageFolderPath" Style="flex: 1;" ReadOnly/>
+                        <Button Icon="@IconType.Outline.FolderOpen" OnClick="@PickStorageFolderAsync"></Button>
+                    </div>
+                    <span class="alife-hint">保存角色资料、头像和对话记录。</span>
+                </div>
+
+                <div class="alife-field">
+                    <div class="alife-field-head"><span class="alife-field-title">运行时目录</span></div>
+                    <div class="alife-field-row">
+                        <Input @bind-Value="runtimeFolderPath" Style="flex: 1;" ReadOnly/>
+                        <Button Icon="@IconType.Outline.FolderOpen" OnClick="@PickRuntimeFolderAsync"></Button>
+                    </div>
+                    <span class="alife-hint">保存浏览器缓存和插件运行环境。</span>
+                </div>
+
+                <div class="alife-field">
+                    <div class="alife-field-head"><span class="alife-field-title">临时目录</span></div>
+                    <div class="alife-field-row">
+                        <Input @bind-Value="tempFolderPath" Style="flex: 1;" ReadOnly/>
+                        <Button Icon="@IconType.Outline.FolderOpen" OnClick="@PickTempFolderAsync"></Button>
+                    </div>
+                    <span class="alife-hint">启动时会清空此目录，请选择专用的空目录。</span>
+                </div>
+            </section>
+        </div>
+        <div class="settings-stack">
+            <section class="alife-panel settings-switches">
+                <h3><Icon Type="@IconType.Outline.Poweroff"/> 启动配置</h3>
+                <p class="alife-hint">修改后重启客户端生效。</p>
+                <div>
+                    <div class="alife-field-head">
+                        <span class="alife-field-title">拉取云端信息</span>
+                        <Switch Checked="@AlifeClientConfig.FetchOnlineInfo" CheckedChanged="OnFetchOnlineInfoChanged"/>
+                    </div>
+                    <span class="alife-hint">检查版本并获取插件清单，部分旧插件需要它来解析依赖。</span>
+                </div>
+
+                <div>
+                    <div class="alife-field-head">
+                        <span class="alife-field-title">加载本地插件</span>
+                        <Switch Checked="@AlifeClientConfig.LoadLocalPlugins" CheckedChanged="OnLoadLocalPluginsChanged"/>
+                    </div>
+                    <span class="alife-hint">启动时加载插件目录里的功能。</span>
+                </div>
+
+                <div>
+                    <div class="alife-field-head">
+                        <span class="alife-field-title">检查插件环境</span>
+                        <Switch Checked="@AlifeClientConfig.EnsureEnvironment"
+                                CheckedChanged="OnEnsureEnvironmentChanged"
+                                Disabled="@(!AlifeClientConfig.LoadLocalPlugins)"/>
+                    </div>
+                    <span class="alife-hint">启动时补全缺失的依赖，可能稍慢。也可在插件环境页手动同步。</span>
+                </div>
+
+                <div>
+                    <div class="alife-field-head">
+                        <span class="alife-field-title">启用 MCP 服务</span>
+                        <Switch Checked="@AlifeClientConfig.McpServer" CheckedChanged="OnMcpServerChanged"/>
+                    </div>
+                    <span class="alife-hint">允许外部程序调用 Alife 的系统能力。</span>
+                </div>
+
+                <div>
+                    <div class="alife-field-head">
+                        <span class="alife-field-title">MCP 服务端口</span>
+                        <AntDesign.InputNumber TValue="int" Value="@AlifeClientConfig.McpServerPort"
+                                               ValueChanged="OnMcpServerPortChanged"
+                                               Min="1" Max="65535"
+                                               Disabled="@(AlifeClientConfig.McpServer == false)"
+                                               Style="width: 120px;"/>
+                    </div>
+                    <span class="alife-hint">修改后，请同步更新外部程序的连接端口。</span>
+                </div>
+            </section>
+            <section class="alife-panel">
+                <h3><Icon Type="@IconType.Outline.InfoCircle"/> 版本信息</h3>
+                <Descriptions Column="1" Size="@DescriptionsSize.Small" Bordered>
+                    <DescriptionsItem Title="当前版本">
+                        <Text Code Style="font-size: 12px;">v@(ClientUpgrade.CurrentVersion)</Text>
+                    </DescriptionsItem>
+                    @if (ClientUpgrade.NewVersion != null)
+                    {
+                        <DescriptionsItem Title="最新版本">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <Text Code Style="font-size: 12px; color: var(--alife-success);">v@(ClientUpgrade.NewVersion.Version)</Text>
+                                @if (isUpgradeDownloading)
+                                {
+                                    <Progress Percent="@upgradeDownloadProgress" Status="ProgressStatus.Active"
+                                              Style="flex: 1;"></Progress>
+                                }
+                                else
+                                {
+                                    <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="@StartClientUpdate">立即升级
+                                    </Button>
+                                }
+                            </div>
+                        </DescriptionsItem>
+                    }
+                </Descriptions>
+                <div style="margin-top: 8px;">
+                    @if (isUpgradeChecking)
+                    {
+                        <span class="alife-hint">正在检查更新...</span>
+                    }
+                    else if (ClientUpgrade.NewVersion == null)
+                    {
+                        <Button Size="@ButtonSize.Small" OnClick="@CheckClientUpdate">检查更新</Button>
+                    }
+                </div>
+            </section>
+        </div>
+    </div>
+</div>
+
+<style>
+    .settings-columns {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+        gap: 20px;
+        max-width: 1240px;
+        margin: auto;
+    }
+    .settings-stack { min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+    .settings-stack h3 { margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--alife-primary-text); }
+    .settings-stack h3 .anticon { margin-right: 6px; }
+    .settings-stack .alife-field { margin: 16px 0 0; }
+    .settings-stack .alife-hint { display: block; margin: 4px 0 0; }
+    .settings-switches:has(> h3:only-child) { display: none; }
+    .settings-switches > div { padding-top: 14px; margin: 0 !important; }
+    .settings-switches > div ~ div { border-top: 1px solid var(--alife-split); margin-top: 14px !important; }
+    .settings-switches .alife-field-head { justify-content: space-between; }
+</style>
+
+@code {
+    public void Dispose() => ExtensionSystem.RegistrationsChanged -= OnRegistrationsChanged;
+
+    IReadOnlyList<ExtensionRegistration> settingsItems = [];
+    bool isUpgradeChecking;
+    bool isUpgradeDownloading;
+    int upgradeDownloadProgress;
+
+    //路径配置
+    string storageFolderPath = AlifePath.StorageFolderPath;
+    string runtimeFolderPath = AlifePath.RuntimeFolderPath;
+    string tempFolderPath = AlifePath.TempFolderPath;
+
+    protected override void OnInitialized()
+    {
+        ExtensionSystem.RegistrationsChanged += OnRegistrationsChanged;
+        RefreshSettingsItems();
+    }
+
+    void OnRegistrationsChanged() => InvokeAsync(() => {
+        RefreshSettingsItems();
+        StateHasChanged();
+    });
+
+    void RefreshSettingsItems()
+    {
+        settingsItems = ExtensionSystem.GetEnabledRegistrations<SettingsItemAttribute>()
+            .OrderByDescending(item => ((SettingsItemAttribute)item.Attribute).Order)
+            .ThenBy(item => item.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    void OnFetchOnlineInfoChanged(bool value)
+    {
+        AlifeClientConfig.FetchOnlineInfo = value;
+        SaveStartupConfig();
+    }
+    void OnLoadLocalPluginsChanged(bool value)
+    {
+        AlifeClientConfig.LoadLocalPlugins = value;
+        SaveStartupConfig();
+    }
+    void OnEnsureEnvironmentChanged(bool value)
+    {
+        AlifeClientConfig.EnsureEnvironment = value;
+        SaveStartupConfig();
+    }
+    void OnMcpServerChanged(bool value)
+    {
+        AlifeClientConfig.McpServer = value;
+        SaveStartupConfig();
+    }
+    void OnMcpServerPortChanged(int value)
+    {
+        AlifeClientConfig.McpServerPort = value;
+        SaveStartupConfig();
+    }
+    void SaveStartupConfig()
+    {
+        AlifeClientConfig.Save();
+        _ = NotificationService.Success(new NotificationConfig { Message = "启动配置已保存！重启后生效喵~" });
+    }
+
+    async Task CheckClientUpdate()
+    {
+        isUpgradeChecking = true;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            await ClientUpgrade.FetchNewVersion();
+            if (ClientUpgrade.NewVersion == null)
+                _ = NotificationService.Success(new NotificationConfig { Message = "当前已是最新版本。" });
+        }
+        catch (Exception e)
+        {
+            await NotificationService.Error(new NotificationConfig {
+                NotificationType = NotificationType.Error,
+                Message = "检查更新失败。",
+            });
+            AlifeLog.LogError("客户端更新检测失败：" + e);
+        }
+        finally
+        {
+            isUpgradeChecking = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+    async Task StartClientUpdate()
+    {
+        isUpgradeDownloading = true;
+        await InvokeAsync(StateHasChanged);
+
+        try
+        {
+            await ClientUpgrade.InstallNewVersion(AlifeClient, progress => {
+                upgradeDownloadProgress = progress;
+                InvokeAsync(StateHasChanged);
+            });
+        }
+        catch (Exception error)
+        {
+            AlifeLog.LogError("客户端更新失败：" + error);
+            await NotificationService.Error(new NotificationConfig { Message = error.Message });
+        }
+        finally
+        {
+            isUpgradeDownloading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    async Task PickStorageFolderAsync()
+    {
+        string? result = await PickFolderAsync();
+        if (string.IsNullOrWhiteSpace(result) is false)
+        {
+            storageFolderPath = result;
+            AlifeClient.SetStorageFolderPath(storageFolderPath);
+            _ = NotificationService.Success(new NotificationConfig { Message = "存储路径已保存！重启后生效喵~" });
+        }
+    }
+    async Task PickRuntimeFolderAsync()
+    {
+        string? result = await PickFolderAsync();
+        if (string.IsNullOrWhiteSpace(result) is false)
+        {
+            runtimeFolderPath = result;
+            AlifeClient.SetRuntimeFolderPath(runtimeFolderPath);
+            _ = NotificationService.Success(new NotificationConfig { Message = "运行时目录已保存！重启后生效喵~" });
+        }
+    }
+    async Task PickTempFolderAsync()
+    {
+        string? result = await PickFolderAsync();
+        if (string.IsNullOrWhiteSpace(result) is false)
+        {
+            tempFolderPath = result;
+            AlifeClient.SetTempFolderPath(tempFolderPath);
+            _ = NotificationService.Success(new NotificationConfig { Message = "临时目录已保存！重启后生效喵~" });
+        }
+    }
+    async Task<string?> PickFolderAsync()
+    {
+        try
+        {
+            return await AlifeApplication.SelectFolderAsync();
+        }
+        catch (Exception error)
+        {
+            await NotificationService.Error(new NotificationConfig { Message = error.Message });
+            return null;
+        }
+    }
+}

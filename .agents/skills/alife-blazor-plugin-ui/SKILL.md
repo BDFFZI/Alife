@@ -21,26 +21,21 @@ description: 在 Alife 项目中开发或调试插件前端界面（Blazor Hybri
 
 ## 1. 环境准备：先让自己能"看见"和"操作"
 
-### 1.1 以调试端口启动客户端
+按仓库根目录 `AGENTS.md` §9.0–§9.3 执行。先记录现有客户端的 PID 和路径。组件或窗口可独立驱动时优先用隔离测试工程，涉及插件发现、宿主导航或热重载时使用隔离客户端副本。以下端口均为示例，使用前核对目标实例。
 
-WebView2 默认不开远程调试。启动前设置环境变量：
+### 1.1 以调试端口启动隔离客户端
 
-```powershell
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-Start-Process -FilePath "dotnet" -ArgumentList @('run','--project','Sources\Alife.Client\Alife.Client.Windows\Alife.Client.Windows.csproj') -WorkingDirectory "C:\Users\13309\Desktop\Alife"
-```
-
-验证：
+按 `AGENTS.md` §9.2 启动隔离副本，核对 `$testProcess.Id` 和可执行文件路径。用启动时选定的 `$testCdpPort` 列出候选页面。
 
 ```powershell
-Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/list" -TimeoutSec 5 | Select-Object type, url
+(Invoke-RestMethod -Uri "http://127.0.0.1:$testCdpPort/json/list" -TimeoutSec 5) | Select-Object id, type, title, url
 ```
 
-**注意**：`Start-Job`/前台调用启动的进程会随 PowerShell 会话结束被杀掉；要用 `Start-Process` 让它独立存活。
+用 §4 的脚本按页面 `id` 只读检查测试角色或其他独有标记，确认后再交互。窗口重建后重新核对页面。
 
 ### 1.2 MCP（改数据、重载插件）
 
-客户端自身就是一个 MCP 服务（默认 `http://127.0.0.1:18765/mcp`，Streamable HTTP，工具定义见 `Alife.Application\AlifeMcpTools.cs`），共 30 个业务工具。常用：
+客户端提供 MCP 服务（默认 `http://127.0.0.1:18765/mcp`，Streamable HTTP，工具定义见 `Alife.Application\AlifeMcpTools.cs`）。以目标实例的 `tools/list` 为准。
 
 | 工具 | 用途 |
 |---|---|
@@ -53,10 +48,11 @@ Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/list" -TimeoutSec 5 | Select-
 
 **它只能动业务，动不了界面**：没有截图、没有点击、读不到 DOM，看渲染效果仍然得靠 1.1 的调试端口。
 
-**连接失败的两种情况**：① 客户端没启动；② 客户端刚启动还没监听。别按秒数盲等，轮询端口即可：
+连接前确认副本已启用 MCP，`$testMcpPort` 取副本配置的 `McpServerPort`。只有 PID 与本次启动的测试实例一致时才继续。
 
 ```powershell
-while (-not (Get-NetTCPConnection -LocalPort 18765 -State Listen -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
+$listener = Get-NetTCPConnection -LocalPort $testMcpPort -State Listen -ErrorAction Stop
+if ($listener.OwningProcess -ne $testProcess.Id) { throw 'MCP 端口不属于本次测试实例' }
 ```
 
 ---
@@ -64,29 +60,24 @@ while (-not (Get-NetTCPConnection -LocalPort 18765 -State Listen -ErrorAction Si
 ## 2. 开发循环（照这个顺序走，别跳步）
 
 ```
-改代码
+复现问题，改代码，运行相关单元测试
   ↓
 dotnet build <插件 csproj>            ← 必须 0 error
   ↓
-MCP: reload_plugin                    ← 有时要调用两次（见 2.1）
+独立测试工程加载本次代码，或在隔离客户端用 MCP reload_plugin
   ↓
-导航离开再回来（/welcome → /system → 点击插件标签页）
+实际触发交互，检查正常、异常和恢复路径
   ↓
 验证：截图看 + DOM 断言 + 服务层断言   ← 三者都要
+  ↓
+如需主实例生效，按 AGENTS.md §9.0 定向重载并核对结果
 ```
 
 ### 2.1 热重载偶发加载旧 DLL（必踩坑）
 
 **症状**：代码改了、build 也过了、页面却像没生效（某个改动"消失"了）。
 
-**原因**：应用把插件源码编到 `Runtime\CompiledPlugins\<插件>.dll` 并优先加载它；这份缓存只在客户端大版本变化或点「重新编译所有插件」时清空，`dotnet build` 插件工程不会让它失效。热重载本身也可能再拿一次旧程序集。
-
-**识别与处理**：
-1. 先在 DOM 里断言"新加的元素/类名/文本"是否存在；
-2. 不存在 → 先在「系统管理 → 插件环境」点「重新编译所有插件」（或删掉 `CompiledPlugins\*.dll`）再 `reload_plugin`，然后重新导航；
-3. 还不行 → 重启客户端。
-
-真实案例：一次 UI 改动后「思考」这个分类从排行里消失，排查半小时发现服务层输出正常，是插件加载了上一版 DLL；干净重载后立刻恢复正常。**结论：改动"没生效"时，先怀疑重载，不要先怀疑逻辑。**
+`dotnet build` 不会刷新运行时插件 DLL。按 `AGENTS.md` §9.1 核对实例和生成文件，定向重载目标插件后重新进入页面。检查日志、DOM 和交互结果。不要为了排查测试问题清空主实例缓存或重启用户客户端。
 
 ---
 
@@ -160,14 +151,15 @@ AntDesign 控件仍然推荐用它的回调参数（省得和组件内部的事�
 
 ## 4. 调试工具链（可直接复用的脚本）
 
-放在任意临时目录，`$Port` 默认 9222。核心就三件事：**执行 JS、截图、发真实鼠标事件**。
+脚本放在仓库外的临时目录。显式传入 `-Port` 和 `-PageId`，只对 §1.1 核实过的页面执行 JS、截图或发送鼠标事件。
 
 ### 4.1 执行 JS 并取回结果（最常用）
 
 ```powershell
-param([Parameter(Mandatory=$true)][string]$Expression, [int]$Port = 9222)
+param([Parameter(Mandatory)][string]$Expression, [Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$PageId)
 $targets = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/list" -TimeoutSec 5
-$page = $targets | Where-Object { $_.type -eq "page" } | Select-Object -First 1
+$page = $targets | Where-Object { $_.type -eq "page" -and $_.id -eq $PageId }
+if ($null -eq $page) { throw '未找到指定的测试页面' }
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()
 $ws.ConnectAsync([Uri]$page.webSocketDebuggerUrl, [System.Threading.CancellationToken]::None).Wait(15000) | Out-Null
 # 发送 {"id":1,"method":"Runtime.evaluate","params":{"expression":"...","returnByValue":true}}
@@ -343,8 +335,9 @@ Android WebView 会把触摸手势分给页面滚动。拖拽区域没有明确�
 ```
 [ ] dotnet build 0 error，且没有新增 warning（CS9113/CS8602 都要清）
 [ ] 服务层断言全绿
-[ ] 改过插件源码 → 点过「重新编译所有插件」（或删 `CompiledPlugins\*.dll`）后才开始验证
-[ ] 干净 reload 后，DOM 断言确认新元素存在（排除"加载了旧 DLL"）
+[ ] 相关测试已运行，隔离环境加载了本次改动，已按真实路径验证 UI
+[ ] 涉及运行时加载时，已验证插件注册、目标页面和实际交互
+[ ] 测试窗口和进程已释放，用户主实例保持原有状态，交付时注明模拟范围和未验证项
 [ ] 截图确认排版：无横向溢出、无被遮挡、对齐正确
 [ ] 明、暗两种主题各截图一次，没有写死的颜色残留
 [ ] 窗口最大化 / 缩窄各看一次（max-width、换行）
@@ -355,7 +348,7 @@ Android WebView 会把触摸手势分给页面滚动。拖拽区域没有明确�
 [ ] 拖到屏幕边缘后松开，再次拖拽可以立即反向移动，没有死区
 [ ] 语音/快捷文本写入输入框时不会自动聚焦、弹键盘或抢走当前交互
 [ ] 页面上的数字能互相解释（总额 = 各分类之和）
-[ ] 拿真实数据（不只造的数据）跑一遍守恒校验：每个维度都要覆盖整条消息
+[ ] 在隔离环境用有代表性的样例或经授权的脱敏副本跑守恒校验，每个维度都要覆盖整条消息
 [ ] 分组/分类按"框架自己的语法"来分（如 `时间`、`源(...)` 是框架加的前缀），不要硬编码名字清单
 [ ] 写进 record 的文案字段确认接到了模板上（出现过 `RankGroup.Sub` 没人渲染：看着有副标题，其实写的是另一句死文案）
 [ ] 文案里没有未解释的百分比/阈值
@@ -368,10 +361,11 @@ Android WebView 会把触摸手势分给页面滚动。拖拽区域没有明确�
 
 ```powershell
 # tools/cdp.ps1 —— 执行 JS 并回传结果
-param([Parameter(Mandatory=$true)][string]$Expression, [int]$Port = 9222, [int]$TimeoutMs = 20000)
+param([Parameter(Mandatory)][string]$Expression, [Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$PageId, [int]$TimeoutMs = 20000)
 $ErrorActionPreference = "Stop"
 $targets = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/list" -TimeoutSec 5
-$page = $targets | Where-Object { $_.type -eq "page" } | Select-Object -First 1
+$page = $targets | Where-Object { $_.type -eq "page" -and $_.id -eq $PageId }
+if ($null -eq $page) { throw '未找到指定的测试页面' }
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()
 $ct = [System.Threading.CancellationToken]::None
 $ws.ConnectAsync([Uri]$page.webSocketDebuggerUrl, $ct).Wait($TimeoutMs) | Out-Null

@@ -1,7 +1,6 @@
 @inject PluginSystem PluginSystem
-@inject INotificationService NotificationService
 
-<ErrorWindowUI @bind-Value="@operException"/>
+<PluginOperationUI @ref="operation"/>
 
 <div style="display: flex; flex-direction: column; height: 100%;">
     @if (CartItems.Count == 0)
@@ -11,15 +10,15 @@
             <div style="font-size: 48px; margin-bottom: 16px;">
                 <WrenchIcon MarginRight="0"/>
             </div>
-            <AntDesign.Text Style="font-size: 14px; margin-bottom: 8px;">暂无插件操作</AntDesign.Text>
+            <AntDesign.Text Style="font-size: 14px; margin-bottom: 8px;">还没选择插件</AntDesign.Text>
             <AntDesign.Text Type="@TextElementType.Secondary" Style="font-size: 12px;">
-                点击插件卡片上的小推车按钮添加插件
+                点击插件卡片左下角的加号，选择要处理的插件。
             </AntDesign.Text>
         </div>
     }
     else
     {
-        <div style="flex: 1; overflow-y: auto; padding: 12px 0;">
+        <div class="market-cart" style="flex: 1; overflow-y: auto; padding: 12px 0;">
             @foreach (var item in CartItems.ToList())
             {
                 bool isInstalled = PluginSystem.IsInstalled(item.Id);
@@ -29,10 +28,7 @@
 
                 <div
                     style="display: flex; align-items: center; gap: 12px; padding: 12px; border-bottom: 1px solid var(--alife-border);">
-                    <div
-                        style="flex-shrink: 0; width: 32px; height: 32px; background: var(--alife-primary-bg); border-radius: 8px; display: flex; align-items: center; justify-content: center;">
-                        <Icon Type="@IconType.Outline.Appstore" Style="font-size: 14px; color: var(--alife-primary);"/>
-                    </div>
+                    <PluginGlyphUI Package="@item"/>
                     <div style="flex: 1; min-width: 0;">
                         <div
                             style="font-size: 13px; font-weight: 600; color: var(--alife-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">@item.Name</div>
@@ -85,8 +81,8 @@
     [Parameter] public EventCallback<List<PluginPackage>> CartItemsChanged { get; set; }
     [Parameter] public EventCallback OnOperationComplete { get; set; }
 
-    bool isOperating;
-    Exception? operException;
+    PluginOperationUI operation = null!;
+    bool isOperating => operation?.IsRunning == true;
 
     int InstallableCount => CartItems.Count;
     int UninstallableCount => CartItems.Count(p => PluginSystem.IsInstalled(p.Id));
@@ -105,61 +101,20 @@
 
     async Task InstallSelected()
     {
-        var toInstall = CartItems
-            .Select(p => new KeyValuePair<PluginPackage, string>(p, PluginSystem.GetLatestVersion(p) ?? ""))
-            .Where(x => !string.IsNullOrEmpty(x.Value))
-            .ToList();
-
-        if (toInstall.Count == 0) return;
-
-        isOperating = true;
-        StateHasChanged();
-
-        try
-        {
-            await Task.Run(() => PluginSystem.InstallPlugins(toInstall));
-            _ = NotificationService.Success(new NotificationConfig { Message = $"成功安装/升级 {toInstall.Count} 个插件" });
-            CartItems.Clear();
-            await CartItemsChanged.InvokeAsync(CartItems);
-            await OnOperationComplete.InvokeAsync();
-        }
-        catch (Exception ex)
-        {
-            operException = ex;
-        }
-
-        isOperating = false;
-        StateHasChanged();
+        if (await operation.InstallLatestAsync(CartItems) > 0)
+            await CompleteAsync();
     }
 
     async Task UninstallSelected()
     {
-        var toUninstall = CartItems
-            .Where(p => PluginSystem.IsInstalled(p.Id))
-            .ToList();
-
-        if (toUninstall.Count == 0) return;
-
-        isOperating = true;
-        StateHasChanged();
-
-        try
-        {
-            await Task.Run(() => PluginSystem.UninstallPlugins(toUninstall));
-            _ = NotificationService.Success(new NotificationConfig { Message = $"成功卸载 {toUninstall.Count} 个插件" });
-            CartItems.Clear();
-            await CartItemsChanged.InvokeAsync(CartItems);
-            await OnOperationComplete.InvokeAsync();
-        }
-        catch (Exception ex)
-        {
-            operException = ex;
-        }
-        finally
-        {
-            isOperating = false;
-            StateHasChanged();
-        }
+        List<PluginPackage> installed = CartItems.Where(item => PluginSystem.IsInstalled(item.Id)).ToList();
+        if (installed.Count > 0 && await operation.UninstallAsync(installed))
+            await CompleteAsync();
     }
 
+    async Task CompleteAsync()
+    {
+        await ClearCart();
+        await OnOperationComplete.InvokeAsync();
+    }
 }

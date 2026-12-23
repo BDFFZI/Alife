@@ -15,9 +15,17 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
 {
     public async Task WaitToLoadedAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
+        const int toolbarHeight = 56;
+        Size screen = alifeApplication.GetScreenSize();
+        float dpi = alifeApplication.GetDpiScale();
+        int width = (int)(screen.Width / dpi);
+        int siteWidth = Math.Min(480, width);
+        int siteHeight = Math.Min(640, (int)(screen.Height / dpi) - toolbarHeight);
         siteWindow = await alifeApplication.CreateWindowAsync(new AlifeWindowOptions {
             Title = "Alife Browser",
+            UserAgent = BrowserHostFactory.DesktopUserAgent,
             Url = "about:blank",
+            Bounds = new Rectangle((width - siteWidth) / 2, toolbarHeight, siteWidth, siteHeight),
         });
         await siteWindow.Launch();
         await siteWindow.HideAsync();
@@ -28,7 +36,7 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
         toolbarWindow = await alifeApplication.CreateWindowAsync(new AlifeWindowOptions {
             Title = "Alife Browser Toolbar",
             Url = new Uri(toolbarPath).AbsoluteUri,
-            Bounds = ToolbarBounds(),
+            Bounds = new Rectangle(0, 0, width, toolbarHeight),
             TopMost = true,
             Resizable = false,
         });
@@ -44,7 +52,6 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
         await ShowWindowsAsync();
         await NavigateSiteAsync(url);
         await WaitForDocumentReadyAsync(cancellationToken);
-        await PushHrefAsync();
         return new NavigateResult { Success = true, StatusCode = 0 };
     }
     public async Task WaitForStableAsync(CancellationToken cancellationToken)
@@ -99,11 +106,9 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
         switch (action) {
             case "back":
                 await RunSiteScriptAsync("history.back()");
-                await RefreshHrefAsync();
                 break;
             case "forward":
                 await RunSiteScriptAsync("history.forward()");
-                await RefreshHrefAsync();
                 break;
             case "reload":
                 await RunSiteScriptAsync("location.reload()");
@@ -112,15 +117,13 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
                 string text = document.RootElement.TryGetProperty("url", out JsonElement urlProperty)
                     ? urlProperty.GetString() ?? "" : "";
                 string? target = NormalizeUserUrl(text);
-                if (target != null) {
+                if (target != null)
                     await NavigateSiteAsync(target);
-                    await RefreshHrefAsync();
-                }
                 break;
             case "close":
                 await HideWindowsAsync();
                 break;
-            case "request_url":
+            case "request_url" when windowVisible:
                 await PushHrefAsync();
                 break;
         }
@@ -158,16 +161,9 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
 
     async Task PushHrefAsync()
     {
-        if (toolbarWindow == null)
-            return;
         string? raw = await siteWindow!.ExecuteScriptAsync("location.href");
-        await toolbarWindow.PostMessageAsync(JsonSerializer.Serialize(new { href = Decode(raw ?? "") }));
-    }
-    async Task RefreshHrefAsync()
-    {
-        await Task.Delay(400);
-        await WaitForDocumentReadyAsync(CancellationToken.None);
-        await PushHrefAsync();
+        if (raw != null && raw != "null")
+            await toolbarWindow!.PostMessageAsync("{\"href\":" + raw + "}");
     }
 
     static string? NormalizeUserUrl(string text)
@@ -180,13 +176,6 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
         if (Uri.TryCreate("https://" + url, UriKind.Absolute, out uri))
             return uri.Scheme is "http" or "https" ? uri.AbsoluteUri : null;
         return null;
-    }
-
-    Rectangle ToolbarBounds()
-    {
-        float dpi = alifeApplication.GetDpiScale();
-        var screen = alifeApplication.GetScreenSize();
-        return new Rectangle(0, 0, (int)(screen.Width / dpi), 56);
     }
 
     async Task WaitForDocumentReadyAsync(CancellationToken cancellationToken)

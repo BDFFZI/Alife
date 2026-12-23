@@ -5,7 +5,7 @@ namespace Alife.Framework;
 
 public static class AlifePluginSystem
 {
-    public static void AddAlifePluginSystem<TCSharpCompiler>(this IServiceCollection services)
+    public static void AddAlifePluginSystem<TCSharpCompiler>(this IServiceCollection services, bool headless = false)
         where TCSharpCompiler : CSharpCompiler
     {
         services.AddSingletonChain<CSharpCompiler, TCSharpCompiler>();
@@ -14,7 +14,7 @@ public static class AlifePluginSystem
             GetPluginCompliedDirectory(),
             provider.GetServices<IEnvironmentInstaller>().ToDictionary(installer => installer.EnvironmentName),
             provider.GetRequiredService<CSharpCompiler>()
-        ));
+        ) { Headless = headless });
         services.AddSingleton<PluginMarket>(provider => new(
             provider.GetRequiredService<PluginContext>(),
             new ZipPluginProvider("https://github.com/BDFFZI/Alife.PluginMarket/archive/refs/heads/main.zip"),

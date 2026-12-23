@@ -1,0 +1,10 @@
+{
+  "Version": "5.0.0",
+  "Dependencies": { "Alife.Function.Speech": ">=5.2.0" },
+  "Environments": {
+    "nuget": {
+      "Microsoft.ML.OnnxRuntime.Managed": ">=1.27.0",
+      "org.k2fsa.sherpa.onnx": ">=1.13.5"
+    }
+  }
+}

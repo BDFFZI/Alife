@@ -20,8 +20,8 @@ namespace Alife.Function.GameCompanion;
 /// 监控循环持续采样各数据项：全部采样项数据有效且数值变动时向 AI 上报新值。
 /// 图形化配置通过模块页启动的 Electron 编辑器完成。
 /// </summary>
-[Module("游戏陪玩",
-    "基于视觉与音频采集的通用游戏陪玩系统：为不同游戏配置数据采集目标，数据有效且有变化时实时感知并汇报给 AI。可加入 Alife 官方群获取他人捏好的游戏陪玩配置。",
+[Module("通用游戏陪玩",
+    "基于视觉与音频采集的通用游戏陪玩系统，是市面上大部分陪玩的根本构成，因此理论可以用来陪玩各种游戏。",
     defaultCategory: "Alife 官方/创意娱乐")]
 public class GameCompanionModule(
     XmlFunctionCaller functionService,
@@ -113,7 +113,7 @@ public class GameCompanionModule(
                 .FirstOrDefault(g => string.Equals(g.GameName, gameName, StringComparison.OrdinalIgnoreCase));
             if (game == null)
             {
-                interactor.Poke($"未找到「{gameName}」的陪玩配置。请先在陪玩配置编辑器中配置该游戏。");
+                interactor.Poke($"未找到「{gameName}」的本地陪玩配置。请先从陪玩菜单下载或新建配置。");
                 return Task.CompletedTask;
             }
             if (game.Collectors.Any(c => c.IsEnable) == false)
@@ -230,13 +230,15 @@ public class GameCompanionModule(
         // 订阅插件 ALC 卸载事件：重载/卸载插件时旧实例不会被 OnDestroy 逐一回收，
         // 受影响靠 Unloading 兜底——同步停止监控并释放编辑器/浮窗，避免残留"陪玩中"状态
         SubscribeAlcUnloading();
+        GameCompanionMarket market = new(Store);
 
         // 编辑器统一读写全局陪玩配置目录（每游戏一个 JSON + config.json）
         editorController = new GameCompanionEditorController(
             logger,
             alifeApplication,
             pluginSystem,
-            Store.RootDirectory,
+            market,
+            Store,
             Character?.Name ?? "",
             readConfigJson: () => {
                 // 编辑器读取：GameName 由 Store 注入（配置内不存），
@@ -269,7 +271,8 @@ public class GameCompanionModule(
                 }
                 // 编辑器为全量权威来源：清理本次未保存(重命名/删除)的旧文件
                 Store.SyncRemoved(savedNames);
-            });
+                market.RemoveMissingVersions(savedNames);
+            }) { StartGame = StartCompanion };
         editorController.TogglePaused = () => {
             lock (monitorLock)
             {
@@ -280,8 +283,6 @@ public class GameCompanionModule(
                 interactor.Poke(next ? "陪玩监控已暂停。" : "陪玩监控已恢复。");
             }
         };
-        editorController.GetGamesList = () => Store.ListGames();
-        editorController.StartGame = StartCompanion;
         editorController.StopGame = () => StopCompanion();
         editorController.ToggleCollector = SetCollectorEnabled;
 
@@ -312,7 +313,11 @@ public class GameCompanionModule(
     {
         GameMonitor? monitor;
         lock (monitorLock)
+        {
+            if (activeMonitor?.State == MonitorState.Stopped)
+                activeMonitor = null;
             monitor = activeMonitor;
+        }
         if (monitor == null)
             return Task.CompletedTask;
 
@@ -411,7 +416,7 @@ public class GameCompanionModule(
         Store.SaveGame(game);
         logger.LogInformation("[陪玩开关] {Game}::{Name} → {Enable}", gameName, collectName, enable);
     }
-    
+
     // 订阅插件 ALC 卸载：插件重载/卸载必然卸载旧 ALC，这里兜底回收（正常 OnDestroy 也会执行，互不冲突）
     void SubscribeAlcUnloading()
     {

@@ -148,6 +148,8 @@ Get-ChildItem "C:\Users\13309\Desktop\Alife\sources\Alife.Function" -Directory |
 | Alife.Function.Auditory.SenseVoice | AIModelUtility, Auditory |
 | Alife.Function.Browser | FunctionCaller |
 | Alife.Function.DeskPet | FunctionCaller, MessageFilter |
+| Alife.Function.DeskPet.Live2D | DeskPet >=5.4.0, Speech |
+| Alife.Function.DeskPet.Video | DeskPet >=5.4.0 |
 | Alife.Function.Developer | FunctionCaller |
 | Alife.Function.Execution | FunctionCaller |
 | Alife.Function.FileService | FunctionCaller |
@@ -263,7 +265,7 @@ Get-ChildItem "$sharedPlugins\{插件ID}" | ForEach-Object { Write-Host $_.Name 
 
 `plugins.ps1` 的输出本身就已经是纯源码（`*.cs` 排除 `obj`、生成的 `*_razor.g.cs`、`manifest.json`、`Resources/`），构建产物都落在 `.build-validation\Publish-PluginBuild`，正常情况下不需要手工清理。但仍要**逐包验证**，见下方脚本。
 
-**DeskPet 说明**：DeskPet 现为纯 Blazor 插件（UI 是 `DeskPetServiceUI.razor` / `Live2DDeskPetUI.razor`）；`Alife.DeskPet.Protocol` 独立项目已从 slnx 移除，协议代码收进插件目录 `Live2DDeskPet\Protocol`，直接打包源码即可，无需任何特殊 DLL 处理。
+**DeskPet 说明**：从 5.4.0 起按三个插件分别打包：DeskPet 只含控制与 IDeskPet；DeskPet.Live2D / DeskPet.Video 分别带独立模块与 Resources，不互相依赖。旧版升级应同时更新 DeskPet 核心（先替换旧插件目录并重新编译缓存）并安装正在使用的 Live2D 提供者，避免旧 DLL 与新提供者注册相同模块。现有角色的模块 ID、配置名和模型路径不变。
 
 **创建 ZIP（含校验，推荐整段使用）**：
 

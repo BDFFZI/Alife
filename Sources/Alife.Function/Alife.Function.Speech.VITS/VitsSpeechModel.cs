@@ -1,8 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
+using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Framework;
@@ -25,13 +25,61 @@ public class VitsSpeechModel(ILogger<VitsSpeechModel> logger) : ChatBehaviour, I
         File.Exists(Path.Combine(GetModelDirectory(config), "lexicon.txt"));
 
     public VitsSpeechModelConfig Configuration { get; set; } = null!;
+    public int SampleRate => synthesizer!.SampleRate;
+
+    public async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(text)) yield break;
+        if (text.Length > 4000) throw new ArgumentException("合成文字不能超过 4000 字符。", nameof(text));
+        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, DestroyCancellationToken);
+        CancellationToken token = linked.Token;
+        await gate.WaitAsync(token);
+        float[] samples;
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            await EnsureModelAsync(token);
+            EngineSettings settings = GetSettings();
+            int speaker = Configuration.SpeakerId;
+            string normalized = NormalizeText(text);
+            FileInfo model = new(Path.Combine(settings.Directory, "alife-paimon.onnx"));
+            samples = await Task.Run(() => {
+                InitializeModel(settings, model);
+                token.ThrowIfCancellationRequested();
+                if (speaker >= synthesizer!.NumSpeakers)
+                    throw new ArgumentOutOfRangeException(nameof(Configuration.SpeakerId), $"说话人 ID 应为 0–{synthesizer.NumSpeakers - 1}。");
+                if (lastSpeech is { } cached && cached.Speaker == speaker && cached.Text == normalized)
+                    return cached.Samples;
+
+                OfflineTtsGeneratedAudio audio = synthesizer.GenerateWithCallback(normalized, 1, speaker,
+                    (_, _) => token.IsCancellationRequested ? 0 : 1);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (audio.NumSamples <= 0 || audio.SampleRate != SampleRate)
+                        throw new InvalidDataException("VITS 未生成有效音频。");
+                    float[] pcm = audio.Samples;
+                    lastSpeech = (speaker, normalized, pcm);
+                    return pcm;
+                }
+                finally { audio.Dispose(); }
+            }, token);
+        }
+        finally { gate.Release(); }
+
+        token.ThrowIfCancellationRequested();
+        yield return samples;
+    }
+
+    record EngineSettings(string Directory, float NoiseScale, float NoiseScaleW, float LengthScale, int WorkerThreads);
+
     readonly SemaphoreSlim gate = new(1, 1);
     OfflineTts? synthesizer;
     EngineSettings? loadedSettings;
     DateTime loadedModelTime;
     bool disposed;
-
-    record EngineSettings(string Directory, float NoiseScale, float NoiseScaleW, float LengthScale, int WorkerThreads);
+    (int Speaker, string Text, float[] Samples)? lastSpeech;
 
     protected override async Task OnAwake()
     {
@@ -40,8 +88,9 @@ public class VitsSpeechModel(ILogger<VitsSpeechModel> logger) : ChatBehaviour, I
         try
         {
             await EnsureModelAsync(ct);
+            Progress?.Report(("正在加载 VITS 语音模型", null));
             EngineSettings settings = GetSettings();
-            var model = new FileInfo(Path.Combine(settings.Directory, "alife-paimon.onnx"));
+            FileInfo model = new(Path.Combine(settings.Directory, "alife-paimon.onnx"));
             await Task.Run(() => {
                 ct.ThrowIfCancellationRequested();
                 InitializeModel(settings, model);
@@ -65,57 +114,9 @@ public class VitsSpeechModel(ILogger<VitsSpeechModel> logger) : ChatBehaviour, I
         try
         {
             disposed = true;
+            lastSpeech = null;
             synthesizer?.Dispose();
             synthesizer = null;
-        }
-        finally { gate.Release(); }
-    }
-
-    public async Task<string?> GenerateSpeechFileAsync(string text, CancellationToken cancellationToken = default)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        if (text.Length > 4000) throw new ArgumentException("合成文字不能超过 4000 字符。", nameof(text));
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, DestroyCancellationToken);
-        CancellationToken ct = linked.Token;
-        await gate.WaitAsync(ct);
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            ObjectDisposedException.ThrowIf(disposed, this);
-            await EnsureModelAsync(ct);
-            EngineSettings settings = GetSettings();
-            int speaker = Configuration.SpeakerId;
-            string normalized = NormalizeText(text);
-            var model = new FileInfo(Path.Combine(settings.Directory, "alife-paimon.onnx"));
-            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
-                text = normalized, speaker, settings, model.Length, model.LastWriteTimeUtc, engine = "sherpa-onnx-1.13.5"
-            }))));
-            Directory.CreateDirectory(AlifePath.TempFolderPath);
-            string output = Path.Combine(AlifePath.TempFolderPath, $"vits_onnx_{key}.wav");
-            if (File.Exists(output) && new FileInfo(output).Length > 44) return output;
-            string temporary = output + $".{Guid.NewGuid():N}.wav";
-            try
-            {
-                await Task.Run(() => {
-                    ct.ThrowIfCancellationRequested();
-                    InitializeModel(settings, model);
-                    ct.ThrowIfCancellationRequested();
-                    if (speaker >= synthesizer!.NumSpeakers)
-                        throw new ArgumentOutOfRangeException(nameof(Configuration.SpeakerId), $"说话人 ID 应为 0–{synthesizer.NumSpeakers - 1}。");
-                    var audio = synthesizer.GenerateWithCallback(normalized, 1, speaker, (_, _) => ct.IsCancellationRequested ? 0 : 1);
-                    try
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        if (audio.NumSamples <= 0 || audio.SampleRate <= 0 || !audio.SaveToWaveFile(temporary))
-                            throw new IOException("VITS 未生成有效音频。");
-                    }
-                    finally { audio.Dispose(); }
-                }, CancellationToken.None);
-                ct.ThrowIfCancellationRequested();
-                File.Move(temporary, output, overwrite: true);
-                return output;
-            }
-            finally { File.Delete(temporary); }
         }
         finally { gate.Release(); }
     }
@@ -136,6 +137,7 @@ public class VitsSpeechModel(ILogger<VitsSpeechModel> logger) : ChatBehaviour, I
     {
         if (synthesizer == null || settings != loadedSettings || loadedModelTime != model.LastWriteTimeUtc)
         {
+            lastSpeech = null;
             synthesizer?.Dispose();
             synthesizer = null;
             var config = new OfflineTtsConfig();
@@ -158,7 +160,9 @@ public class VitsSpeechModel(ILogger<VitsSpeechModel> logger) : ChatBehaviour, I
     async Task EnsureModelAsync(CancellationToken cancellationToken)
     {
         if (!IsModelReady(Configuration) && string.IsNullOrWhiteSpace(Configuration.ModelDirectory))
-            await VitsModelDownload.EnsureAsync(GetModelDirectory(Configuration), logger, cancellationToken);
+            await SpeechModelDownload.EnsureAsync("VITS", GetModelDirectory(Configuration),
+                ["alife-paimon.onnx", "tokens.txt", "lexicon.txt", "speakers_list.txt"],
+                "1ABB8FC42B62A2B702E072BCF2625A12703AF1D79C2C089437DEA47C83C373C6", logger, Progress, cancellationToken);
         if (!IsModelReady(Configuration))
             throw new FileNotFoundException($"模型目录不完整：{GetModelDirectory(Configuration)}。需要 alife-paimon.onnx、tokens.txt、lexicon.txt；清空模型目录配置可自动下载官方模型。");
     }

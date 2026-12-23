@@ -15,17 +15,17 @@
         align-items: center;
         gap: 10px;
         height: 100%;
-        padding: 10px;
+        padding: 14px;
         background: var(--alife-bg-container);
         border: 1px solid var(--alife-border);
-        border-radius: 6px;
+        border-radius: var(--alife-radius-lg);
         cursor: pointer;
-        transition: all 0.3s;
+        transition: transform .18s, border-color .18s, box-shadow .18s;
     }
 
     .local-plugin-card:hover {
         border-color: var(--alife-primary);
-        box-shadow: 0 2px 8px rgba(24, 144, 255, 0.15);
+        box-shadow: var(--alife-shadow-float);
         transform: translateY(-1px);
     }
 

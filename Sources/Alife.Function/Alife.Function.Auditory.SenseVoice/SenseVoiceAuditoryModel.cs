@@ -42,11 +42,11 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
 
     protected override async Task OnAwake()
     {
-        await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "tokens.txt", DestroyCancellationToken);
+        await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "tokens.txt", Progress, DestroyCancellationToken);
         string modelFile =
-            await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "model.int8.onnx", DestroyCancellationToken);
+            await ModelDownloader.EnsureModelExistingAsync(alifeApplication, SenseVoiceId, "model.int8.onnx", Progress, DestroyCancellationToken);
         string senseVoicePath = Path.GetDirectoryName(modelFile)!;
-        string vadModelPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, VadId, "silero_vad.onnx", DestroyCancellationToken);
+        string vadModelPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, VadId, "silero_vad.onnx", Progress, DestroyCancellationToken);
 
         OfflineRecognizerConfig config = new();
         config.ModelConfig.SenseVoice.Model = Path.Combine(senseVoicePath, "model.int8.onnx");
@@ -55,6 +55,7 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
         config.ModelConfig.Tokens = Path.Combine(senseVoicePath, "tokens.txt");
         config.ModelConfig.NumThreads = 1;
         config.ModelConfig.Debug = 0;
+        Progress?.Report(("正在加载 SenseVoice 语音识别模型", null));
         recognizer = new OfflineRecognizer(config);
 
         vadConfig = new VadModelConfig();

@@ -1,237 +1,149 @@
 .loading-screen {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(160deg, #1a2aa0 0%, #384dcb 35%, #5061E0 65%, #6b7ae8 100%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    transition: opacity 0.6s ease-out, visibility 0.6s ease-out;
-}
-
-.loading-screen.fade-out {
-    opacity: 0;
-    visibility: hidden;
-}
-
-.stars-container {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
+    position: relative;
+    height: 100dvh;
     overflow: hidden;
+    text-align: center;
+    color: #f7f8ff;
+    background:
+        radial-gradient(ellipse 65% 42% at 80% 84%, #ffc7dc88, transparent 80%),
+        radial-gradient(ellipse 72% 57% at 12% 100%, #83acff, transparent 87%),
+        linear-gradient(#101943, #283e89 51%, #626dce 76%, #a49ee9);
+}
+
+.sky {
+    --hill-height: max(142px, 30dvh);
+    position: absolute;
+    inset: 0;
+    color: #19295d;
     pointer-events: none;
 }
 
-.stars-container ::deep .star {
+.stars {
     position: absolute;
-    background: var(--alife-star);
-    border-radius: 50%;
-    animation: twinkle var(--duration) ease-in-out infinite;
+    inset: 0;
+    mask-image: radial-gradient(ellipse max(62px, 12vmin) max(85px, 17vmin) at 50% 45%, transparent 70%, black);
 }
 
-.stars-container ::deep .star--small {
+.sky i {
+    position: absolute;
     width: 2px;
     height: 2px;
-    opacity: 0.6;
+    border-radius: 50%;
+    background: #f4f6ff;
+    animation: twinkle 4s ease-in-out infinite alternate;
 }
 
-.stars-container ::deep .star--medium {
+.sky i:nth-child(3n) {
     width: 3px;
     height: 3px;
-    opacity: 0.8;
+    box-shadow: 0 0 7px #c2dcff;
+    animation-duration: 2.6s;
 }
 
-.stars-container ::deep .star--large {
-    width: 4px;
-    height: 4px;
-    opacity: 1;
-    box-shadow: 0 0 6px 1px rgba(255, 255, 255, 0.4);
+.sky i:nth-child(11n) {
+    width: 10px;
+    height: 10px;
+    background: #fff3c4;
+    clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
 }
 
 @keyframes twinkle {
-    0%, 100% { opacity: var(--min-opacity, 0.3); transform: scale(1); }
-    50% { opacity: var(--max-opacity, 1); transform: scale(1.2); }
+    from { opacity: .25; transform: scale(.7); }
+    to { opacity: 1; transform: scale(1.1); }
 }
 
-.glow-orb {
+.meteor {
     position: absolute;
-    border-radius: 50%;
-    filter: blur(60px);
-    opacity: 0.3;
-    pointer-events: none;
+    left: 71%;
+    top: 6%;
+    width: min(20vw, 180px);
+    height: 2px;
+    border-radius: 100%;
+    background: linear-gradient(90deg, #fff8d8, #cedfff80 20%, transparent);
+    filter: drop-shadow(0 0 4px #d4e6ff);
+    opacity: 0;
+    animation: streak 8s .4s linear infinite;
 }
 
-.glow-orb--1 {
-    width: 300px;
-    height: 300px;
-    background: radial-gradient(circle, #7A83EE 0%, transparent 70%);
-    top: -80px;
-    right: -60px;
-    animation: float-slow 8s ease-in-out infinite;
+@keyframes streak {
+    0% { transform: rotate(-28deg) translateX(0); }
+    4% { opacity: 1; }
+    12%, 100% { transform: rotate(-28deg) translateX(-165%); opacity: 0; }
 }
 
-.glow-orb--2 {
-    width: 250px;
-    height: 250px;
-    background: radial-gradient(circle, #D8CADB 0%, transparent 70%);
-    bottom: -60px;
-    left: -40px;
-    animation: float-slow 10s ease-in-out infinite reverse;
-}
-
-.glow-orb--3 {
-    width: 200px;
-    height: 200px;
-    background: radial-gradient(circle, #5061E0 0%, transparent 70%);
-    top: 40%;
-    left: 10%;
-    animation: float-slow 12s ease-in-out infinite;
-}
-
-@keyframes float-slow {
-    0%, 100% { transform: translate(0, 0); }
-    50% { transform: translate(15px, -15px); }
-}
-
-.loading-logo-wrapper {
-    position: relative;
-    z-index: 10;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-    animation: logo-enter 0.8s ease-out;
-}
-
-@keyframes logo-enter {
-    from { opacity: 0; transform: translateY(20px) scale(0.95); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.loading-logo {
-    width: 100px;
-    height: 100px;
-    border-radius: 22px;
-    box-shadow: 0 8px 32px rgba(56, 77, 203, 0.4), 0 0 0 3px rgba(255, 255, 255, 0.15);
-    animation: logo-pulse 3s ease-in-out infinite;
-}
-
-@keyframes logo-pulse {
-    0%, 100% { transform: scale(1); box-shadow: 0 8px 32px rgba(56, 77, 203, 0.4), 0 0 0 3px rgba(255, 255, 255, 0.15); }
-    50% { transform: scale(1.03); box-shadow: 0 12px 40px rgba(56, 77, 203, 0.5), 0 0 0 5px rgba(255, 255, 255, 0.2); }
-}
-
-/* 启动页自带固定蓝底（.loading-screen 的渐变），不跟随明暗主题，因此这里的白色是字面量而不是主题令牌 */
-.loading-title {
-    font-size: 28px;
-    font-weight: 700;
-    color: #fff;
-    letter-spacing: 6px;
-    text-shadow: 0 2px 10px rgba(56, 77, 203, 0.5);
-}
-
-.loading-subtitle {
-    font-size: 16px;
-    font-weight: 400;
-    color: rgba(255, 255, 255, 0.8);
-    letter-spacing: 2px;
-    text-shadow: 0 1px 6px rgba(56, 77, 203, 0.3);
-    margin-top: 8px;
-}
-
-.loading-bar-container {
-    position: relative;
-    z-index: 10;
-    margin-top: 40px;
-    width: 240px;
-}
-
-/* 进度条：细圆角矩形，颜色压得很淡 */
-.loading-bar {
+.hills {
+    position: absolute;
+    inset: auto 0 0;
     width: 100%;
-    height: 6px;
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.16);
-    overflow: hidden;
-    position: relative;
+    height: var(--hill-height);
 }
 
-.loading-bar-fill {
+.cat {
     position: absolute;
-    top: 0;
-    left: 0;
-    height: 100%;
-    width: 40%;
-    border-radius: 3px;
-    background: rgba(255, 255, 255, 0.32);
-    animation: bar-flow 1.8s ease-in-out infinite;
+    left: 80%;
+    bottom: calc(var(--hill-height) * .59);
+    width: clamp(34px, 7vmin, 70px);
+    transform: translateX(-32%);
 }
 
-@keyframes bar-flow {
-    0% { left: -40%; }
-    100% { left: 100%; }
+.brand {
+    position: absolute;
+    inset: 45% 0 auto;
+    transform: translateY(-50%);
 }
 
-.loading-tip {
-    position: relative;
-    z-index: 10;
-    margin-top: 20px;
+.brand img {
+    width: clamp(62px, 14vmin, 106px);
+    height: auto;
+    animation: hover 3.6s ease-in-out infinite alternate;
+}
+
+@keyframes hover {
+    from { transform: translateY(2px); filter: drop-shadow(0 6px 16px #8eacff55); }
+    to { transform: translateY(-6px); filter: drop-shadow(0 4px 32px #a3bdffbb); }
+}
+
+.brand h1 {
+    margin: 14px 0 0;
+    color: inherit;
+    font-size: clamp(26px, 5vmin, 40px);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: .035em;
+}
+
+.progress {
+    position: absolute;
+    inset: auto 65px max(10px, 5dvh);
+    color: #d8e3ff;
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.6);
-    letter-spacing: 1px;
-    animation: tip-fade 2s ease-in-out infinite;
+    overflow-wrap: anywhere;
 }
 
-@keyframes tip-fade {
-    0%, 100% { opacity: 0.5; }
-    50% { opacity: 0.8; }
-}
-
-.cloud-decoration {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    height: 120px;
-    pointer-events: none;
+.loading-bar {
+    width: min(100%, 196px);
+    height: 3px;
+    border-radius: 4px;
     overflow: hidden;
+    background: #dbe5ff38;
+    margin: 0 auto 12px;
 }
 
-.cloud {
-    position: absolute;
-    bottom: 0;
-    background: linear-gradient(180deg, rgba(216, 202, 219, 0.25) 0%, rgba(216, 202, 219, 0.08) 100%);
-    border-radius: 50% 50% 0 0;
+.loading-bar::before {
+    content: "";
+    display: block;
+    width: 40%;
+    height: 100%;
+    border-radius: inherit;
+    background: #e5edff;
+    animation: travel 1.4s ease-in-out infinite alternate;
 }
 
-.cloud--1 {
-    width: 300px;
-    height: 80px;
-    left: -40px;
-    animation: cloud-drift 20s linear infinite;
+@keyframes travel {
+    to { transform: translateX(150%); }
 }
 
-.cloud--2 {
-    width: 400px;
-    height: 100px;
-    right: -80px;
-    animation: cloud-drift 25s linear infinite reverse;
-}
-
-.cloud--3 {
-    width: 250px;
-    height: 70px;
-    left: 30%;
-    animation: cloud-drift 18s linear infinite;
-}
-
-@keyframes cloud-drift {
-    0% { transform: translateX(0); }
-    50% { transform: translateX(30px); }
-    100% { transform: translateX(0); }
+@media (prefers-reduced-motion: reduce) {
+    .sky i, .meteor, .brand img, .loading-bar::before { animation: none; }
+    .loading-bar::before { width: 100%; }
 }

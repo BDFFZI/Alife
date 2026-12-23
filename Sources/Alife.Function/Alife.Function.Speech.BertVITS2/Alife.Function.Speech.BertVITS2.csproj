@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+    <ItemGroup>
+        <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.27.0" />
+        <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.5" />
+        <ProjectReference Include="../Alife.Function.Speech/Alife.Function.Speech.csproj" />
+    </ItemGroup>
+</Project>

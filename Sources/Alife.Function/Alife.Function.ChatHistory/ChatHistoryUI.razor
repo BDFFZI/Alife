@@ -1,0 +1,332 @@
+@namespace Alife.Function.ChatHistory
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using System.Threading.Tasks
+@using Alife.Framework
+@using Alife.Function.MessageRendering
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Web
+@using AntDesign
+@inherits CharacterMenu
+@attribute [CharacterMenu("完整背景","book",20)]
+@using Microsoft.SemanticKernel
+@using Microsoft.SemanticKernel.ChatCompletion
+@implements IDisposable
+
+@if (ChatActivity is { } activity)
+{
+    string query = search.Trim();
+    List<Entry> matches = entries.Where(entry => entry.Matches(filter, query)).ToList();
+    <div class="alife-page chat-history">
+        <div class="history-tools">
+            <div class="history-filters" role="group" aria-label="筛选上下文">
+                @foreach (string category in Categories)
+                {
+                    <button type="button" aria-pressed="@(category == filter ? "true" : "false")"
+                            @onclick="() => filter = category">@category</button>
+                }
+            </div>
+            <label class="history-search">
+                <Icon Type="@IconType.Outline.Search"/>
+                <input type="search" placeholder="搜索标题或内容" aria-label="搜索标题或内容" @bind="search" @bind:event="oninput"/>
+            </label>
+            <span class="history-count">@matches.Count 条</span>
+        </div>
+
+        <div class="history-list" @key="filter">
+            @if (matches.Count == 0)
+            {
+                <Empty Description="@(entries.Count == 0 ? "对话上下文为空" : "没有匹配的记录")"/>
+            }
+            @foreach (Entry entry in matches)
+            {
+                ChatMessageContent item = entry.Item;
+                bool collapsible = entry.Long && query.Length == 0 && (filter == "全部" || entry.IsDialogue);
+                bool folded = collapsible && expanded.Contains(item) == false;
+                <article @key="entry.Index" class="history-entry">
+                    <header>
+                        <span class="history-role" data-role="@entry.Role">@entry.Role</span>
+                        @if (entry.Document?.Title is { } title)
+                        {
+                            <strong class="history-title">@title</strong>
+                        }
+                        <span class="history-index">#@entry.Index</span>
+                        <button class="history-action" type="button" title="编辑原文" aria-label="编辑原文"
+                                disabled="@activity.ChatBot.IsChatHistoryOccupied" @onclick="() => StartEditMessage(item)">
+                            <Icon Type="@IconType.Outline.Edit"/>
+                        </button>
+                        <Popconfirm Title="确定要删除这条消息吗？" OnConfirm="@(() => DeleteMessage(item))"
+                                    OkText="确定" CancelText="取消">
+                            <button class="history-action delete" type="button" title="删除" aria-label="删除" disabled="@activity.ChatBot.IsChatHistoryOccupied">
+                                <Icon Type="@IconType.Outline.Delete"/>
+                            </button>
+                        </Popconfirm>
+                    </header>
+                    <div class="history-body @(folded ? "folded" : null)" inert="@folded">
+                        @if (entry.Document is { } document && MessageDisplay.DocumentView is { } view)
+                        {
+                            <DynamicComponent Type="@view" Parameters="@(new Dictionary<string, object?> {
+                                [nameof(MessageDocumentView.Document)] = document,
+                                [nameof(MessageDocumentView.Query)] = query,
+                            })"/>
+                        }
+                        else if (entry.Message is { } message)
+                        {
+                            <div class="history-text"><ChatTextUI Message="@message" ChatActivity="@activity"/></div>
+                        }
+                        else
+                        {
+                            <div class="history-text">@item.Content</div>
+                        }
+                    </div>
+                    @if (collapsible)
+                    {
+                        <button class="history-expand" type="button" aria-expanded="@(folded ? "false" : "true")"
+                                @onclick="() => Toggle(item)">
+                            @(folded ? "展开全文" : "收起")
+                            <Icon Type="@(folded ? IconType.Outline.Down : IconType.Outline.Up)"/>
+                        </button>
+                    }
+                </article>
+            }
+        </div>
+    </div>
+
+    <Modal Title="编辑消息"
+           Visible="@(edit != null)"
+           OnOk="@(() => FinishEdit(editingContent))"
+           OnCancel="@(() => FinishEdit(null))"
+           OkText="@("保存")"
+           CancelText="@("取消")"
+           Width="@("min(900px, 90vw)")"
+           Centered="true">
+        <InputTextArea @bind-Value="editingContent" Rows="16" Style="width: 100%;"/>
+    </Modal>
+}
+else
+{
+    <Empty Style="margin-top: 100px" Description="@("启动角色后才可查看对话上下文喵！")"/>
+}
+
+<style>
+    .chat-history {
+        display: flex;
+        flex-direction: column;
+        padding-block: 0;
+        overflow: hidden;
+    }
+    .history-tools, .history-search, .history-filters, .history-entry header, .history-expand {
+        display: flex;
+        align-items: center;
+    }
+    .history-tools { flex-wrap: wrap; gap: 10px; padding-block: 16px; }
+    .history-filters { padding: 3px; gap: 2px; border-radius: 10px; background: var(--alife-bg-subtle); }
+    .history-filters button, .history-expand, .history-action {
+        cursor: pointer;
+        border: none;
+        background: transparent;
+        color: var(--alife-text-secondary);
+    }
+    .history-filters button { padding: 6px 14px; border-radius: 7px; }
+    .history-filters button[aria-pressed="true"] {
+        background: var(--alife-bg-container);
+        color: var(--alife-primary-text);
+        font-weight: 600;
+        box-shadow: var(--alife-shadow-card);
+    }
+    .history-search {
+        margin-left: auto;
+        width: min(320px, 40%);
+        padding: 7px 12px;
+        gap: 8px;
+        border-radius: var(--alife-radius-sm);
+        background: var(--alife-bg-container);
+        border: 1px solid var(--alife-border);
+        color: var(--alife-text-tertiary);
+    }
+    .history-search:focus-within { border-color: var(--alife-primary); }
+    .history-search input { width: 100%; min-width: 0; border: none; outline: none; color: var(--alife-text); background: transparent; }
+    .history-count, .history-index { color: var(--alife-text-tertiary); font-size: 13px; font-variant-numeric: tabular-nums; }
+    .history-list { overflow: auto; padding: 0 4px 20px 0; }
+    .history-entry {
+        padding: 14px 20px 16px;
+        margin-bottom: 12px;
+        background: var(--alife-bg-container);
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius);
+        color: var(--alife-text);
+    }
+    .history-entry header { gap: 8px; margin-bottom: 8px; }
+    .history-action { width: 30px; height: 30px; border-radius: 6px; }
+    .history-action:disabled { color: var(--alife-text-disabled); cursor: default; }
+    .history-action:enabled:hover { color: var(--alife-primary-text); background: var(--alife-primary-bg); }
+    .history-action.delete:enabled:hover { color: var(--alife-error); background: var(--alife-error-bg); }
+    .history-role {
+        flex: none;
+        padding: 2px 9px;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        background: color-mix(in srgb, currentColor 10%, var(--alife-bg-container));
+        border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+    }
+    .history-role[data-role="系统"] { color: var(--alife-history-system); }
+    .history-role[data-role="用户"] { color: var(--alife-history-user); }
+    .history-role[data-role="助手"] { color: var(--alife-history-assistant); }
+    .history-role[data-role="记忆"] { color: var(--alife-history-memory); }
+    .history-title { min-width: 0; overflow-wrap: anywhere; font-size: 15px; font-weight: 600; }
+    .history-entry:has(.history-title) header { flex-wrap: wrap; }
+    .history-index { margin-left: auto; }
+    .history-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.8; font-size: 15px; }
+    .history-body.folded { max-height: 9em; overflow: hidden; mask-image: linear-gradient(var(--alife-text) 70%, transparent); }
+    .history-expand { gap: 6px; color: var(--alife-primary-text); padding: 6px 0 0; font-size: 13px; }
+    @@media (max-width: 760px) {
+        .history-tools { padding-block: 10px; }
+        .history-entry { padding: 12px; }
+        .history-title { order: 1; flex-basis: 100%; }
+        .history-filters { width: 100%; }
+        .history-filters button { flex: 1; padding-inline: 0; }
+        .history-search { flex: 1; }
+    }
+</style>
+
+@code {
+    static readonly string[] Categories = ["全部", "对话", "提示", "记忆"];
+
+    sealed class Entry(ChatMessageContent item, int index, MessageRendererAttribute? renderer)
+    {
+        public ChatMessageContent Item => item;
+        public int Index => index;
+        public IMessageDocument? Document { get; } = item.Role == AuthorRole.System || IsMemory(item)
+            ? renderer?.ReadDocument(item.Content ?? "") : null;
+        public string Role { get; } = IsMemory(item) ? "记忆"
+            : item.Role == AuthorRole.User ? "用户"
+            : item.Role == AuthorRole.Assistant ? "助手"
+            : "系统";
+        public bool IsDialogue { get; } = IsMemory(item) == false && (item.Role == AuthorRole.User || item.Role == AuthorRole.Assistant);
+        public bool Long { get; } = item.Content is { } text && (text.Length > 420 || text.AsSpan().Count('\n') >= 12);
+
+        // 只把对话正文交给对话视图，提示词和工具结果中的 XML 示例应按原文展示。
+        public ChatMessage? Message => IsDialogue
+            ? message ??= new ChatMessage { IsUser = item.Role == AuthorRole.User, Content = item.Content ?? "" }
+            : null;
+
+        public bool Matches(string filter, string query) =>
+            (filter switch {
+                "对话" => IsDialogue,
+                "提示" => item.Role == AuthorRole.System,
+                "记忆" => IsMemory(item),
+                _ => true,
+            }) &&
+            (query.Length == 0 || item.Content?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
+                Document?.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true);
+
+        static bool IsMemory(ChatMessageContent content) =>
+            content.Content?.StartsWith("[记忆存档", StringComparison.Ordinal) == true;
+
+        ChatMessage? message;
+    }
+
+    string filter = "全部";
+    string search = "";
+
+    readonly HashSet<ChatMessageContent> expanded = [];
+    List<Entry> entries = [];
+    TaskCompletionSource<string?>? edit;
+    string editingContent = "";
+    ChatActivity? subscribedActivity;
+
+    ChatActivity Subscribed => subscribedActivity!;
+
+    protected override void OnInitialized() => MessageDisplay.Changed += OnViewsChanged;
+
+    void OnViewsChanged() => InvokeAsync(() => {
+        entries = entries.Select(entry => new Entry(entry.Item, entry.Index, MessageDisplay.Renderer)).ToList();
+        StateHasChanged();
+    });
+
+    /// <summary>
+    /// 活动是后到的（宿主只换参数不重建组件），所以挂接、摘除都跟着参数变化走。
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        if (subscribedActivity == ChatActivity)
+            return;
+
+        Unsubscribe();
+        expanded.Clear();
+        entries.Clear();
+        subscribedActivity = ChatActivity;
+
+        if (subscribedActivity == null)
+            return;
+
+        Subscribed.ChatBot.ChatHistoryEditing += OnChatHistoryEditing;
+        Subscribed.ChatBot.ChatHistoryEdited += OnChatHistoryEdited;
+        OnChatHistoryEdited();
+    }
+    public void Dispose()
+    {
+        MessageDisplay.Changed -= OnViewsChanged;
+        Unsubscribe();
+    }
+
+    void Unsubscribe()
+    {
+        if (subscribedActivity == null)
+            return;
+
+        FinishEdit(null);
+        subscribedActivity.ChatBot.ChatHistoryEditing -= OnChatHistoryEditing;
+        subscribedActivity.ChatBot.ChatHistoryEdited -= OnChatHistoryEdited;
+        subscribedActivity = null;
+    }
+
+    void OnChatHistoryEditing()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+    void OnChatHistoryEdited()
+    {
+        if (Subscribed.ChatBot.IsChatHistoryOccupied)
+            return;
+
+        IReadOnlyList<ChatMessageContent> history = Subscribed.ChatBot.ChatHistory;
+        InvokeAsync(() => {
+            entries = history.Select((item, index) => new Entry(item, index + 1, MessageDisplay.Renderer)).ToList();
+            expanded.RemoveWhere(item => history.Contains(item) == false);
+            StateHasChanged();
+        });
+    }
+
+    void Toggle(ChatMessageContent item)
+    {
+        if (expanded.Remove(item) == false)
+            expanded.Add(item);
+    }
+
+    void DeleteMessage(ChatMessageContent content)
+    {
+        Subscribed.ChatBot.EditChatHistory(thread => {
+            thread.ChatHistory.Remove(content);
+        }, "删除上下文");
+    }
+    Task StartEditMessage(ChatMessageContent content)
+    {
+        editingContent = content.Content ?? "";
+        TaskCompletionSource<string?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        edit = result;
+        return Subscribed.ChatBot.EditChatHistoryAsync(async _ => {
+            if (await result.Task is string text)
+                content.Content = text;
+        }, "编辑上下文");
+    }
+    void FinishEdit(string? text)
+    {
+        // 窗口关闭或插件卸载时同样结束编辑，释放角色的上下文锁。
+        edit?.TrySetResult(text);
+        edit = null;
+    }
+}

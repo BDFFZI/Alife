@@ -2,10 +2,9 @@
     <div class="cover-logo">
         <img src="@Assets["_content/Alife.Client/images/alife-icon.png"]" alt="Alife" style="width:100%;height:100%;object-fit:contain;"/>
     </div>
-    <h2 class="cover-title">欢迎来到 Alife！</h2>
-    <div class="cover-tagline">让我们开始创造属于你的赛博生命~</div>
+    <h2 class="cover-title">欢迎来到 Alife</h2>
+    <div class="cover-tagline">从这里开始，遇见住在你桌面上的伙伴。</div>
     <div class="cover-version">
-        <span class="cover-version-new">New</span>
         <span>v@(AlifeContext.AppVersion)</span>
     </div>
 
@@ -28,81 +27,31 @@
 
 <style>
     .cover-logo {
-        width: 120px;
-        height: 120px;
-        border-radius: 30px;
-        background: var(--alife-bg-container);
-        box-shadow: 0 16px 40px var(--alife-primary-border);
-        display: flex;
-        align-items: center;
-        justify-content: center;
+        position: relative;
+        width: 112px;
         margin: 0 auto 28px;
-        overflow: hidden;
-        animation: rocketFloat 3s ease-in-out infinite;
+        filter: drop-shadow(0 14px 26px var(--alife-primary-border));
     }
-
-    @@keyframes rocketFloat {
-        0%, 100% {
-            transform: translateY(0);
-        }
-        50% {
-            transform: translateY(-6px);
-        }
+    .cover-logo::before, .cover-logo::after {
+        content: "✦";
+        position: absolute;
+        font-size: 26px;
+        color: var(--alife-primary);
     }
-
+    .cover-logo::before { left: -42px; top: 54px; }
+    .cover-logo::after { right: -36px; top: 4px; color: var(--alife-warning); }
     .cover-title {
-        margin: 0 0 8px;
-        font-size: 42px;
-        font-weight: 700;
+        font-size: clamp(30px, 4vw, 46px);
         color: var(--alife-text);
-        text-align: center;
+        font-weight: 650;
+        margin-bottom: 8px;
     }
-
-    .cover-tagline {
-        margin: 0 0 24px;
-        text-align: center;
-        font-size: 16px;
-        letter-spacing: 2px;
-        color: var(--alife-text-secondary);
-    }
-
-    .cover-version {
-        width: fit-content;
-        margin: 0 auto 32px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 4px 14px;
-        border: 1px solid var(--alife-border);
-        border-radius: 999px;
-        background: var(--alife-bg-container);
-        text-align: center;
-        font-size: 14px;
-        font-weight: 600;
-        letter-spacing: 0.5px;
-        color: var(--alife-text-secondary);
-    }
-
-    .cover-version-new {
-        padding: 0 7px;
-        border-radius: 999px;
-        background: var(--alife-primary);
-        color: var(--alife-text-inverse);
-        font-size: 10px;
-        font-weight: 700;
-        line-height: 16px;
-        letter-spacing: 0.5px;
-    }
-
-    .cover-start {
-        min-width: 240px;
+    .cover-tagline { font-size: 17px; color: var(--alife-text-secondary); }
+    .cover-version { margin: 14px 0 28px; color: var(--alife-text-tertiary); }
+    .welcome-page .ant-btn.cover-start {
+        width: min(230px, 100%);
         height: 48px;
-        font-size: 15px;
-        box-shadow: 0 10px 24px var(--alife-primary-border);
-    }
-
-    .step-nav {
-        display: flex;
-        justify-content: center;
+        border-radius: 14px;
+        box-shadow: 0 8px 22px var(--alife-primary-border);
     }
 </style>

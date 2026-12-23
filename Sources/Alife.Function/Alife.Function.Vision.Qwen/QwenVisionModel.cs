@@ -107,9 +107,11 @@ public class QwenVisionModel(
     protected override async Task OnAwake()
     {
         const string ModelId = "Qwen/Qwen2.5-VL-3B-Instruct";
-        string modelPath = ModelDownloader.EnsureModelExisting(alifeApplication, ModelId);
+        string modelPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, null, Progress, DestroyCancellationToken);
         pythonPipe = new(alifeApplication, "qwen_vl", pythonCode);
+        Progress?.Report(("正在启动 Qwen 视觉服务", null));
         await pythonPipe.StartAsync();
+        Progress?.Report(("正在加载 Qwen 视觉模型", null));
         await pythonPipe.InvokeAsync<string>("init", modelPath);
     }
     protected override async Task OnDestroy()

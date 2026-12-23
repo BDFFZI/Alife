@@ -43,11 +43,12 @@ public sealed class RapidOcrModel(IAlifeApplication alifeApplication) : ChatBeha
 
     protected override async Task OnAwake()
     {
-        string detPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, DetModelFile, DestroyCancellationToken);
-        string clsPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, ClsModelFile, DestroyCancellationToken);
-        string recPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, RecModelFile, DestroyCancellationToken);
-        string keysPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, KeysFile, DestroyCancellationToken);
+        string detPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, DetModelFile, Progress, DestroyCancellationToken);
+        string clsPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, ClsModelFile, Progress, DestroyCancellationToken);
+        string recPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, RecModelFile, Progress, DestroyCancellationToken);
+        string keysPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, KeysFile, Progress, DestroyCancellationToken);
 
+        Progress?.Report(("正在加载 RapidOCR 文字识别模型", null));
         RapidOcr instance = new();
         try
         {

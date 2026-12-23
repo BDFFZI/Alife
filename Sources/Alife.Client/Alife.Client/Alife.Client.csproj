@@ -6,6 +6,26 @@
         <StaticWebAssetFingerprintingEnabled>false</StaticWebAssetFingerprintingEnabled>
     </PropertyGroup>
     <ItemGroup>
+        <EmbeddedResource Include="wwwroot/alife-theme.css" LogicalName="Alife.Theme.css"/>
         <ProjectReference Include="..\..\Alife\Alife.Application\Alife.Application.csproj" />
+    </ItemGroup>
+    <ItemGroup>
+      <Compile Update="Components\Pages\CharacterPage\ChatWindowBase.cs">
+        <DependentUpon>BasicChatWindow.razor</DependentUpon>
+      </Compile>
+    </ItemGroup>
+    <ItemGroup>
+      <Content Update="Components\Pages\ClientPage\AutoStartSettingsUI.razor">
+        <DependentUpon>SystemSettingsTab.razor</DependentUpon>
+      </Content>
+      <Content Update="Components\Pages\ClientPage\ThemeSettingsUI.razor">
+        <DependentUpon>SystemSettingsTab.razor</DependentUpon>
+      </Content>
+      <Content Update="Components\Layout\WelcomeSideBarUI.razor">
+        <DependentUpon>NavMenu.razor</DependentUpon>
+      </Content>
+      <Content Update="Components\Layout\SystemSideBarUI.razor">
+        <DependentUpon>NavMenu.razor</DependentUpon>
+      </Content>
     </ItemGroup>
 </Project>

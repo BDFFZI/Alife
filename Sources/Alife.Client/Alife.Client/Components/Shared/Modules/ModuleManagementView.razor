@@ -1,45 +1,35 @@
 @inject ModuleSystem ModuleSystem
 @implements IDisposable
 
-<ErrorWindowUI Title="模块重载失败喵！" @bind-Value="@reloadException"></ErrorWindowUI>
+<PluginOperationUI @ref="reload"/>
 
-<div style="display: flex; height: 100%; background: var(--alife-bg-container); overflow: hidden;">
-    <!-- 左侧：目录树 -->
-    <div
-        style="width: 300px; flex-shrink: 0; border-right: 1px solid var(--alife-border); display: flex; flex-direction: column; background: var(--alife-bg-subtle);">
-        <div
-            style="border-bottom: 1px solid var(--alife-border); background: var(--alife-bg-container); display: flex; justify-content: space-between; align-items: flex-start;">
-            <Title Level="4" Style="margin: 12px;">功能管理</Title>
-        </div>
-        <div style="flex: 1; overflow-y: auto; padding: 8px 6px; background: var(--alife-bg-container); min-height: 0;">
-            <ModuleFolderUI
-                Context="@ModuleSystem.GetModuleFolder()"
-                IsReadOnly="@IsReadOnly"
-                ModuleFilter="@ModuleFilter"
-                OnModuleSelected="HandleSelection"/>
-        </div>
-    </div>
+<div class="alife-split-view" style="height: calc(100% - 40px); margin-top: 20px;">
+    @{
+        Type? selectedType = selectedModuleId == null ? null : ModuleSystem.GetModule(selectedModuleId);
+    }
+    <ModuleFolderUI Context="@ModuleSystem.GetModuleFolder()"
+                    SelectedModuleId="@(selectedType == null ? null : selectedModuleId)"
+                    IsReadOnly="@IsReadOnly"
+                    ModuleFilter="@ModuleFilter"
+                    OnModuleSelected="HandleSelection"/>
 
     <!-- 右侧：详情与配置 -->
-    <div style="flex: 1; background: var(--alife-bg-container); min-height: 0; min-width: 0; display: flex; flex-direction: column;">
-        @if (selectedModuleId != null && ModuleSystem.GetModule(selectedModuleId) != null)
+    <div class="module-content" style="flex: 1; min-height: 0; min-width: 0; container-type: size;">
+        @if (selectedType != null)
         {
-            <div style="flex: 1; padding: 32px; max-width: 1200px; min-height: 0; height: 100%;">
-                @* @key：切换模块时强制重建详情视图。
-                   否则 ModuleDetailView 实例会被复用，切换过程中一旦 OnParametersSet/渲染抛异常，
-                   Blazor 会丢弃整个 render batch，右侧面板就会停留在上一个模块的 UI 上（表现为“UI 没清空”）。 *@
-                <ModuleDetailView @key="@(ModuleSystem.GetModule(selectedModuleId)!)"
-                                  ModuleType="@(ModuleSystem.GetModule(selectedModuleId)!)"
-                                  Character="@Character"
-                                  ChatActivity="@ChatActivity"/>
-            </div>
+            @* 切换模块时重建详情视图，避免复用上一个模块的编辑状态。 *@
+            <ModuleDetailView @key="@selectedType"
+                              OnReload="id => reload.ReloadAsync(id)"
+                              ModuleType="@selectedType"
+                              Character="@Character"
+                              ChatActivity="@ChatActivity"/>
         }
         else
         {
             <Flex Direction="FlexDirection.Vertical" Align="FlexAlign.Center" Justify="FlexJustify.Center"
-                  Style="height: 100%; opacity: 0.5;">
+                  Style="height: 100%; color: var(--alife-text-tertiary);">
                 <Icon Type="@IconType.Outline.Select" Style="font-size: 48px; margin-bottom: 16px;"/>
-                <Text Style="font-size: 16px;">请选择一个模块以查看详情</Text>
+                <Text Style="font-size: 16px;">选择功能查看详情</Text>
             </Flex>
         }
     </div>
@@ -52,7 +42,7 @@
     [Parameter] public Func<string, bool>? ModuleFilter { get; set; }
 
     string? selectedModuleId;
-    Exception? reloadException;
+    PluginOperationUI reload = null!;
 
     protected override void OnInitialized()
     {

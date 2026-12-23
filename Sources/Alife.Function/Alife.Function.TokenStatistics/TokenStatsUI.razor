@@ -3,27 +3,20 @@
 @using Alife.Framework
 @using Microsoft.JSInterop
 @using AntDesign
-@inject IServiceProvider ServiceProvider
 @inject IJSRuntime JsRuntime
 
+@inherits CharacterMenu
 @implements IAsyncDisposable
 
-@attribute [SystemMenu("Token统计","bar-chart")]
+@attribute [CharacterMenu("Token统计","bar-chart")]
 
 <div class="@(isLoading ? "ts-page ts-page-loading" : "ts-page")" id="@pageElementId">
     <div class="ts-head">
         <div class="ts-head-main">
             <div class="ts-title">Token 统计</div>
-            <div class="ts-sub">按角色与时间段分析对话开销、标签与函数分布。数据直接读取角色记录，未激活角色同样可查看。</div>
+            <div class="ts-sub">按时间段分析本角色的对话开销、标签与函数分布。数据直接读取角色记录，未激活角色同样可查看。</div>
         </div>
         <div class="ts-head-actions">
-            <span class="ts-label">角色</span>
-            <Select TItemValue="string" TItem="string"
-                    DataSource="@characters"
-                    @bind-Value="selectedCharacter"
-                    @bind-Value:after="OnCharacterChangedAsync"
-                    Placeholder="选择角色"
-                    Style="width: 160px;"/>
             <Button Icon="@IconType.Outline.Reload" OnClick="@ReloadAsync" Loading="@isLoading">刷新</Button>
         </div>
     </div>
@@ -40,14 +33,6 @@
     }
 
     <Spin Spinning="@isLoading">
-    @if (characters.Count == 0)
-    {
-        <div class="ts-empty">
-            <Empty Description="@("还没有任何角色数据")"/>
-        </div>
-    }
-    else
-    {
             <div class="ts-card ts-price-card">
                 <div class="ts-card-head">
                     <div class="ts-card-title">价格配置</div>
@@ -765,7 +750,6 @@
                 }
             </div>
         }
-    }
     </Spin>
 </div>
 
@@ -2004,8 +1988,7 @@
 
     const int DefaultPageSize = 20;
 
-    readonly List<string> characters = new();
-    string selectedCharacter = "";
+    string selectedCharacter => Character.Name;
 
     bool showInput = true;
     bool showCached = true;
@@ -2058,7 +2041,6 @@
     // 价格配置面板是否展开
     bool showPriceConfig;
 
-    string PriceFileHint => selectedCharacter == "" ? "" : TokenStatisticsLocator.PriceFileFor(selectedCharacter);
     DateTimeOffset viewFrom;
     DateTimeOffset viewTo;
     int rangeRecordCount;
@@ -2107,7 +2089,7 @@
 
     int totalTokens => summary.InputTotal + summary.OutputTotal;
 
-    string RecordsHint => selectedCharacter == "" ? "" : TokenStatisticsLocator.RecordsFolderFor(selectedCharacter);
+    string RecordsHint => TokenStatisticsLocator.RecordsFolderFor(selectedCharacter);
 
 
 
@@ -2115,7 +2097,7 @@
     protected override async Task OnInitializedAsync()
     {
         ResetExcluded();
-        LoadCharacters();
+        ResetRangeAnchorToLatest();
         await ApplyRangeAsync();
     }
 
@@ -2180,50 +2162,10 @@
             excludedNames.Add(name);
     }
 
-    void LoadCharacters()
-    {
-        characters.Clear();
-        HashSet<string> seen = new(StringComparer.Ordinal);
-
-        // 已注册角色（含未激活）
-        object? resolved = ServiceProvider.GetService(typeof(CharacterSystem));
-        if (resolved is CharacterSystem characterSystem)
-        {
-            foreach (Character character in characterSystem.GetAllCharacters())
-            {
-                if (seen.Add(character.Name))
-                    characters.Add(character.Name);
-            }
-        }
-
-        // 磁盘上存在的角色（保证未注册/未激活也能看到历史）
-        foreach (string name in TokenStatisticsLocator.ListStoredCharacterNames())
-        {
-            if (seen.Add(name))
-                characters.Add(name);
-        }
-
-        characters.Sort(StringComparer.Ordinal);
-
-        // 默认选中"有记录"的角色，避免打开就是空页面
-        string? withRecords = characters.FirstOrDefault(TokenStatisticsLocator.HasRecords);
-        selectedCharacter = withRecords ?? (characters.Count > 0 ? characters[0] : "");
-        ResetRangeAnchorToLatest();
-    }
-
-    async Task OnCharacterChangedAsync()
-    {
-        ResetRangeAnchorToLatest();
-        pageIndex = 0;
-        await ApplyRangeAsync();
-    }
-
     /// <summary>默认停在最近有记录的日期；没有记录时退回今天。</summary>
     void ResetRangeAnchorToLatest()
     {
-        latestRecordDate = (selectedCharacter == ""
-            ? null
-            : TokenStatisticsLocator.LatestRecordDate(selectedCharacter)) ?? DateTime.Today;
+        latestRecordDate = TokenStatisticsLocator.LatestRecordDate(selectedCharacter) ?? DateTime.Today;
         rangeAnchor = latestRecordDate;
     }
 
@@ -2548,12 +2490,8 @@
     }
 
     /// <summary>把编辑结果写回全局配置库（所有角色共享），并记住本角色的选择。</summary>
-    /// <summary>把编辑结果写回全局配置库（所有角色共享），并记住本角色的选择。</summary>
     async Task SavePriceProfileAsync()
     {
-        if (string.IsNullOrEmpty(selectedCharacter))
-            return;
-
         ApplyRuleEdits();
         PriceProfileStore.Save(TokenStatisticsLocator.PriceProfilesFile, priceProfiles);
         TokenPriceStore.SaveProfileId(TokenStatisticsLocator.PriceFileFor(selectedCharacter), priceProfile.Id);
@@ -2583,7 +2521,7 @@
     /// <summary>切换本角色使用的价格配置。</summary>
     async Task OnProfileChangedAsync(string profileId)
     {
-        if (string.IsNullOrEmpty(profileId) || string.IsNullOrEmpty(selectedCharacter))
+        if (string.IsNullOrEmpty(profileId))
             return;
 
         PriceProfile? target = priceProfiles.FirstOrDefault(item => item.Id == profileId);
@@ -2803,7 +2741,7 @@
 
     async Task ReloadAsync()
     {
-        if (string.IsNullOrEmpty(selectedCharacter) || isDisposed)
+        if (isDisposed)
             return;
         if (pageVisible == false)
         {

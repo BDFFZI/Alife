@@ -1,0 +1,268 @@
+@namespace Alife.Function.DeskPet
+@using System
+@using System.IO
+@using System.Linq
+@using Microsoft.Extensions.Logging
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using AntDesign
+@using Alife.Framework
+@inject ILogger<VideoDeskPetUI> Logger
+@inject IAlifeApplication Application
+@inject IMessageService Messages
+@inherits ModuleUIBase<VideoDeskPet, VideoDeskPetConfig>
+
+<div class="video-desk-pet-settings">
+    <div class="pet-pack-picker">
+        <label for="video-desk-pet-folder">角色包</label>
+        <select @key="folders" id="video-desk-pet-folder" disabled="@(installing is not null)" @bind="Configuration.PackFolder">
+            <option value="">@(folders.Length == 1 ? $"自动选择 · {folders[0]}" : "请选择角色包")</option>
+            @if (!string.IsNullOrWhiteSpace(Configuration.PackFolder) && folders.Contains(Configuration.PackFolder) == false)
+            {
+                <option value="@Configuration.PackFolder" disabled>未找到 · @Configuration.PackFolder</option>
+            }
+            @foreach (string folder in folders)
+            {
+                <option value="@folder">@folder</option>
+            }
+        </select>
+        <Button Icon="folder-open" OnClick="OpenPacks">打开目录</Button>
+        <Button Icon="reload" OnClick="Refresh">刷新</Button>
+        <Button Icon="cloud-download" OnClick="ToggleOnline" Disabled="Busy">@(showOnline ? "收起列表" : "在线角色")</Button>
+    </div>
+    @if (showOnline)
+    {
+        <section class="pet-catalog">
+            <header>
+                <strong>在线角色</strong>
+                <div>
+                    <Button Type="@ButtonType.Link" Size="@ButtonSize.Small" OnClick="() => showContribution = true">贡献角色包</Button>
+                    <Button Type="@ButtonType.Link" Size="@ButtonSize.Small" Icon="reload" OnClick="RefreshOnline" Disabled="Busy">刷新列表</Button>
+                </div>
+            </header>
+            @if (fetching)
+            {
+                <small>正在获取角色列表…</small>
+            }
+            else if (online.Length == 0 && error is null)
+            {
+                <small>暂无可下载的角色包。</small>
+            }
+            @foreach (OnlinePetPack pack in online)
+            {
+                bool installed = folders.Contains(pack.Name);
+                bool selected = installed && (Configuration.PackFolder == pack.Name ||
+                    (folders.Length == 1 && string.IsNullOrWhiteSpace(Configuration.PackFolder)));
+                <article @key="pack.Name">
+                    <div>
+                        <strong>@pack.Name</strong>
+                        @if (installing != pack)
+                        {
+                            <small>@((pack.Size / 1048576d).ToString("0.##")) MiB</small>
+                        }
+                    </div>
+                    @if (selected)
+                    {
+                        <small>已选用</small>
+                    }
+                    else if (installed)
+                    {
+                        <Button Disabled="Busy" OnClick="() => SelectPack(pack)">选用本地角色</Button>
+                    }
+                    else if (installing == pack)
+                    {
+                        <div class="pet-pack-progress">
+                            <small>@packProgress.Step</small>
+                            <progress aria-label="@(pack.Name + "角色包")" max="1" value="@packProgress.Fraction"></progress>
+                        </div>
+                    }
+                    else
+                    {
+                        <Button Type="@ButtonType.Primary" Disabled="Busy" OnClick="() => Download(pack)">
+                            下载并选用
+                        </Button>
+                    }
+                </article>
+            }
+            @if (error is not null)
+            {
+                <span role="alert">@error</span>
+            }
+        </section>
+    }
+    @if (folders.Length == 0 && showOnline == false)
+    {
+        <small>从「在线角色」下载，或在角色包目录中新建文件夹，放入透明视频「待机.webm」后刷新。</small>
+    }
+    @if (Module is { IsAwaked: true, HasPerformances: true } pet)
+    {
+        string[] options = pet.PerformanceOptions();
+        <section class="pet-catalog">
+            <header>
+                <strong>多人合演</strong>
+                <Button Type="@ButtonType.Link" Size="@ButtonSize.Small" OnClick="StateHasChanged">刷新搭档</Button>
+            </header>
+            @if (options.Length == 0)
+            {
+                <small>暂无可邀请的搭档。请激活支持同一合演的角色，并为双方启用函数调用。</small>
+            }
+            else
+            {
+                <div class="pet-performances">
+                    @foreach (string option in options)
+                    {
+                        <Button Disabled="@inviting" OnClick="@(() => Invite(pet, option))">@($"邀请 · {option}")</Button>
+                    }
+                </div>
+                <small>@(inviting ? "正在等待搭档答复或合演结束…" : "搭档同意后，各自走到站位再开始合演。")</small>
+            }
+        </section>
+    }
+    <div>桌宠高度（px）<InputNumber @bind-Value="@Configuration.Height" Min="88" Max="640" /></div>
+    <div>空闲时走动 <Switch @bind-Value="@Configuration.WalkWhenIdle" /></div>
+    <div>视频音量（%）<InputNumber @bind-Value="@Configuration.SoundVolume" Min="0" Max="100" /></div>
+    <div>互动通知 AI <Switch @bind-Value="@Configuration.NotifyAiOnInteraction" /></div>
+    <small>提起、放下各 1 分，拖拽 2 分，双击戳击、抚摸各 3 分，晃晕、撞晕、摔倒、吃文件各 6 分。满 6 分立即通知并清零。未满 6 分时，停手满 2 秒自动清零。通知包含交互时的屏幕坐标。</small>
+    <div>播放角色包中的函数动画 <Switch @bind-Value="@Configuration.AnimateFunctions" /></div>
+    @if (OperatingSystem.IsWindows())
+    {
+        <div>拖文件到桌宠身上（确认后移入回收站） <Switch @bind-Value="@Configuration.EnableRecycleDrop" /></div>
+        <small>开启互动通知后，回收成功会将文件名发给 AI，不发送目录和文件内容。</small>
+    }
+    <small>双击戳一下，鼠标在身上来回移动可抚摸。按住提起，拖动后松手放下，快速松手可甩飞。拎起后快速连续折返 5 次会晃晕，晕时仍可拖动。高速撞边会立即眩晕。高速甩出且未撞晕时，会在快停下时摔倒。右键输入文字。</small>
+    <small>文字聊天和 AI 互动需要启用「桌宠控制」。应用配置后重新激活角色。</small>
+</div>
+
+<Modal Title="贡献角色包" Visible="@showContribution" OnCancel="() => showContribution = false" Footer="null">
+    <ol style="padding-left:1.5em; line-height:1.8">
+        <li>在本地测试待机和动作，确认素材可以公开分享，文件中没有私人信息。</li>
+        <li>打开「角色包目录」，将角色文件夹里的文件直接压成 <code>角色名.zip</code>，例如 <code>真央.zip</code>，不要套一层文件夹。</li>
+        <li>登录 GitHub，在 <code>Packs</code> 目录添加或替换 ZIP，按 README 生成并填写目录项，提交 Pull Request。合并后，点击「刷新列表」查看。</li>
+    </ol>
+    <div style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px">
+        <Button OnClick="() => showContribution = false">关闭</Button>
+        <Button OnClick="OpenPacks">角色包目录</Button>
+        <a class="ant-btn ant-btn-primary" href="https://github.com/BDFFZI/Alife.OfficialPluginStorage/tree/main/Alife.Function.DeskPet.Video/Packs" target="_blank" rel="noopener noreferrer">打开 GitHub</a>
+    </div>
+</Modal>
+
+<style>
+    .video-desk-pet-settings { display:grid; gap:14px; padding:16px 4px; }
+    .video-desk-pet-settings > div { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    .pet-pack-picker { flex-wrap:wrap; }
+    .pet-performances { display:flex; gap:8px; flex-wrap:wrap; }
+    @@media (max-width: 560px) {
+        .video-desk-pet-settings .pet-pack-picker select { flex-basis:calc(100% - 60px); }
+        .pet-pack-picker .ant-btn { flex:auto; padding-inline:8px; }
+    }
+    .video-desk-pet-settings select { flex:1 1 140px; min-width:0; width:100%; height:32px; padding:0 8px; border-radius:6px;
+        color:var(--alife-text); background:var(--alife-bg-container); border:1px solid var(--alife-border); }
+    .video-desk-pet-settings small { color:var(--alife-text-secondary); line-height:1.7; }
+    .video-desk-pet-settings .pet-catalog { display:grid; gap:10px; padding:12px; border:1px solid var(--alife-border); border-radius:8px; overflow-wrap:anywhere; }
+    .pet-catalog > header, .pet-catalog > article { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+    .pet-catalog > article { border-top:1px solid var(--alife-border); padding-top:10px; }
+    .pet-catalog > article div { display:grid; gap:2px; }
+    .pet-pack-progress { flex:1 1 260px; min-width:0; max-width:340px; }
+    .pet-pack-progress progress { width:100%; height:6px; border:0; border-radius:4px; overflow:hidden; appearance:none; }
+    .pet-pack-progress progress::-webkit-progress-bar { background:var(--alife-border); }
+    .pet-pack-progress progress::-webkit-progress-value { background:var(--alife-primary); }
+    .pet-pack-progress progress:indeterminate::-webkit-progress-bar {
+        background:linear-gradient(var(--alife-primary),var(--alife-primary)) no-repeat var(--alife-border);
+        background-size:35% 100%;
+        animation:pet-pack-loading 1.4s infinite alternate ease-in-out;
+    }
+    @@keyframes pet-pack-loading { to { background-position:100% 0; } }
+    .pet-catalog [role=alert] { color:var(--alife-error); }
+</style>
+
+@code {
+    string[] folders = [];
+    bool showOnline;
+    bool showContribution;
+    bool fetching, inviting;
+    string? error;
+    OnlinePetPack? installing;
+    (string Step, float? Fraction) packProgress;
+    OnlinePetPack[] online = [];
+
+    bool Busy => fetching || installing is not null;
+
+    protected override void OnInitialized() => Refresh();
+
+    void Refresh() => folders = VideoDeskPet.FindPacks();
+
+    async Task Invite(VideoDeskPet pet, string option)
+    {
+        inviting = true;
+        try { await Messages.InfoAsync(await pet.RequestPerformance(option)); }
+        finally { inviting = false; }
+    }
+
+    async Task ToggleOnline()
+    {
+        showOnline = !showOnline;
+        if (showOnline && online.Length == 0) await RefreshOnline();
+    }
+
+    async Task RefreshOnline()
+    {
+        Refresh();
+        fetching = true;
+        error = null;
+        try { online = await OnlinePetPack.ListAsync(); }
+        catch (Exception e)
+        {
+            Logger.LogWarning(e, "获取视频桌宠角色列表失败");
+            error = e is InvalidDataException ? e.Message : "无法获取在线角色，请检查网络或镜像设置后刷新。";
+        }
+        finally { fetching = false; }
+    }
+
+    async Task Download(OnlinePetPack pack)
+    {
+        if (Busy) return;
+        installing = pack;
+        error = null;
+        packProgress = ("正在准备角色包", null);
+        Progress<(string Step, float? Fraction)> progress = new(value => {
+            if (installing != pack) return;
+            packProgress = value;
+            StateHasChanged();
+        });
+        try
+        {
+            await pack.InstallAsync(VideoDeskPet.PackRoot, progress);
+            SelectPack(pack);
+        }
+        catch (Exception e)
+        {
+            Logger.LogWarning(e, "下载视频桌宠角色包 {Name} 失败", pack.Name);
+            error = e is OperationCanceledException ? "下载超时，请重试。" : "下载失败。" + e.Message;
+        }
+        finally
+        {
+            installing = null;
+            Refresh();
+        }
+    }
+
+    void SelectPack(OnlinePetPack pack)
+    {
+        error = null;
+        Configuration.PackFolder = pack.Name;
+    }
+
+    async Task OpenPacks()
+    {
+        try
+        {
+            Directory.CreateDirectory(VideoDeskPet.PackRoot);
+            await Application.RevealFolderAsync(VideoDeskPet.PackRoot);
+        }
+        catch (Exception e)
+        {
+            Logger.LogWarning(e, "打开视频桌宠角色包目录失败");
+            await Messages.ErrorAsync("打开角色包目录失败：" + e.Message);
+        }
+    }
+}

@@ -1,0 +1,132 @@
+@using System.ComponentModel
+@using System.Reflection
+@attribute [SystemMenu("扩展管理","layout",40,Closable = false)]
+@inject ExtensionSystem ExtensionSystem
+@implements IDisposable
+
+<div class="alife-page">
+    <div style="margin-bottom: 24px;">
+        <Title Level="4" Style="margin: 0;">扩展管理</Title>
+        <Text Type="@TextElementType.Secondary">
+            同类扩展使用相同 ID 时，优先级最高的已启用项生效。关闭后会自动切换到下一项。
+        </Text>
+    </div>
+
+    @foreach (IGrouping<Type, ExtensionRegistration> group in GetAttributeGroups())
+    {
+        ILookup<string, ExtensionRegistration> implementations = group.ToLookup(item => item.Id);
+        <div style="margin-bottom: 24px;">
+            <Title Level="5" Style="margin-bottom: 12px; color: var(--alife-primary-text);">@(group.Key.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? group.Key.Name)</Title>
+            <div class="alife-panel" style="padding: 0; overflow: hidden;">
+                <div class="ui-row ui-row-head">
+                    <div>扩展</div>
+                    <div>来源</div>
+                    <div class="ui-row-switch">启用</div>
+                </div>
+                @foreach (ExtensionRegistration registration in group.OrderBy(item => item.Id, StringComparer.Ordinal))
+                {
+                    <div class="ui-row" @key="@registration">
+                        <div>
+                            <span title="@registration.ImplementationType.FullName">@(registration.Attribute.Name ?? registration.ImplementationType.Name)</span>
+                            @if (implementations[registration.Id].Count() > 1)
+                            {
+                                @if (registration.IsEnabled)
+                                {
+                                    <Tag Color="@(registration.IsActive ? "green" : "default")">@(registration.IsActive ? "生效中" : "候补")</Tag>
+                                }
+                                <div class="extension-id">@registration.Id · 优先级 @registration.Attribute.Priority</div>
+                            }
+                        </div>
+                        <div>
+                            <Tag Color="@(registration.PluginId == null ? "default" : "blue")" Style="margin: 0;">
+                                @(registration.PluginId == null ? "客户端自带" : $"插件：{registration.PluginId}")
+                            </Tag>
+                        </div>
+                        <div class="ui-row-switch">
+                            @if (registration.Attribute.Closable)
+                            {
+                                <Switch Value="@registration.IsEnabled"
+                                        ValueChanged="@((bool enabled) => ExtensionSystem.SetEnabled(registration, enabled))"/>
+                            }
+                            else
+                            {
+                                <span title="常驻入口"><Icon Type="@IconType.Outline.Lock"/></span>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .ui-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 13px 18px;
+        border-bottom: 1px solid var(--alife-split);
+        min-width: 0;
+    }
+
+    .extension-id {
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--alife-text-secondary);
+    }
+
+    .ui-row:last-child {
+        border-bottom: none;
+    }
+
+    .ui-row > div:nth-child(1) {
+        flex: 3;
+        min-width: 0;
+        word-break: break-all;
+    }
+
+    .ui-row > div:nth-child(2) {
+        flex: 2;
+        min-width: 0;
+    }
+
+    .ui-row .ant-tag { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+    @@media (max-width: 700px) {
+        .ui-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
+        .ui-row .ui-row-switch { grid-column: 2; grid-row: 1 / span 2; }
+        .ui-row-head > div:nth-child(2) { display: none; }
+    }
+    .ui-row-switch {
+        width: 64px;
+        text-align: right;
+    }
+
+    .ui-row-head {
+        font-size: 13px;
+        color: var(--alife-text-tertiary);
+        background: var(--alife-bg-subtle);
+    }
+</style>
+
+@code {
+    protected override void OnInitialized()
+    {
+        ExtensionSystem.RegistrationsChanged += OnRegistrationsChanged;
+    }
+    public void Dispose()
+    {
+        ExtensionSystem.RegistrationsChanged -= OnRegistrationsChanged;
+    }
+
+    void OnRegistrationsChanged() => InvokeAsync(StateHasChanged);
+
+    List<IGrouping<Type, ExtensionRegistration>> GetAttributeGroups()
+    {
+        return ExtensionSystem.GetAllRegistrations()
+            .GroupBy(registration => registration.ExtensionType)
+            .OrderBy(group => group.Key.FullName, StringComparer.Ordinal)
+            .ToList();
+    }
+}

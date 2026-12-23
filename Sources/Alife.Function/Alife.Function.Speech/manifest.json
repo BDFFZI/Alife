@@ -1,9 +1,10 @@
 {
-  "Version": "5.1.0",
+  "Version": "5.2.0",
   "Dependencies": {
     "Alife.Function.AIModelUtility": "",
     "Alife.Function.FunctionCaller": ""
   },
+  "Environments": { "nuget": { "NAudio.Core": ">=2.3.0" } },
   "Windows": {
     "Environments": {
       "nuget": {

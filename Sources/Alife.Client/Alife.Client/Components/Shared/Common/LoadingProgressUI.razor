@@ -1,0 +1,58 @@
+@{
+    int? percent = Value.Fraction is float fraction ? Math.Clamp((int)(fraction * 100), 0, 100) : null;
+    RenderFragment bar = @<progress class="loading-bar" aria-label="@Value.Step" max="1" value="@Value.Fraction"></progress>;
+}
+@if (Overall)
+{
+    @bar
+}
+else
+{
+    <div class="module-loading">
+        <span>@Value.Step</span>
+        @if (percent.HasValue)
+        {
+            <strong>@(percent)%</strong>
+        }
+        @bar
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public (string Step, float? Fraction) Value { get; set; }
+    [Parameter] public bool Overall { get; set; }
+}
+
+<style>
+    progress.loading-bar {
+        display: block;
+        width: 100%;
+        height: 8px;
+        border: 0;
+        border-radius: 8px;
+        overflow: hidden;
+        appearance: none;
+        background: var(--alife-border);
+    }
+    .loading-bar::-webkit-progress-bar { background: transparent; }
+    .loading-bar::-webkit-progress-value { background: var(--alife-primary); border-radius: 8px; }
+    .module-loading {
+        display: grid;
+        align-items: center;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 9px;
+        padding: 12px 14px;
+        background: var(--alife-bg-subtle);
+        border-radius: var(--alife-radius);
+        color: var(--alife-text-secondary);
+        font-size: 13px;
+    }
+    .module-loading strong { color: var(--alife-primary-text); }
+    .module-loading .loading-bar { grid-column: 1 / -1; height: 5px; }
+    .module-loading .loading-bar:indeterminate {
+        background: linear-gradient(var(--alife-primary), var(--alife-primary)) no-repeat var(--alife-border);
+        background-size: 35% 100%;
+        animation: module-loading 1.2s ease-in-out infinite alternate;
+    }
+    @@keyframes module-loading { to { background-position: 100% 0; } }
+</style>

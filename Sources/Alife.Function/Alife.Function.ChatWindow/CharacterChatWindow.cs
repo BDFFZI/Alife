@@ -8,15 +8,16 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Client;
+using Alife.Function.MessageRendering;
 using Alife.Framework;
-using Alife.Function.Auditory;
 using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.ChatWindow;
 
 public sealed class CharacterChatWindow(
-    string characterName,
-    Func<IAuditoryModel?> resolveVoiceModel,
+    Character character,
+    ClientDataStore clientDataStore,
+    ChatActivity activity,
     ChatMessageStatistics statistics,
     IAlifeApplication alifeApplication,
     PluginSystem pluginSystem,
@@ -33,7 +34,10 @@ public sealed class CharacterChatWindow(
 
             if (messageSubscribed == false)
             {
-                statistics.MessageChanged += OnMessageChanged;
+                statistics.MessageChanged += OnStateChanged;
+                ChatFiles.PendingChanged += OnStateChanged;
+                MessageDisplay.Changed += OnDisplayChanged;
+                clientDataStore.AvatarChanged += OnAvatarChanged;
                 messageSubscribed = true;
             }
 
@@ -62,12 +66,12 @@ public sealed class CharacterChatWindow(
         {
             if (messageSubscribed)
             {
-                statistics.MessageChanged -= OnMessageChanged;
+                statistics.MessageChanged -= OnStateChanged;
+                ChatFiles.PendingChanged -= OnStateChanged;
+                MessageDisplay.Changed -= OnDisplayChanged;
+                clientDataStore.AvatarChanged -= OnAvatarChanged;
                 messageSubscribed = false;
             }
-
-            voice.Recognized -= OnVoiceRecognized;
-            await voice.DisposeAsync();
 
             await DisposeWindowAsync();
         }
@@ -75,6 +79,24 @@ public sealed class CharacterChatWindow(
         {
             windowGate.Release();
         }
+    }
+
+    internal void RefreshAuditoryState()
+    {
+        if (isReady == false)
+            return;
+
+        ChatListening state = ChatListening.Read(activity);
+        if (state == lastAuditoryState)
+            return;
+
+        lastAuditoryState = state;
+        _ = RunGuardedAsync(() => PostAsync(new {
+            type = "auditory",
+            available = state.Available,
+            microphone = state.Microphone,
+            systemAudio = state.SystemAudio,
+        }));
     }
 
     async Task CreateWindowAsync()
@@ -98,7 +120,6 @@ public sealed class CharacterChatWindow(
             MinCollapsedHeight);
         bounds.X = Math.Clamp(bounds.X, 0, Math.Max(0, screenWidth - bounds.Width));
         bounds.Y = Math.Clamp(bounds.Y, 0, Math.Max(0, screenHeight - bounds.Height));
-        expandedHeight = DefaultHeight;
 
         string pluginId = pluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(CharacterChatWindow))
             ?? throw new InvalidOperationException("无法确定角色对话窗口所属插件");
@@ -120,8 +141,8 @@ public sealed class CharacterChatWindow(
         window = created;
         readySource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lastStateJson = "";
+        sentPreviewIds.Clear();
         isReady = false;
-        stateDirty = false;
 
         try
         {
@@ -131,9 +152,10 @@ public sealed class CharacterChatWindow(
             if (ready != readySource.Task)
                 logger.LogWarning("角色对话窗口未在超时前完成初始化，继续显示。");
 
+            stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await PushStateAsync();
             stateLoopCancellation = new CancellationTokenSource();
             _ = StateLoopAsync(stateLoopCancellation.Token);
-            await PushStateAsync();
         }
         catch
         {
@@ -156,28 +178,35 @@ public sealed class CharacterChatWindow(
         {
             case "ready":
                 isReady = true;
-                stateDirty = true;
+                OnAvatarChanged();
+                stateChanged.TrySetResult();
                 readySource?.TrySetResult(true);
                 break;
-            case "send" when TryGetString(root, "text", out string? text):
+            case "send" when root.TryGetProperty("text", out JsonElement input) && input.GetString() is string text:
                 _ = RunGuardedAsync(() => SendAsync(text));
                 break;
-            case "voice_start":
-                _ = RunGuardedAsync(StartVoiceAsync, isVoice: true);
+            case "select_attachment":
+                bool folder = root.GetProperty("folder").GetBoolean();
+                _ = RunGuardedAsync(() => SelectAttachmentAsync(folder));
                 break;
-            case "voice_stop":
-                _ = RunGuardedAsync(StopVoiceAsync, isVoice: true);
+            case "add_attachment" when TryGetString(root, "name", out string? fileName) && root.TryGetProperty("data", out JsonElement payload):
+                string? data = payload.GetString();
+                _ = RunGuardedAsync(() => AddAttachmentAsync(fileName, data));
+                break;
+            case "remove_attachment" when TryGetString(root, "id", out string? removeId):
+                ChatFiles.Remove(characterName, removeId);
+                break;
+            case "open_attachment" when TryGetString(root, "id", out string? openId):
+                _ = RunGuardedAsync(() => ChatFiles.OpenAsync(alifeApplication, statistics, characterName, openId));
+                break;
+            case "toggle_microphone":
+                _ = RunGuardedAsync(() => ChatListening.ToggleAsync(activity, microphone: true));
+                break;
+            case "toggle_system_audio":
+                _ = RunGuardedAsync(() => ChatListening.ToggleAsync(activity, microphone: false));
                 break;
             case "toggle_history" when root.TryGetProperty("expanded", out JsonElement expandedProperty):
-                int collapsedHeight = root.TryGetProperty("height", out JsonElement heightProperty)
-                    ? heightProperty.GetInt32()
-                    : MinCollapsedHeight;
-                int historyX = root.TryGetProperty("x", out JsonElement historyXProperty) ? historyXProperty.GetInt32() : bounds.X;
-                int historyY = root.TryGetProperty("y", out JsonElement historyYProperty) ? historyYProperty.GetInt32() : bounds.Y;
-                int historyHeight = root.TryGetProperty("currentHeight", out JsonElement currentHeightProperty)
-                    ? currentHeightProperty.GetInt32()
-                    : bounds.Height;
-                _ = RunGuardedAsync(() => SetHistoryExpandedAsync(expandedProperty.GetBoolean(), collapsedHeight, historyX, historyY, historyHeight));
+                _ = RunGuardedAsync(() => SetHistoryExpandedAsync(expandedProperty.GetBoolean()));
                 break;
             case "drag_start":
                 dragStartBounds = bounds;
@@ -202,12 +231,9 @@ public sealed class CharacterChatWindow(
     async Task SendAsync(string text)
     {
         string message = text.Trim();
-        if (message.Length == 0)
-            return;
-
         ChatWindowSettings settings = storageSystem.GetObject(ChatWindowSettings.StorageKey, new ChatWindowSettings())
             ?? new ChatWindowSettings();
-        if (statistics.SendMessage(characterName, settings.UserTag + message) == false)
+        if (ChatFiles.Send(statistics, characterName, settings.UserTag, message) == false)
         {
             await PostAsync(new { type = "send-error", message = "角色当前未在运行" });
             return;
@@ -216,61 +242,37 @@ public sealed class CharacterChatWindow(
         await PostAsync(new { type = "sent" });
     }
 
-    async Task StartVoiceAsync()
+    async Task SelectAttachmentAsync(bool folder)
     {
-        voiceRecognized = false;
-        voice.Recognized -= OnVoiceRecognized;
-        voice.Recognized += OnVoiceRecognized;
-        try
-        {
-            await voice.StartAsync();
-        }
-        catch
-        {
-            voice.Recognized -= OnVoiceRecognized;
-            throw;
-        }
-
-        await PostAsync(new { type = "voice-state", state = "recording" });
+        string? warning = await ChatFiles.SelectAsync(alifeApplication, characterName, folder);
+        if (warning != null)
+            await PostAsync(new { type = "notice", message = warning });
     }
 
-    async Task StopVoiceAsync()
+    async Task AddAttachmentAsync(string fileName, string? data)
     {
-        await PostAsync(new { type = "voice-state", state = "processing" });
-        string text = "";
         try
         {
-            text = await voice.StopAsync();
+            await ChatFiles.AddAsync(characterName, fileName, data);
         }
         finally
         {
-            voice.Recognized -= OnVoiceRecognized;
+            await PostAsync(new { type = "attachment_received" });
         }
-
-        if (voiceRecognized == false)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                await PostAsync(new { type = "voice-state", state = "idle", message = "没有识别到语音" });
-                return;
-            }
-
-            await PostAsync(new { type = "voice-text", text });
-        }
-
-        await PostAsync(new { type = "voice-state", state = "idle" });
     }
 
-    void OnVoiceRecognized(string text)
+    void OnAvatarChanged()
     {
-        voiceRecognized = true;
-        _ = RunGuardedAsync(() => PostAsync(new { type = "voice-text", text }), isVoice: true);
+        if (isReady)
+            _ = RunGuardedAsync(() => PostAsync(new { type = "avatar", image = clientDataStore.GetAvatar(character) }));
     }
 
-    void OnMessageChanged(string name)
+    void OnDisplayChanged() => stateChanged.TrySetResult();
+
+    void OnStateChanged(string name)
     {
         if (name == characterName)
-            stateDirty = true;
+            stateChanged.TrySetResult();
     }
 
     async Task PushStateAsync()
@@ -279,41 +281,70 @@ public sealed class CharacterChatWindow(
             return;
 
         List<ChatMessage> messages = statistics.GetMessages(characterName);
-        object[] snapshot;
-        lock (messages)
+        IReadOnlyList<ChatAttachment> pendingAttachments = ChatFiles.Pending(characterName);
+        List<object> previews = [];
+        List<string> previewIds = [];
+        void CollectPreview(ChatAttachment attachment)
         {
-            snapshot = messages
-                .Select(message => {
-                    string? reasoning = null;
-                    if (message.IsInputting && message.Content.Length == 0)
-                    {
-                        reasoning = message.Reasoning;
-                        if (reasoning.Length > ReasoningPreviewLength)
-                            reasoning = reasoning[^ReasoningPreviewLength..];
-                    }
-
-                    return (object)new {
-                        sender = message.IsUser ? "我" : characterName,
-                        content = message.Content,
-                        reasoning,
-                        fromUser = message.IsUser,
-                        inputting = message.IsInputting,
-                    };
-                })
-                .ToArray();
+            if (attachment.PreviewDataUri == null || sentPreviewIds.Contains(attachment.Id) || previewIds.Contains(attachment.Id))
+                return;
+            previewIds.Add(attachment.Id);
+            previews.Add(new { id = attachment.Id, dataUri = attachment.PreviewDataUri });
         }
+        static object CreateAttachmentState(ChatAttachment attachment) => new {
+            id = attachment.Id,
+            fileName = attachment.FileName,
+            size = attachment.Size,
+            isFolder = attachment.IsFolder,
+        };
+
+        ChatMessage[] history;
+        lock (messages)
+            history = [.. messages];
+        object[] snapshot = history
+            .Select(message => {
+                string? reasoning = null;
+                if (message.IsInputting && message.Content.Length == 0)
+                {
+                    reasoning = message.Reasoning;
+                    if (reasoning.Length > ReasoningPreviewLength)
+                        reasoning = reasoning[^ReasoningPreviewLength..];
+                }
+
+                ChatAttachment[] files = ChatFiles.ForMessage(message);
+                foreach (ChatAttachment attachment in files)
+                    CollectPreview(attachment);
+
+                return (object)new {
+                    sender = message.IsUser ? "我" : characterName,
+                    content = message.Content,
+                    formatted = MessageDisplay.Format(message, activity)?.Value,
+                    reasoning,
+                    fromUser = message.IsUser,
+                    inputting = message.IsInputting,
+                    attachments = files.Select(CreateAttachmentState).ToArray(),
+                };
+            })
+            .ToArray();
+        foreach (ChatAttachment attachment in pendingAttachments)
+            CollectPreview(attachment);
+        object[] pendingSnapshot = pendingAttachments.Select(CreateAttachmentState).ToArray();
 
         string json = JsonSerializer.Serialize(new {
             type = "state",
             characterName,
             messages = snapshot,
-            voiceAvailable = voice.IsAvailable,
+            pendingAttachments = pendingSnapshot,
+            previews = previews.ToArray(),
+            maxAttachmentBytes = ChatFiles.MaxBytes,
         });
         if (json == lastStateJson)
             return;
 
         await PostJsonAsync(json);
         lastStateJson = json;
+        foreach (string id in previewIds)
+            sentPreviewIds.Add(id);
     }
 
     async Task StateLoopAsync(CancellationToken cancellationToken)
@@ -322,19 +353,9 @@ public sealed class CharacterChatWindow(
         {
             while (cancellationToken.IsCancellationRequested == false)
             {
+                await stateChanged.Task.WaitAsync(cancellationToken);
                 await Task.Delay(StatePushIntervalMs, cancellationToken);
-
-                bool voiceAvailable = voice.IsAvailable;
-                if (voiceAvailable != lastVoiceAvailable)
-                {
-                    lastVoiceAvailable = voiceAvailable;
-                    stateDirty = true;
-                }
-
-                if (stateDirty == false)
-                    continue;
-
-                stateDirty = false;
+                stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 await PushStateSafeAsync();
             }
         }
@@ -368,7 +389,7 @@ public sealed class CharacterChatWindow(
         await current.PostMessageAsync(json);
     }
 
-    async Task RunGuardedAsync(Func<Task> action, bool isVoice = false)
+    async Task RunGuardedAsync(Func<Task> action)
     {
         try
         {
@@ -379,10 +400,7 @@ public sealed class CharacterChatWindow(
             logger.LogError(exception, "执行角色对话窗口操作失败。");
             try
             {
-                if (isVoice)
-                    await PostAsync(new { type = "voice-state", state = "error", message = exception.Message });
-                else
-                    await PostAsync(new { type = "send-error", message = exception.Message });
+                await PostAsync(new { type = "send-error", message = exception.Message });
             }
             catch (Exception postException)
             {
@@ -396,14 +414,10 @@ public sealed class CharacterChatWindow(
         bounds = actualBounds;
     }
 
-    async Task SetHistoryExpandedAsync(bool expanded, int collapsedHeight, int windowX, int windowY, int currentHeight)
+    async Task SetHistoryExpandedAsync(bool expanded)
     {
-        int height = expanded ? expandedHeight : Math.Clamp(collapsedHeight, MinCollapsedHeight, expandedHeight);
-        Rectangle next = new(
-            windowX,
-            Math.Max(0, windowY + currentHeight - height),
-            bounds.Width,
-            height);
+        int height = expanded ? DefaultHeight : MinCollapsedHeight;
+        Rectangle next = new(bounds.X, Math.Max(0, bounds.Bottom - height), bounds.Width, height);
         bounds = next;
         await SetBoundsSafeAsync(next);
         SaveBounds();
@@ -484,19 +498,18 @@ public sealed class CharacterChatWindow(
     const int StatePushIntervalMs = 60;
     const int ReasoningPreviewLength = 160;
     readonly SemaphoreSlim windowGate = new(1, 1);
-    readonly ChatVoiceInput voice = new(resolveVoiceModel);
-    volatile bool voiceRecognized;
+    ChatListening lastAuditoryState;
     IAlifeWindow? window;
     TaskCompletionSource<bool>? readySource;
     CancellationTokenSource? stateLoopCancellation;
     Rectangle bounds;
     Rectangle dragStartBounds;
-    int expandedHeight;
+    string characterName => character.Name;
     string lastStateJson = "";
-    bool lastVoiceAvailable;
+    readonly HashSet<string> sentPreviewIds = new();
     bool dragging;
     bool isReady;
     bool messageSubscribed;
     bool disposed;
-    volatile bool stateDirty;
+    volatile TaskCompletionSource stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

@@ -26,5 +26,5 @@ public class AuditoryServiceConfig
 
     [DisplayName("显示听觉悬浮窗")]
     [Description("开启后显示控制麦克风和系统声音的悬浮窗。")]
-    public bool ShowOverlay { get; set; } = true;
+    public bool ShowOverlay { get; set; } = false;
 }

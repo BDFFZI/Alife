@@ -1,0 +1,104 @@
+@inherits CharacterMenu
+@attribute [CharacterMenu("角色设定","dashboard",40)]
+@using System.Reflection
+@inject ModuleSystem ModuleSystem
+@inject CharacterSystem CharacterSystem
+@inject INotificationService NotificationService
+
+<div class="alife-page alife-page-form">
+    <div
+        style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-shrink: 0;">
+        <Checkbox @bind-Value="Character.AutoActivate">
+            启动后自动激活
+        </Checkbox>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <Button Icon="@IconType.Outline.Reload"
+                    Loading="isLoading" OnClick="@(LoadCharacter)">重载设定
+            </Button>
+
+            <Button Type="@ButtonType.Primary"
+                    Icon="@IconType.Outline.Save"
+                    Loading="isLoading" OnClick="@(SaveCharacter)">应用设定
+            </Button>
+
+        </div>
+    </div>
+
+    <div class="character-fields">
+        <div class="alife-panel">
+            <Title Level="5" Style="flex-shrink: 0;">生日</Title>
+            <DatePicker @bind-Value="Character.Birthday"
+                        Format="yyyy-MM-dd HH:mm:ss"
+                        ShowTime="@true"
+                        Style="margin-bottom: 16px; border-radius: 8px; flex-shrink: 0;"/>
+
+            <Title Level="5" Style="flex-shrink: 0;">简介</Title>
+            <Input @bind-Value="Character.Description"
+                   Style="margin-bottom: 16px; border-radius: 8px; flex-shrink: 0;"/>
+
+            <Title Level="5" Style="flex-shrink: 0;">角色设定</Title>
+            <TextArea @bind-Value="Character.Prompt"
+                      Style="border-radius: 8px; flex: 1; resize: none;"></TextArea>
+        </div>
+
+        <div class="alife-panel">
+            <Title Level="5" Style="flex-shrink: 0;">启用的功能</Title>
+            <div
+                style="flex: 1; overflow-y: auto;">
+                <StringFolderSelectorUI
+                    Context="@(ModuleSystem.GetModuleFolder())"
+                    ItemTitleFilter="@(GetModuleName)"
+                    IsChecking="Character.Modules">
+                </StringFolderSelectorUI>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .character-fields { flex: 1; display: grid; grid-template-columns: 3fr 2fr; gap: 20px; min-height: 0; }
+    .character-fields .alife-panel { display: flex; flex-direction: column; min-height: 0; }
+    .character-fields h5.ant-typography { font-size: 15px; font-weight: 500; color: var(--alife-primary-text); }
+    .character-fields textarea.ant-input { font-size: 15px; line-height: 1.85; }
+    .character-fields .ant-tree-treenode { padding-bottom: 7px; }
+    .character-fields .ant-input, .character-fields .ant-picker { padding: 9px 13px; line-height: 1.75; }
+    @@media (max-width: 840px) {
+        .character-fields { flex: none; grid-template-columns: 1fr; }
+        .character-fields textarea { min-height: 180px; }
+    }
+</style>
+
+@code
+{
+    bool isLoading;
+
+    string GetModuleName(string fullName)
+    {
+        Type? type = ModuleSystem.GetModule(fullName);
+        if (type == null) return "[无法识别的模块] " + fullName;
+        ModuleAttribute? attr = type.GetCustomAttribute<ModuleAttribute>();
+        return attr?.Name ?? type.Name;
+    }
+
+    async Task SaveCharacter()
+    {
+        isLoading = true;
+
+        await Task.Run(() => CharacterSystem.SaveCharacter(Character));
+
+        _ = NotificationService.Success(new NotificationConfig { Message = "角色配置已成功保存！" });
+        isLoading = false;
+        StateHasChanged();
+    }
+
+    async Task LoadCharacter()
+    {
+        isLoading = true;
+
+        await Task.Run(() => CharacterSystem.LoadCharacter(Character));
+
+        _ = NotificationService.Success(new NotificationConfig { Message = "角色配置已重新加载！" });
+        isLoading = false;
+        StateHasChanged();
+    }
+}

@@ -2,11 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Alife.Foundation;
 
 namespace Alife.Function.FunctionCaller;
 
 public class XmlHandlerTable
 {
+    // Post-dispatch notifications contain no arguments or execution context.
+    public event Action<string>? FunctionCompleted;
     public IReadOnlyList<XmlHandler> GetAllHandlers()
     {
         return xmlHandlers;
@@ -95,15 +98,23 @@ public class XmlHandlerTable
                 return;
             throw new Exception($"环境中没有<{name}/>，请停止使用");
         }
+        bool executed = false;
         foreach (XmlFunction xmlFunction in xmlFunctionGroup)
         {
             if (disabledFunctions.Contains(xmlFunction))
                 continue;
 
             await xmlFunction.Invoker(tagContext, cancellationToken);
+            executed = true;
         }
 
-        // Console.WriteLine($"TagHandled {tagContext.CallMode} {name} {tagContext.Content}");
+        if (executed == false || cancellationToken.IsCancellationRequested ||
+            tagContext.CallMode is not (CallMode.OneShot or CallMode.Closing) || FunctionCompleted is not { } observers) return;
+        foreach (Action<string> observer in observers.GetInvocationList())
+        {
+            try { observer(name); }
+            catch (Exception exception) { AlifeLog.LogError(exception); }
+        }
     }
 
     readonly List<XmlHandler> xmlHandlers = new();

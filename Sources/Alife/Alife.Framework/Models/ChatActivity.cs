@@ -25,7 +25,8 @@ public class ChatActivity(
     public ConstructContainer Container => container;
     public SemaphoreSlim ContainerLock => containerLock;
 
-    public async Task Awake(IProgress<(string, float)>? progress = null)
+    public async Task Awake(IProgress<(string, float)>? progress = null,
+        IProgress<(string Step, float? Fraction)>? moduleProgress = null)
     {
         //创建服务容器
         container = new();
@@ -43,7 +44,8 @@ public class ChatActivity(
         //创建基础环境
         {
             //创建chatbot
-            progress?.Report(($"构造 {TypeUtility.GetReadableName(typeof(ChatBot))} 模块", 0));
+            // 准备、初始化、启动各占一段，下载百分比只描述当前模块内的任务。
+            progress?.Report(($"正在准备{TypeUtility.GetReadableName(typeof(ChatBot))}", 0));
             container.RegisterBuilder(typeof(ChatBot));
             ChatBot = (ChatBot)await container.RequireInstance(typeof(ChatBot));
             await ResetLanguageModel();
@@ -55,7 +57,7 @@ public class ChatActivity(
             for (int index = 0; index < enabledModuleTypes.Length; index++)
             {
                 Type moduleType = enabledModuleTypes[index];
-                progress?.Report(($"构造 {TypeUtility.GetReadableName(moduleType)} 模块", (float)index / enabledModuleTypes.Length));
+                progress?.Report(($"正在准备 · {TypeUtility.GetReadableName(moduleType)}", (index + 1f) / (enabledModuleTypes.Length + 1) / 3));
                 await container.RequireInstance(moduleType);
             }
         }
@@ -67,27 +69,34 @@ public class ChatActivity(
                 ChatBot = ChatBot,
                 ChatActivity = this
             };
+            AwakeContext activationContext = awakeContext with { Progress = moduleProgress };
 
+            int count = container.Instances.Count(instance => instance is ChatBehaviour);
+            int current = 0;
             for (int index = 0; index < container.Instances.Count; index++)
             {
                 object instance = container.Instances[index];
-                progress?.Report(($"激活 {TypeUtility.GetReadableName(instance.GetType())} 模块", (float)index / container.Instances.Count));
-                await OnInstanceCreated(instance); //处理一下已创建物体
+                ConfigureInstance(instance);
+                if (instance is not ChatBehaviour behaviour) continue;
+
+                progress?.Report(($"正在初始化 · {TypeUtility.GetReadableName(behaviour.GetType())}", (1f + (float)current / count) / 3));
+                current++;
+                await behaviour.AwakeAsync(activationContext);
             }
 
-            container.InstanceCreated += OnInstanceCreated;
+            container.InstanceCreated += instance => {
+                ConfigureInstance(instance);
+                return instance is ChatBehaviour behaviour
+                    ? ModuleReloadProgress.AwakeAsync(behaviour, awakeContext)
+                    : Task.CompletedTask;
+            };
 
-            async Task OnInstanceCreated(object instance)
+            void ConfigureInstance(object instance)
             {
                 if (instance is IConfigurable configurable)
                 {
                     object configData = configurationSystem.GetConfiguration(instance.GetType(), character.StorageKey);
                     configurable.Configuration = configData;
-                }
-
-                if (instance is ChatBehaviour behaviour)
-                {
-                    await behaviour.AwakeAsync(awakeContext);
                 }
             }
         }
@@ -104,13 +113,14 @@ public class ChatActivity(
             for (int index = 0; index < behaviours.Length; index++)
             {
                 ChatBehaviour chatBehaviour = behaviours[index];
-                progress?.Report(($"启动 {TypeUtility.GetReadableName(chatBehaviour.GetType())} 模块", (float)index / behaviours.Length));
+                progress?.Report(($"正在启动 · {TypeUtility.GetReadableName(chatBehaviour.GetType())}", (2f + (float)index / behaviours.Length) / 3));
                 await chatBehaviour.StartOrUpdateAsync(new UpdateContext());
             }
         }
         //开始update
         cancelTimerSource = new CancellationTokenSource();
         StartTimer(0.3f, cancelTimerSource.Token);
+        progress?.Report(("准备就绪", 1));
     }
     public async Task Destroy(IProgress<(string, float)>? progress = null)
     {

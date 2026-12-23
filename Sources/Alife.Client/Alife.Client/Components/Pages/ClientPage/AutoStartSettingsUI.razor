@@ -1,0 +1,37 @@
+@namespace Alife.Client.Components.Pages.SystemManagement
+@attribute [SettingsItem("开机自启", Order = 30)]
+@inject IAlifeClient AlifeClient
+@inject INotificationService NotificationService
+
+<div class="alife-field">
+    <div class="alife-field-head">
+        <span class="alife-field-title">开机自启</span>
+        <Switch @key="autoStartRevision" Checked="autoStartOnBoot" CheckedChanged="@OnAutoStartChanged"/>
+    </div>
+    <span class="alife-hint">登录系统时自动运行 Alife。</span>
+</div>
+
+@code {
+    bool autoStartOnBoot;
+    int autoStartRevision;
+
+    protected override void OnInitialized() => autoStartOnBoot = AlifeClient.GetAutoStart();
+
+    async Task OnAutoStartChanged(bool value)
+    {
+        try
+        {
+            AlifeClient.SetAutoStart(value);
+            autoStartOnBoot = AlifeClient.GetAutoStart();
+            await NotificationService.Success(new NotificationConfig { Message = value ? "已开启开机自启" : "已关闭开机自启" });
+        }
+        catch (Exception error)
+        {
+            await NotificationService.Error(new NotificationConfig { Message = error.Message });
+        }
+        finally
+        {
+            autoStartRevision++;
+        }
+    }
+}

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+    <PropertyGroup>
+        <RootNamespace>Alife.Function.UIUtility</RootNamespace>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Markdig" Version="1.8.0" />
+        <ProjectReference Include="..\Alife.Function.FunctionCaller\Alife.Function.FunctionCaller.csproj" />
+    </ItemGroup>
+</Project>

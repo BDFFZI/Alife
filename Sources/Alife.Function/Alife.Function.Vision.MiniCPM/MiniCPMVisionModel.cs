@@ -99,10 +99,12 @@ public class MiniCPMVisionModel(
     protected override async Task OnAwake()
     {
         const string ModelId = "OpenBMB/MiniCPM-V-4.6";
-        string modelPath = ModelDownloader.EnsureModelExisting(alifeApplication, ModelId);
+        string modelPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, null, Progress, DestroyCancellationToken);
         string precision = Configuration.Precision;
         pythonPipe = new PythonPipeProcess(alifeApplication, "minicpm_v", pythonCode);
+        Progress?.Report(("正在启动 MiniCPM 视觉服务", null));
         await pythonPipe.StartAsync();
+        Progress?.Report(("正在加载 MiniCPM 视觉模型", null));
         await pythonPipe.InvokeAsync<string>("init", modelPath, precision);
     }
     protected override async Task OnDestroy()

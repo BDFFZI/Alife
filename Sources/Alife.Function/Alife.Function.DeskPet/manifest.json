@@ -1,8 +1,8 @@
 {
-  "Version": "5.3.3",
+  "Version": "5.4.0",
+  "RequiresUI": true,
   "Dependencies": {
-    "Alife.Function.FunctionCaller": "",
-    "Alife.Function.MessageFilter": "",
-    "Alife.Function.Speech": ">=5.1.0"
+    "Alife.Function.FunctionCaller": ">=5.1.0",
+    "Alife.Function.MessageFilter": ""
   }
 }

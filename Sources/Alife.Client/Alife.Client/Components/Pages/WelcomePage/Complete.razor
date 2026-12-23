@@ -1,7 +1,6 @@
-@using System.Linq
+@using Alife.Client.Components.Pages.ClientPage
 @using Alife.Client.Components.Pages.SystemManagement
 @inject CharacterSystem CharacterSystem
-@inject ModuleSystem ModuleSystem
 @inject NavigationManager Navigation
 
 <div class="step-content">
@@ -9,17 +8,17 @@
         <Icon Type="@IconType.Outline.CheckCircle" Style="font-size:28px;"/>
     </div>
     <h2 class="step-title">配置完成</h2>
-    <p class="step-desc">Alife 已准备就绪，以下是关键功能入口</p>
+    <p class="step-desc">一切就绪，去认识你的桌面伙伴吧。</p>
 
     <div class="nav-cards">
         <div class="nav-card">
-            <div class="nc-icon" style="background:var(--alife-primary-border);color:var(--alife-primary);">
+            <div class="nc-icon" style="background:var(--alife-primary-bg);color:var(--alife-primary);">
                 <Icon Type="@IconType.Outline.User"/>
             </div>
             <div class="nc-body">
                 <h3 class="nc-title">角色编辑</h3>
-                <p class="nc-desc">创建和管理智能角色，编辑设定、启动对话</p>
-                <Button Size="@ButtonSize.Small" Block OnClick="@GoToCharacterOrSystem">进入角色页</Button>
+                <p class="nc-desc">设定伙伴的性格，开始对话</p>
+                <Button Size="@ButtonSize.Small" Block OnClick="@GoToCharacter">进入角色页</Button>
             </div>
         </div>
         <div class="nav-card">
@@ -28,7 +27,7 @@
             </div>
             <div class="nc-body">
                 <h3 class="nc-title">功能管理</h3>
-                <p class="nc-desc">配置各种已装功能的具体参数</p>
+                <p class="nc-desc">调整已安装功能的参数</p>
                 <Button Size="@ButtonSize.Small" Block OnClick="@GoToModuleCenter">前往系统管理</Button>
             </div>
         </div>
@@ -38,7 +37,7 @@
             </div>
             <div class="nc-body">
                 <h3 class="nc-title">插件市场</h3>
-                <p class="nc-desc">浏览和安装社区插件，扩展功能边界</p>
+                <p class="nc-desc">给伙伴添些新本领</p>
                 <Button Size="@ButtonSize.Small" Block OnClick="@GoToPluginMarket">前往插件市场</Button>
             </div>
         </div>
@@ -46,35 +45,24 @@
 
     <div class="step-actions" style="margin-top:20px;">
         <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" Icon="@IconType.Outline.Home" Block
-                OnClick="@GoToCharacterOrSystem">
+                OnClick="@GoToCharacter">
             开始使用 Alife
         </Button>
     </div>
 </div>
 
+<CreateCharacterModal @ref="creation" OnCreated="@CompleteWelcome"/>
+
 @code {
-    async void GoToCharacterOrSystem()
+    CreateCharacterModal creation = null!;
+
+    void GoToCharacter()
     {
-        try
-        {
-            var first = CharacterSystem.GetAllCharacters().FirstOrDefault();
-            if (first != null)
-            {
-                FinishOnboarding($"/agent/{first.Name}");
-            }
-            else
-            {
-                Character ch = CharacterSystem.CreateCharacter("真央");
-                ch.Modules = new HashSet<string>(ModuleSystem.GetAllModules()
-                    .Select(ModuleSystem.GetModuleId));
-                await CharacterSystem.SaveCharacter(ch);
-                FinishOnboarding($"/agent/{ch.Name}");
-            }
-        }
-        catch (Exception e)
-        {
-            AlifeLog.LogError(e);
-        }
+        Character? first = CharacterSystem.GetAllCharacters().FirstOrDefault();
+        if (first == null)
+            creation.Open();
+        else
+            FinishOnboarding($"/agent/{first.Name}");
     }
 
     void GoToPluginMarket()
@@ -89,45 +77,24 @@
         FinishOnboarding("/system");
     }
 
+    static void CompleteWelcome() => AlifeConfig.SetBool("WelcomeCompleted", true);
+
     void FinishOnboarding(string path)
     {
-        AlifeConfig.SetBool("WelcomeCompleted", true);
+        CompleteWelcome();
         Navigation.NavigateTo(path);
     }
 }
 
 <style>
-    .step-icon {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 16px;
-    }
-
-    .step-title {
-        margin: 0 0 8px;
-        font-size: 20px;
-        font-weight: 700;
-        color: var(--alife-text);
-        text-align: center;
-    }
-
-    .step-desc {
-        margin: 0 0 20px;
-        font-size: 13px;
-        color: var(--alife-text-tertiary);
-        text-align: center;
-    }
-
     .nav-cards {
         display: grid;
-        grid-template-columns: 1fr 1fr 1fr;
+        grid-template-columns: repeat(auto-fit, minmax(min(156px, 100%), 1fr));
         gap: 10px;
     }
 
+    .nav-card, .nc-body { display: flex; flex-direction: column; }
+    .nc-body, .nc-desc { flex: 1; }
     .nav-card {
         padding: 14px;
         background: var(--alife-bg-subtle);
@@ -161,7 +128,7 @@
 
     .nc-desc {
         margin: 0 0 8px;
-        font-size: 11px;
+        font-size: 12px;
         color: var(--alife-text-tertiary);
         line-height: 1.4;
     }

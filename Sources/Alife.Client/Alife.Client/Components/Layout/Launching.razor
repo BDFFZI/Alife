@@ -1,69 +1,52 @@
-@inject IJSRuntime JsRuntime
-
 <link rel="stylesheet" href="@Assets["_content/Alife.Client/Alife.Client.bundle.scp.css"]" />
 
-<div id="loadingScreen" class="loading-screen">
-    <div id="starsContainer" class="stars-container"></div>
-
-    <div class="glow-orb glow-orb--1"></div>
-    <div class="glow-orb glow-orb--2"></div>
-    <div class="glow-orb glow-orb--3"></div>
-
-    <div class="loading-logo-wrapper">
-        <img class="loading-logo" src="@Assets["_content/Alife.Client/images/alife-icon.png"]" alt="Alife"/>
-        <div class="loading-title">ALIFE</div>
-        @if (!string.IsNullOrEmpty(SubTitle))
-        {
-            <div class="loading-subtitle">@SubTitle</div>
-        }
-    </div>
-
-    <div class="loading-bar-container">
-        <div class="loading-bar">
-            <div class="loading-bar-fill"></div>
+<div class="loading-screen">
+    <div class="sky" aria-hidden="true">
+        <div class="stars">
+            @foreach (string position in Stars)
+            {
+                <i style="@position"></i>
+            }
         </div>
+        <div class="meteor"></div>
+        <svg class="hills" viewBox="0 0 1200 240" preserveAspectRatio="none">
+            <path fill="#5662b2" d="M0 27C164 68 176 27 358 72S628 77 822 58S1015 64 1200 12V240H0Z"/>
+            <path fill="#35458e" d="M0 39C160 81 240 53 432 88S764 99 925 78S1094 79 1200 46V240H0Z"/>
+            <path fill="currentColor" d="M0 79C141 69 242 105 429 116C641 129 765 103 960 96Q1080 92 1200 110V240H0Z"/>
+        </svg>
+        <svg class="cat" viewBox="0 0 74 66" fill="currentColor">
+            <path d="M7 4Q8 2 18 10Q24 8 30 10Q38 2 40 3L39 17Q45 29 34 34C34 43 50 52 41 65H7C3 53 15 44 14 34Q3 29 8 17Z"/>
+            <path d="M37 60Q63 65 58 48T69 33" stroke="currentColor" stroke-width="6" stroke-linecap="round" fill="none"/>
+        </svg>
     </div>
-
-    <div class="loading-tip">正在进入赛博生命的世界...</div>
-
-    <div class="cloud-decoration">
-        <div class="cloud cloud--1"></div>
-        <div class="cloud cloud--2"></div>
-        <div class="cloud cloud--3"></div>
+    <div class="brand">
+        <img src="@Assets["_content/Alife.Client/images/alife-icon.png"]" alt="" width="96" height="96"/>
+        <h1>Alife</h1>
+    </div>
+    <div class="progress" role="status">
+        <div class="loading-bar"></div>
+        @SubTitle
     </div>
 </div>
 
+<style>
+    .loading-screen ~ .log-entry {
+        color: #d8e3ff;
+        background: #ffffff0d;
+    }
+    .loading-screen ~ .log-entry:hover { background: #ffffff21; }
+</style>
+
 @code {
-    [Parameter]
-    public string? SubTitle { get; set; }
+    [Parameter] public string? SubTitle { get; set; }
+    [Parameter] public EventCallback OnReady { get; set; }
+
+    static readonly string[] Stars = Enumerable.Range(0, 84).Select(i =>
+        $"left:{i % 12 * 8 + Random.Shared.Next(2, 10)}%;top:{i / 12 * 11 + Random.Shared.Next(1, 11)}%;animation-delay:-{Random.Shared.Next(5000)}ms").ToArray();
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
-        var module = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./" + Assets["_content/Alife.Client/Components/Layout/Launching.razor.js"]);
-        await module.InvokeVoidAsync("initialize");
-        await module.DisposeAsync();
+        if (firstRender)
+            await OnReady.InvokeAsync();
     }
 }
-
-<style>
-    :root {
-        --alife-deep-blue: #2a3db8;
-        --alife-mid-blue: #5061E0;
-        --alife-light-purple: #7A83EE;
-        --alife-star: #fff;
-    }
-
-    * {
-        margin: 0;
-        padding: 0;
-        box-sizing: border-box;
-    }
-
-    html, body {
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    }
-</style>

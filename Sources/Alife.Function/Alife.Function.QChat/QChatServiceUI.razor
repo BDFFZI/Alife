@@ -1,287 +1,329 @@
 @namespace Alife.Function.QChat
 @inherits Alife.Framework.ModuleUIBase<QChatService, QChatServiceConfig>
 @using AntDesign
+@using Microsoft.AspNetCore.Components.Web
 @implements IDisposable
 @inject IMessageService MessageService
 
-<div style="background: var(--alife-bg-container); padding: 20px; border-radius: 8px; overflow: hidden;">
+<div class="qchat-settings">
     @* ───── 运行时状态 ───── *@
     @if (Module != null)
     {
-        <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 16px;">
-            <Title Level="4" Style="margin: 0;">群消息接收状态</Title>
-            <AntDesign.Text Type="TextElementType.Secondary">
-                @Module.GroupStates.Count(kv => kv.Value.IsEnabled) 个激活 / 共 @Module.GroupStates.Count 个群
-            </AntDesign.Text>
-        </Flex>
-
-        <Flex Align="FlexAlign.Center" Style="margin-bottom: 16px; gap: 8px;">
-            <Select TItemValue="long?" TItem="GroupMessageSource"
-                    @bind-Value="@selectedGroupId"
-                    Placeholder="选择群号"
-                    AllowClear
-                    Style="width: 240px;"
-                    ShowSearch>
-                <SelectOptions>
-                    @foreach (var kv in Module.GroupStates.OrderByDescending(x => x.Value.IsEnabled).ThenBy(x => x.Key))
-                    {
-                        <SelectOption TItemValue="long?" TItem="GroupMessageSource"
-                                      Value="@((long?)kv.Key)" Item="@kv.Value">
-                            @(kv.Value.IsEnabled ? "🟢" : "⚪") @kv.Key@(kv.Value.Name != null ? $" ({kv.Value.Name})" : "")
-                        </SelectOption>
-                    }
-                </SelectOptions>
-            </Select>
-
-            @if (selectedGroupId is { } gid && Module.GroupStates.TryGetValue(gid, out var selState))
-            {
-                <Button Danger="@selState.IsEnabled"
-                        Type="@ButtonType.Primary"
-                        Size="@ButtonSize.Small"
-                        OnClick="@(() => Module.QGroupSwitch(gid, !selState.IsEnabled))">
-                    @(selState.IsEnabled ? "关闭" : "开启")
-                </Button>
-                <Button Type="@ButtonType.Default"
-                        Size="@ButtonSize.Small"
-                        Disabled="@(selState.MessageBuffer.Count == 0)"
-                        OnClick="@(() => Module.FlushGroupMessage(selState))">
-                    立即推送
-                </Button>
-            }
-        </Flex>
-
-        @if (selectedGroupId is { } gid2 && Module.GroupStates.TryGetValue(gid2, out var st))
-        {
-            var remaining = Configuration.FlushInterval - (DateTime.Now - st.LastFlushedTime).TotalSeconds;
-            <Card Size="CardSize.Small" Style="border-radius: 8px; margin-bottom: 16px; max-width: 100%;">
-                <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 8px;">
-                    <Space Align="SpaceAlign.Center">
-                        <SpaceItem>
-                            <AntDesign.Text Strong Style="font-size: 16px;">群 @gid2</AntDesign.Text>
-                        </SpaceItem>
-                        <SpaceItem>
-                            <Tag
-                                Color="@(st.IsEnabled ? TagColor.Green : TagColor.Default)">@(st.IsEnabled ? "已激活" : "休眠")</Tag>
-                        </SpaceItem>
-                        <SpaceItem>
-                            <Tag Color="TagColor.Orange">
-                                <Icon Type="@IconType.Outline.ClockCircle"/>
-                                @(st.IsEnabled || st.MessageBuffer.Count != 0
-                                    ? $"推送: {Math.Ceiling(Math.Max(0, remaining))}s"
-                                    : "休眠")
-                            </Tag>
-                        </SpaceItem>
-                    </Space>
-                    <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                        最后活动: @st.LastUsingTime.ToString("HH:mm:ss")
-                    </AntDesign.Text>
-                </Flex>
-
-                @if (!string.IsNullOrEmpty(st.Name))
-                {
-                    <div style="margin-bottom: 8px;">
-                        <Tag Color="TagColor.Blue">@st.Name</Tag>
-                    </div>
-                }
-
-                @if (st.PreMessageBuffer.Count > 0)
-                {
-                    <div style="margin-bottom: 8px;">
-                        <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 12px;">
-                            激活前缓冲 (@st.PreMessageBuffer.Count):
-                        </AntDesign.Text>
-                        <div
-                            style="max-height: 80px; overflow-y: auto; background: var(--alife-bg-subtle); padding: 6px; border-radius: 4px; font-family: monospace; font-size: 11px; border: 1px dashed var(--alife-border-strong); margin-top: 4px; word-break: break-all; overflow-wrap: break-word;">
-                            @foreach (var msg in st.PreMessageBuffer)
-                            {
-                                <div style="color: var(--alife-text-tertiary); margin-bottom: 2px;">@msg</div>
-                            }
-                        </div>
-                    </div>
-                }
-
-                <AntDesign.Text Type="TextElementType.Secondary"
-                                Style="font-size: 12px; display: block; margin-bottom: 4px;">
-                    消息缓冲 (@st.MessageBuffer.Count):
+        <details class="qchat-groups">
+            <summary>
+                <span>群消息接收状态</span>
+                <AntDesign.Text Type="TextElementType.Secondary">
+                    @Module.GroupStates.Count(kv => kv.Value.IsEnabled) 个激活 / 共 @Module.GroupStates.Count 个群
                 </AntDesign.Text>
-                <div
-                    style="max-height: 200px; overflow-y: auto; background: var(--alife-bg-subtle); padding: 6px; border-radius: 4px; font-family: monospace; font-size: 12px; word-break: break-all; overflow-wrap: break-word;">
-                    @if (st.MessageBuffer.Count > 0)
-                    {
-                        @foreach (var msg in st.MessageBuffer)
-                        {
-                            <div
-                                style="margin-bottom: 4px; border-bottom: 1px solid var(--alife-border); padding-bottom: 2px;">@msg</div>
-                        }
-                    }
-                    else
-                    {
-                        <div style="color: var(--alife-text-disabled); text-align: center; padding: 16px;">暂无缓存消息</div>
-                    }
-                </div>
-            </Card>
-        }
+            </summary>
 
-        <Divider></Divider>
+            <Flex Align="FlexAlign.Center" Style="margin-bottom: 16px; gap: 8px; flex-wrap: wrap;">
+                <Select @key="Module.BackendName" TItemValue="long?" TItem="GroupMessageSource"
+                        @bind-Value="@selectedGroupId"
+                        Placeholder="选择群聊"
+                        AllowClear
+                        Style="width: min(240px, 100%);"
+                        ShowSearch>
+                    <SelectOptions>
+                        @foreach (System.Collections.Generic.KeyValuePair<long, GroupMessageSource> kv in Module.GroupStates.OrderByDescending(x => x.Value.IsEnabled).ThenBy(x => x.Key))
+                        {
+                            <SelectOption @key="kv.Key" TItemValue="long?" TItem="GroupMessageSource"
+                                          Value="@((long?)kv.Key)" Item="@kv.Value">
+                                @(kv.Value.IsEnabled ? "🟢" : "⚪") @kv.Key@(kv.Value.Name != null ? $" ({kv.Value.Name})" : "")
+                            </SelectOption>
+                        }
+                    </SelectOptions>
+                </Select>
+
+                @if (selectedGroupId is { } gid && Module.GroupStates.TryGetValue(gid, out GroupMessageSource? selState))
+                {
+                    <Button Danger="@selState.IsEnabled"
+                            Type="@ButtonType.Primary"
+                            Size="@ButtonSize.Small"
+                            OnClick="@(() => Module.QGroupSwitch(gid, !selState.IsEnabled))">
+                        @(selState.IsEnabled ? "关闭" : "开启")
+                    </Button>
+                    <Button Type="@ButtonType.Default"
+                            Size="@ButtonSize.Small"
+                            Disabled="@(selState.MessageBuffer.Count == 0)"
+                            OnClick="@(() => Module.FlushGroupMessage(selState))">
+                        立即推送
+                    </Button>
+                }
+            </Flex>
+
+            @if (selectedGroupId is { } gid2 && Module.GroupStates.TryGetValue(gid2, out GroupMessageSource? st))
+            {
+                double remaining = Configuration.FlushInterval - (DateTime.Now - st.LastFlushedTime).TotalSeconds;
+                <Card Size="CardSize.Small" Style="border-radius: 8px; margin-bottom: 16px; max-width: 100%;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 8px; flex-wrap: wrap;">
+                        <Space Align="SpaceAlign.Center">
+                            <SpaceItem>
+                                <AntDesign.Text Strong Style="font-size: 16px;">群 @gid2</AntDesign.Text>
+                            </SpaceItem>
+                            <SpaceItem>
+                                <Tag
+                                    Color="@(st.IsEnabled ? TagColor.Green : TagColor.Default)">@(st.IsEnabled ? "已激活" : "休眠")</Tag>
+                            </SpaceItem>
+                            <SpaceItem>
+                                <Tag Color="TagColor.Orange">
+                                    <Icon Type="@IconType.Outline.ClockCircle"/>
+                                    @(st.IsEnabled || st.MessageBuffer.Count != 0
+                                        ? $"推送: {Math.Ceiling(Math.Max(0, remaining))}s"
+                                        : "休眠")
+                                </Tag>
+                            </SpaceItem>
+                        </Space>
+                        <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 13px;">
+                            最后活动: @st.LastUsingTime.ToString("HH:mm:ss")
+                        </AntDesign.Text>
+                    </Flex>
+
+                    @if (!string.IsNullOrEmpty(st.Name))
+                    {
+                        <div style="margin-bottom: 8px;">
+                            <Tag Color="TagColor.Blue">@st.Name</Tag>
+                        </div>
+                    }
+
+                    @if (st.PreMessageBuffer.Count > 0)
+                    {
+                        <div style="margin-bottom: 8px;">
+                            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 13px;">
+                                激活前缓冲 (@st.PreMessageBuffer.Count):
+                            </AntDesign.Text>
+                            <div
+                                style="max-height: 80px; overflow-y: auto; background: var(--alife-bg-subtle); padding: 6px; border-radius: 4px; font-size: 13px; border: 1px dashed var(--alife-border-strong); margin-top: 4px; word-break: break-all; overflow-wrap: break-word;">
+                                @foreach (string msg in st.PreMessageBuffer)
+                                {
+                                    <div style="color: var(--alife-text-tertiary); margin-bottom: 2px;">@msg</div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <AntDesign.Text Type="TextElementType.Secondary"
+                                    Style="font-size: 13px; display: block; margin-bottom: 4px;">
+                        消息缓冲 (@st.MessageBuffer.Count):
+                    </AntDesign.Text>
+                    <div
+                        style="max-height: 200px; overflow-y: auto; background: var(--alife-bg-subtle); padding: 6px; border-radius: 4px; font-size: 13px; word-break: break-all; overflow-wrap: break-word;">
+                        @if (st.MessageBuffer.Count > 0)
+                        {
+                            @foreach (string msg in st.MessageBuffer)
+                            {
+                                <div
+                                    style="margin-bottom: 4px; border-bottom: 1px solid var(--alife-border); padding-bottom: 2px;">@msg</div>
+                            }
+                        }
+                        else
+                        {
+                            <div style="color: var(--alife-text-disabled); text-align: center; padding: 16px;">暂无缓存消息</div>
+                        }
+                    </div>
+                </Card>
+            }
+
+        </details>
     }
 
-    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Style="margin-bottom: 24px;">
-        <Title Level="4" Style="margin: 0;">聊天配置</Title>
-        <div style="display: flex; align-items: center; gap: 8px;">
-            @if (Module is { } qChat)
-            {
-                <Badge Status="@(qChat.IsConnected ? BadgeStatus.Success : BadgeStatus.Error)"
-                       Text="@(qChat.IsConnected ? "已连接" : "未连接")"/>
-                <Button Type="@ButtonType.Default"
-                        Size="@ButtonSize.Small"
-                        Icon="@IconType.Outline.Reload"
-                        Loading="@isReconnecting"
-                        OnClick="Reconnect">
-                    重连
-                </Button>
-            }
-        </div>
-    </Flex>
+    <div class="qchat-sections" role="group" aria-label="QQ 聊天设置">
+        @foreach (string section in Sections)
+        {
+            <button type="button" aria-pressed="@(section == currentSection ? "true" : "false")"
+                    @onclick="() => currentSection = section">@section</button>
+        }
+    </div>
 
     <Form TModel="QChatServiceConfig" Model="@Configuration" Layout="@FormLayout.Vertical">
-        <FormItem Label="WebSocket URL">
-            <Input @bind-Value="@Configuration.Url" placeholder="例如: ws://127.0.0.1:3004"/>
-        </FormItem>
-        <FormItem Label="Access Token">
-            <InputPassword @bind-Value="@Configuration.Token" placeholder="如果服务端配置了access_token，在此填入"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">留空表示无需认证。</AntDesign.Text>
-        </FormItem>
-        <FormItem Label="自动重连间隔（秒）">
-            <AntDesign.InputNumber @bind-Value="@Configuration.AutoReconnectSeconds"
-                                   Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                当机器人ID不为0时，断开连接后，每隔此时间自动尝试重连；设为0表示禁用自动重连。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="机器人 ID">
-            <Input @bind-Value="@Configuration.BotId" Style="width: 100%;"/>
-        </FormItem>
-        <FormItem Label="主人 ID">
-            <Input @bind-Value="@Configuration.OwnerId" Style="width: 100%;"/>
-        </FormItem>
-        <FormItem Label="文档提示词">
-            <TextArea @bind-Value="@Configuration.AppendDocumentPrompt" Rows="3"
-                      Placeholder="附加在AI功能文档中的聊天规则要求"></TextArea>
-        </FormItem>
-        <FormItem Label="私聊提示词">
-            <TextArea @bind-Value="@Configuration.AppendPrivateChatPrompt" Rows="2"
-                      Placeholder="收到私聊消息时附加给AI的提示词"></TextArea>
-        </FormItem>
-        <FormItem Label="群聊提示词">
-            <TextArea @bind-Value="@Configuration.AppendGroupChatPrompt" Rows="2"
-                      Placeholder="收到群聊消息时附加给AI的提示词"></TextArea>
-        </FormItem>
-        <FormItem Label="私聊防抖时间 (秒)">
-            <AntDesign.InputNumber @bind-Value="@Configuration.PrivateDebounceTime" Min="0f" Step="0.1f"
-                                   Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                进行私聊时消息的防抖秒数。
-            </AntDesign.Text>
-        </FormItem>
-
-
-        @* ───── 群监听唤醒 ───── *@
-        <Divider>群消息接收开启条件</Divider>
-        <FormItem Label="屏蔽群号">
-            <Input @bind-Value="@Configuration.IgnoredGroup" Placeholder="每个群号间用英文逗号分隔，如：1111,2222"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                上述群号的消息将会被完全屏蔽不可见。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="唤醒关键词">
-            <Input @bind-Value="@Configuration.WakingWords" Placeholder="每个关键词间用英文逗号分隔，如: 小猫,喵喵"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                默认只有被@@或戳一戳时才开始群聊接收。如果原始群信息中包含上述关键词，则也会打开。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="自动开启概率">
-            <AntDesign.InputNumber @bind-Value="@Configuration.ProactiveChatProbability" Min="0f" Max="1f"
-                                   Step="0.05f"
-                                   Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                0 表示关闭。收到非@@、非唤醒消息时，会尝试以此概率打开群聊接收。
-            </AntDesign.Text>
-        </FormItem>
-
-        @* ───── 群消息缓存 ───── *@
-        <Divider>群消息缓存推送条件</Divider>
-        <Paragraph Type="TextElementType.Secondary">群消息优先存储到缓冲区中，当触发条件时才会推送给AI。
-        </Paragraph>
-        <FormItem Label="激活前缓冲大小">
-            <AntDesign.InputNumber @bind-Value="@Configuration.PerBufferSize" Min="0"
-                                   Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                群聊激活前暂存的历史消息数量，激活时会一并发送给AI作为上下文。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="最大缓存数量">
-            <AntDesign.InputNumber @bind-Value="@Configuration.MaxBufferMessages" Min="-1"
-                                   Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                当缓存消息超出最大数量时，将会立即推送。值为-1表示不限数量。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="推送倒计时 (秒)">
-            <AntDesign.InputNumber @bind-Value="@Configuration.FlushInterval" Min="0.5f" Step="0.5f"
-                                   Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                每隔一段时间自动推送缓冲区，无论是否溢出。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="启用防抖">
-            <Switch @bind-Value="@Configuration.DebounceEnabled"/>
-            <br/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                开启后当收到新的群消息时，会重置发送倒计时。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="唤醒时立即推送">
-            <Switch @bind-Value="@Configuration.PushOnWakeUp"/>
-            <br/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                开启后，当群聊条件满足唤醒（被@@、戳一戳或命中唤醒关键词）而激活时，立即将缓存的消息推送给AI。
-            </AntDesign.Text>
-        </FormItem>
-
-        @* ───── 群消息关闭 ───── *@
-        <Divider>群消息接收关闭条件</Divider>
-        <FormItem Label="自动休眠时间 (分钟)">
-            <AntDesign.InputNumber @bind-Value="@Configuration.AutoCloseMinutes" Min="1f" Style="width: 100%;"/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                群聊接收期间，若AI长期不参与，则超过此时间后将自动关闭群聊接收。
-            </AntDesign.Text>
-        </FormItem>
-        <FormItem Label="通讯后立即停用">
-            <Switch @bind-Value="@Configuration.CloseGroupAfterReply"/>
-            <br/>
-            <AntDesign.Text Type="TextElementType.Secondary" Style="font-size: 11px;">
-                AI接收或发送群消息后立即关闭当前群消息接收。
-            </AntDesign.Text>
-        </FormItem>
-
-        @* ───── 快速预设 ───── *@
-        <Divider>快速预设</Divider>
-        <Flex Justify="FlexJustify.Center" Align="FlexAlign.Center" Style="margin-bottom: 24px; gap: 16px;">
-            <Tooltip
-                Title="将QQ工具作为AI自己的一套娱乐工具，让AI自己决定要不要进行主动的群聊活动。（默认推荐）">
-                <Button OnClick="@ApplyDesktopPetPreset" Icon="@IconType.Outline.Smile">开关监听式
-                </Button>
-            </Tooltip>
-            <Tooltip
-                Title="强制性低概率回复群消息，不稳定聊天，适合作为全天挂机的冒泡机器人，同时减少词元开销。">
-                <Button OnClick="@ApplyGroupChatPreset" Icon="@IconType.Outline.Robot">随机触发式
-                </Button>
-            </Tooltip>
-        </Flex>
+        @if (currentSection == "连接")
+        {
+            @if (Module is { } qChat)
+            {
+                <div class="qchat-row">
+                    <Badge Status="@(qChat.IsConnected ? BadgeStatus.Success : BadgeStatus.Error)"
+                           Text="@(qChat.BackendName is { } name ? $"{name} 已连接" : "未连接")"/>
+                    <Button Icon="@IconType.Outline.Reload" Loading="@isReconnecting" OnClick="Reconnect">重连</Button>
+                </div>
+            }
+            <h4>OneBot 主连接</h4>
+            <FormItem Label="WebSocket 地址">
+                <Input @bind-Value="@Configuration.Url" Placeholder="ws://127.0.0.1:3001"/>
+            </FormItem>
+            <FormItem Label="访问令牌（Access Token）">
+                <InputPassword @bind-Value="@Configuration.Token" Placeholder="服务端未设置令牌时留空"/>
+            </FormItem>
+            <div class="qchat-accounts">
+                <FormItem Label="机器人 QQ 号">
+                    <Input @bind-Value="@Configuration.BotId"/>
+                </FormItem>
+                <FormItem Label="主人 QQ 号">
+                    <Input @bind-Value="@Configuration.OwnerId"/>
+                </FormItem>
+            </div>
+            <h4>QQ 官方机器人备用连接</h4>
+            <small>填写两项凭据后，OneBot 连接失败时自动启用。请向官方机器人私聊或在群里 @@ 它，官方会话使用独立的负数 ID。</small>
+            <FormItem Label="AppID">
+                <Input @bind-Value="@Configuration.OfficialAppId" Placeholder="留空不启用备用连接"/>
+            </FormItem>
+            <FormItem Label="AppSecret">
+                <InputPassword @bind-Value="@Configuration.OfficialAppSecret"/>
+            </FormItem>
+            <FormItem Label="主人私聊 OpenID（可选）">
+                <Input @bind-Value="@Configuration.OfficialOwnerOpenId" Placeholder="来自官方机器人的私聊消息标签"/>
+            </FormItem>
+            <label class="qchat-row">
+                <span>自动重连间隔（秒）<small>备用连接期间定时尝试切回 OneBot。设为 0 关闭定时重试。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.AutoReconnectSeconds" Min="0"/>
+            </label>
+        }
+        else if (currentSection == "提示词")
+        {
+            <FormItem Label="功能文档提示词">
+                <TextArea @bind-Value="@Configuration.AppendDocumentPrompt" Rows="4" Placeholder="附加到 QQ 功能文档的聊天规则"/>
+            </FormItem>
+            <FormItem Label="私聊提示词">
+                <TextArea @bind-Value="@Configuration.AppendPrivateChatPrompt" Rows="2" Placeholder="收到私聊消息时附加的提示词"/>
+            </FormItem>
+            <FormItem Label="群聊提示词">
+                <TextArea @bind-Value="@Configuration.AppendGroupChatPrompt" Rows="2" Placeholder="收到群聊消息时附加的提示词"/>
+            </FormItem>
+        }
+        else if (currentSection == "群聊")
+        {
+            <div class="qchat-presets">
+                <span>快速预设</span>
+                <Tooltip
+                    Title="由角色决定何时参与群聊，默认不随机接收消息。">
+                    <Button OnClick="@ApplyDesktopPetPreset" Icon="@IconType.Outline.Smile">开关监听式
+                    </Button>
+                </Tooltip>
+                <Tooltip
+                    Title="休眠时随机接收 5% 的群消息，收发后立即休眠。">
+                    <Button OnClick="@ApplyGroupChatPreset" Icon="@IconType.Outline.Robot">随机触发式
+                    </Button>
+                </Tooltip>
+            </div>
+            <FormItem Label="屏蔽群号或官方会话负数 ID">
+                <Input @bind-Value="@Configuration.IgnoredGroup" Placeholder="用英文逗号分隔，如 1111,2222"/>
+                <small>忽略这些群的所有消息。</small>
+            </FormItem>
+            <FormItem Label="唤醒关键词">
+                <Input @bind-Value="@Configuration.WakingWords" Placeholder="用英文逗号分隔，如 小猫,喵喵"/>
+                <small>有人 @@ 机器人、戳一戳或说出关键词时，开始接收该群消息。</small>
+            </FormItem>
+            <label class="qchat-row">
+                <span>休眠时随机接收概率<small>0 表示关闭，0.05 表示有 5% 的概率接收一条普通群消息。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.ProactiveChatProbability" Min="0f" Max="1f" Step="0.05f"/>
+            </label>
+            <label class="qchat-row">
+                <span>自动休眠（分钟）<small>角色超过这段时间未参与群聊时，停止接收该群消息。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.AutoCloseMinutes" Min="1f"/>
+            </label>
+            <label class="qchat-row">
+                <span>收发后立即休眠<small>向角色推送群消息或角色发言后，停止接收该群消息。</small></span>
+                <Switch @bind-Value="@Configuration.CloseGroupAfterReply"/>
+            </label>
+        }
+        else
+        {
+            <h4>私聊</h4>
+            <label class="qchat-row">
+                <span>合并消息等待时间（秒）<small>每条新消息都会重新计时，设为 0 可立即推送。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.PrivateDebounceTime" Min="0f" Step="0.1f"/>
+            </label>
+            <h4>群聊</h4>
+            <label class="qchat-row">
+                <span>唤醒前保留的消息数<small>唤醒时一起发给角色，帮助理解上文。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.PerBufferSize" Min="0"/>
+            </label>
+            <label class="qchat-row">
+                <span>缓存上限（条）<small>超过上限就立即推送，设为 -1 表示不限条数。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.MaxBufferMessages" Min="-1"/>
+            </label>
+            <label class="qchat-row">
+                <span>推送间隔（秒）<small>倒计时结束后，一次推送所有缓存消息。</small></span>
+                <AntDesign.InputNumber @bind-Value="@Configuration.FlushInterval" Min="0.5f" Step="0.5f"/>
+            </label>
+            <label class="qchat-row">
+                <span>合并连续消息<small>每次收到新群消息时，重新开始推送倒计时。</small></span>
+                <Switch @bind-Value="@Configuration.DebounceEnabled"/>
+            </label>
+            <label class="qchat-row">
+                <span>唤醒时立即推送<small>收到提醒、戳一戳或关键词时，跳过倒计时。</small></span>
+                <Switch @bind-Value="@Configuration.PushOnWakeUp"/>
+            </label>
+        }
     </Form>
 </div>
 
+<style>
+    .qchat-settings { container-type: inline-size; color: var(--alife-text); }
+    .qchat-sections {
+        display: flex;
+        gap: 3px;
+        padding: 4px;
+        border-radius: var(--alife-radius);
+        background: var(--alife-bg-subtle);
+        margin-bottom: 16px;
+    }
+    .qchat-sections button {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        padding: 7px 0;
+        color: var(--alife-text-secondary);
+        border-radius: var(--alife-radius-sm);
+        cursor: pointer;
+    }
+    .qchat-sections button:hover { color: var(--alife-primary-text); }
+    .qchat-sections button[aria-pressed="true"] {
+        color: var(--alife-primary-text);
+        font-weight: 600;
+        background: var(--alife-bg-container);
+        box-shadow: var(--alife-shadow-card);
+    }
+    .qchat-accounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 116px), 1fr)); gap: 0 16px; }
+    .qchat-settings .ant-form-item { margin-bottom: 14px; }
+    .qchat-settings .ant-form-item-label { padding-bottom: 6px; }
+    .qchat-settings textarea { line-height: 1.75; }
+    .qchat-settings h4 { font-size: 15px; color: var(--alife-primary-text); font-weight: 600; margin: 0; }
+    .qchat-settings .qchat-row + h4 { margin-top: 14px; }
+    .qchat-row, .qchat-presets {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--alife-text);
+        font-size: 15px;
+    }
+    .qchat-presets { flex-wrap: wrap; margin-bottom: 16px; }
+    .qchat-row { justify-content: space-between; padding: 12px 0; }
+    .qchat-accounts + .qchat-row { padding: 2px 0; }
+    .qchat-row + .qchat-row { border-top: 1px solid var(--alife-split); }
+    .qchat-row > .ant-input-number { width: 104px; flex: none; }
+    .qchat-row > .ant-switch { flex: none; }
+    .qchat-settings small {
+        display: block;
+        margin-top: 4px;
+        color: var(--alife-text-tertiary);
+        font-size: 13px;
+        line-height: 1.65;
+    }
+    .qchat-groups { margin-bottom: 14px; overflow-wrap: anywhere; }
+    .qchat-settings h4 + small { margin-bottom: 12px; }
+    .qchat-groups summary { cursor: pointer; color: var(--alife-primary-text); }
+    .qchat-groups[open] summary { margin-bottom: 12px; }
+    @@container (max-width: 380px) {
+        .qchat-presets { gap: 8px; }
+        .qchat-presets > span:first-child { flex-basis: 100%; }
+        .qchat-row > .ant-input-number { width: 76px; }
+    }
+</style>
+
 @code {
+    static readonly string[] Sections = ["连接", "提示词", "群聊", "推送"];
+
+    string currentSection = Sections[0];
     long? selectedGroupId;
     bool isReconnecting;
 
@@ -290,7 +332,11 @@
     protected override void OnInitialized()
     {
         refreshTimer = new System.Timers.Timer(1000);
-        refreshTimer.Elapsed += (_, _) => InvokeAsync(StateHasChanged);
+        refreshTimer.Elapsed += (_, _) => InvokeAsync(() => {
+            if (selectedGroupId != null && Module?.GroupStates.ContainsKey(selectedGroupId.Value) != true)
+                selectedGroupId = null;
+            StateHasChanged();
+        });
         refreshTimer.Start();
     }
 
@@ -322,7 +368,7 @@
             try
             {
                 await qChat.ReconnectAsync();
-                await MessageService.SuccessAsync("重连指令已发送喵！");
+                await MessageService.SuccessAsync($"当前连接到 {qChat.BackendName}");
             }
             catch (Exception ex)
             {

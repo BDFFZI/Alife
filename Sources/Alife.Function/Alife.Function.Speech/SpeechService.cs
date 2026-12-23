@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Alife.Framework;
+using Alife.Function.AIModelUtility;
 using Alife.Function.FunctionCaller;
 using Microsoft.Extensions.Logging;
 
@@ -13,14 +16,15 @@ namespace Alife.Function.Speech;
     defaultCategory: "Alife 官方/交互方式",
     EditorUI = typeof(SpeechServiceUI))]
 [Description("此服务让你获得能将文字以语音形式输出的能力。")]
-public partial class SpeechService(
+public class SpeechService(
     XmlFunctionCaller functionService,
-    global::Alife.Function.Speech.ISpeechModel speechModel,
+    ISpeechModel speechModel,
     ILogger<SpeechService> logger) :
     ChatBehaviour,
     ISpeechService
 {
-    public event Action<SpeechContext>? AudioStarted;
+    public event Action? AudioStarted;
+    public event Action<SpeechContext>? AudioPlaying;
     public event Action? AudioStopped;
 
     public bool IsSpeaking => playAudioTask is { IsCompleted: false };
@@ -29,41 +33,32 @@ public partial class SpeechService(
     [Description("将文本以语音方式输出（这应该是你默认对外的交互方式）")]
     public async Task Speak(XmlExecutorContext context, CancellationToken cancellationToken)
     {
+        if (context.CallMode == CallMode.Closing)
+        {
+            await playAudioTask;
+            return;
+        }
+        if (context.CallMode != CallMode.Content || string.IsNullOrWhiteSpace(context.Content)) return;
+
+        // 同时只允许一句预取，避免后来的句子先拿到模型，再等待上一句释放播放器。
+        await queueGate.WaitAsync(cancellationToken);
         try
         {
-            switch (context.CallMode)
-            {
-                case CallMode.Opening:
-                    break;
-                case CallMode.Closing:
-                    try
-                    {
-                        if (IsSpeaking)
-                            await playAudioTask;
-                    }
-                    catch (OperationCanceledException) { }
-                    break;
-                case CallMode.Content:
-                {
-                    string content = context.Content.Trim();
-                    if (string.IsNullOrWhiteSpace(content))
-                        break;
-                    await QueueSpeakAsync(content, cancellationToken);
-                    break;
-                }
-            }
+            if (DestroyCancellationToken.IsCancellationRequested) return;
+            TaskCompletionSource queued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task previous = playAudioTask;
+            string text = context.Content.Trim();
+            playAudioTask = Task.Run(() => PlayAsync(previous, text, queued, cancellationToken));
+            await queued.Task;
         }
-        catch (OperationCanceledException) { }
+        finally { queueGate.Release(); }
     }
 
-    ISpeechAudioPlayer? audioPlayer;
-    Task<string?> audioSynthesizingTask = Task.FromResult<string?>(null);
+    readonly SemaphoreSlim queueGate = new(1, 1);
     Task playAudioTask = Task.CompletedTask;
 
     protected override Task OnAwake()
     {
-        InitializeAudioPlayer();
-
         XmlHandler xmlHandler = new(this);
         functionService.RegisterHandler(xmlHandler, cancellationToken: DestroyCancellationToken);
         functionService.ChatCalledAsync += OnChatCalledAsync;
@@ -74,127 +69,100 @@ public partial class SpeechService(
     protected override async Task OnDestroy()
     {
         functionService.ChatCalledAsync -= OnChatCalledAsync;
-        audioPlayer?.Stop();
-        try
-        {
-            await Task.WhenAll(audioSynthesizingTask, playAudioTask);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception e)
-        {
-            logger.LogWarning(e, "停止语音任务失败");
-        }
+        await playAudioTask;
     }
 
     async Task OnChatCalledAsync()
     {
         using (ChatBot.ResourceOccupiedReason.Rent("等待语音结束"))
-        {
-            try
-            {
-                await playAudioTask;
-            }
-            catch (OperationCanceledException) { }
-        }
+            await playAudioTask;
     }
 
-    async Task QueueSpeakAsync(string text, CancellationToken cancellationToken = default)
+    async Task PlayAsync(Task previous, string text, TaskCompletionSource queued, CancellationToken cancellationToken)
     {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, DestroyCancellationToken);
-        // 收到新的语音播报任务，先进行语音合成
-        audioSynthesizingTask = speechModel.GenerateSpeechFileAsync(text, lifetime.Token);
-        // 如果当前有音频在播放，则等待占用结束
-        if (IsSpeaking)
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, DestroyCancellationToken);
+        CancellationToken token = lifetime.Token;
+        bool started = false;
+        try
         {
+            int rate = speechModel.SampleRate;
+            await using IAsyncEnumerator<ArraySegment<float>> audio =
+                SpeechSilenceTrimmer.TrimAsync(speechModel.GenerateSpeechAsync(text, token), rate, token).GetAsyncEnumerator();
+            // 预取下一句的首块，上一句播放结束前不占用第二个输出设备。
+            if (await audio.MoveNextAsync() == false) return;
+            await previous;
+            token.ThrowIfCancellationRequested();
+            using SpeechPlayer player = new(rate);
+            Channel<(long Start, float[] Samples)> events = Channel.CreateBounded<(long, float[])>(8);
+            Task progress = PublishAsync();
             try
             {
-                await playAudioTask;
+                StreamingResampler resampler = new(rate, 1);
+                float[] converted = new float[2002];
+                long end = 0;
+                do
+                {
+                    token.ThrowIfCancellationRequested();
+                    ArraySegment<float> block = audio.Current;
+                    long start = await player.WriteAsync(block.Array!, block.Count, token);
+                    end = start + block.Count;
+                    if (AudioPlaying == null && AudioStarted == null && AudioStopped == null) continue;
+                    float[] pcm = rate == 16000 ? block.AsSpan().ToArray()
+                        : converted[..resampler.Process(block.Array!, block.Count, converted)];
+                    await events.Writer.WriteAsync((start, pcm), token);
+                } while (await audio.MoveNextAsync());
+
+                queued.TrySetResult();
+                await player.DrainAsync(end, token);
             }
-            catch (OperationCanceledException)
+            catch
             {
                 lifetime.Cancel();
-                _ = audioSynthesizingTask.ContinueWith(static task => _ = task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                return; // 语音被打断，那么后续语音显然也不用播放了
+                throw;
+            }
+            finally
+            {
+                events.Writer.TryComplete();
+                await progress;
+            }
+
+            async Task PublishAsync()
+            {
+                try
+                {
+                    await foreach ((long start, float[] samples) in events.Reader.ReadAllAsync(token))
+                    {
+                        await player.WaitUntilAsync(start + 1, token);
+                        token.ThrowIfCancellationRequested();
+                        if (started == false)
+                        {
+                            started = true;
+                            Notify(AudioStarted);
+                        }
+                        try { AudioPlaying?.Invoke(new SpeechContext { Pcm = samples }); }
+                        catch (Exception exception) { logger.LogWarning(exception, "发布语音采样失败"); }
+                    }
+                }
+                catch
+                {
+                    lifetime.Cancel();
+                    throw;
+                }
             }
         }
-
-        // 可以播放音频
-        string? audioFile = null;
-        try
-        {
-            audioFile = await audioSynthesizingTask; // 等待合成任务完成
-        }
-        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (Exception e)
-        {
-            logger.LogWarning(e, "语言合成失败");
-        }
-
-        if (audioFile == null)
-            return; // 没有可朗读的文本
-
-        DestroyCancellationToken.ThrowIfCancellationRequested();
-        playAudioTask = PlayAudioAsync(audioFile, cancellationToken);
-    }
-
-    async Task PlayAudioAsync(string filePath, CancellationToken cancellationToken = default)
-    {
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, DestroyCancellationToken);
-        cancellationToken = lifetime.Token;
-        cancellationToken.ThrowIfCancellationRequested();
-        if (audioPlayer != null)
-        {
-            await PlayWithPlatformPlayerAsync(filePath, cancellationToken);
-            return;
-        }
-
-        await PlayBufferedAudioAsync(filePath, cancellationToken);
-    }
-
-    /// <summary>
-    /// 平台播放器通道：PCM 与包络在插件侧解码，播放交给客户端注入的实现（如 Android MediaPlayer）。
-    /// </summary>
-    async Task PlayWithPlatformPlayerAsync(string filePath, CancellationToken cancellationToken)
-    {
-        float[] pcm = await Task.Run(() => LoadAudio(filePath), cancellationToken);
-
-        try
-        {
-            AudioStarted?.Invoke(new SpeechContext {
-                Pcm = pcm
-            });
-        }
-        catch (Exception e)
-        {
-            logger.LogWarning(e, "发布语音包络失败");
-        }
-
-        try
-        {
-            await audioPlayer!.PlayAsync(filePath, cancellationToken);
-        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception) { logger.LogWarning(exception, "语音合成或播放失败"); }
         finally
         {
-            try
-            {
-                AudioStopped?.Invoke();
-            }
-            catch (Exception e)
-            {
-                logger.LogWarning(e, "发布语音停止事件失败");
-            }
+            if (started) Notify(AudioStopped);
+            await previous;
+            queued.TrySetResult();
         }
     }
 
-    /// <summary>初始化当前平台的音频播放器。</summary>
-    private partial void InitializeAudioPlayer();
-
-    /// <summary>解码待播放音频为 16kHz 单声道 PCM。</summary>
-    private partial float[] LoadAudio(string filePath);
-
-    /// <summary>使用插件自带的缓冲播放器播放音频。</summary>
-    private partial Task PlayBufferedAudioAsync(string filePath, CancellationToken cancellationToken);
+    void Notify(Action? handler)
+    {
+        try { handler?.Invoke(); }
+        catch (Exception exception) { logger.LogWarning(exception, "发布语音播放状态失败"); }
+    }
 }

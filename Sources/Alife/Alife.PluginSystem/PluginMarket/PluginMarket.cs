@@ -1,4 +1,4 @@
-﻿using Alife.Foundation;
+using Alife.Foundation;
 using Newtonsoft.Json;
 
 namespace Alife.Framework;
@@ -9,7 +9,7 @@ public interface IPluginProvider
     /// 获取托管的所有插件信息
     /// </summary>
     /// <returns></returns>
-    public Task<PluginPackage[]> GetPluginsAsync();
+    public Task<PluginPackage[]> GetPluginsAsync(Action<long, long>? progress = null);
 }
 
 public interface IPluginInstaller
@@ -17,9 +17,8 @@ public interface IPluginInstaller
     /// <summary>
     /// 不需要考虑环境依赖，仅重新安装插件本体
     /// </summary>
-    /// <param name="pluginPackage"></param>
-    /// <param name="version"></param>
-    public Task InstallPlugin(PluginPackage pluginPackage, string version);
+    public Task InstallPlugin(PluginPackage pluginPackage, string version,
+        Action<long, long>? progress = null);
 
     public Task UninstallPlugin(string pluginId);
 }
@@ -35,10 +34,12 @@ public class PluginMarket
     public event Action<PluginPackage, string>? PluginInstalled;
     public event Action? PluginPackageSynced;
 
-    public async Task SyncOnlinePluginPackagesAsync()
+    public async Task SyncOnlinePluginPackagesAsync(IProgress<(string Step, float? Fraction)>? progress = null)
     {
+        PluginPackage[] packages = await pluginProvider.GetPluginsAsync(
+            progress == null ? null : AlifeUtility.CreateDownloadReporter("插件目录", progress));
         allPluginPackages.Clear();
-        foreach (var pluginPackage in await pluginProvider.GetPluginsAsync())
+        foreach (PluginPackage pluginPackage in packages)
         {
             if (allPluginPackages.TryAdd(pluginPackage.Id, pluginPackage) == false)
                 AlifeLog.LogError($"发现插件 {pluginPackage.Id} 存在重复的市场包描述文件。");
@@ -48,16 +49,21 @@ public class PluginMarket
         PluginPackageSynced?.Invoke();
     }
 
-    public async Task InstallPlugins(IEnumerable<KeyValuePair<PluginPackage, string>> plugins, IProgress<string>? progress = null)
+    public async Task InstallPlugins(IEnumerable<KeyValuePair<PluginPackage, string>> plugins,
+        IProgress<(string Step, float? Fraction)>? progress = null)
     {
         DependencyResolver dependencyResolver = new();
         List<KeyValuePair<PluginPackage, string>> pluginPlan = plugins.ToList();
+        int completed = 0;
         while (pluginPlan.Count != 0)
         {
             (PluginPackage plugin, string version) = pluginPlan[0];
             //安装插件文件
-            progress?.Report($"正在下载插件：{plugin.Name}");
-            await pluginInstaller.InstallPlugin(plugin, version);
+            string label = $"插件 {completed + 1}/{completed + pluginPlan.Count} · {plugin.Name}";
+            progress?.Report(($"正在准备{label}", null));
+            await pluginInstaller.InstallPlugin(plugin, version,
+                progress == null ? null : AlifeUtility.CreateDownloadReporter(label, progress));
+            completed++;
             PluginInstalled?.Invoke(plugin, version);
             //检测依赖插件
             PluginManifest manifest = pluginContext.LoadPluginManifest(plugin.Id);

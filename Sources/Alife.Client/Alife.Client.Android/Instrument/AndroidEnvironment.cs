@@ -1,6 +1,8 @@
 using Android.Content;
 using Android.Provider;
 using Alife.Foundation;
+using AlertDialog = Android.App.AlertDialog;
+using MauiPlatform = Microsoft.Maui.ApplicationModel.Platform;
 
 namespace Alife.Client.Android;
 
@@ -56,6 +58,67 @@ static class AndroidEnvironment
         IsPythonReady = IsShizukuReady && ShizukuPythonInstaller.IsInstalled(foundation);
     }
 
+    public static async Task EnsureShizukuAsync()
+    {
+        while (true)
+        {
+            await ShizukuBridge.WaitForBinderAsync(TimeSpan.FromSeconds(2));
+            if (ShizukuBridge.IsAvailable && await ShizukuBridge.RequestPermissionAsync())
+                return;
+
+            Intent? launch = GetShizukuIntent();
+            (string title, string message) = ShizukuBridge.IsAvailable
+                ? ("Shizuku 未授权", "请在 Shizuku 的「已授权应用」中允许 Alife 使用 Shizuku，然后返回。")
+                : launch == null
+                    ? ("未安装 Shizuku", "Alife 需要 Shizuku 才能运行。请先安装 Shizuku 并启动服务，然后返回。")
+                    : ("Shizuku 未运行", "请打开 Shizuku 并启动服务，然后返回 Alife 继续。");
+            await MainThread.InvokeOnMainThreadAsync(() => ShowShizukuPromptAsync(title, message, launch));
+        }
+    }
+
+    static Intent? GetShizukuIntent() =>
+        MainApplication.Instance!.PackageManager!.GetLaunchIntentForPackage("moe.shizuku.privileged.api");
+
+    static async Task ShowShizukuPromptAsync(string title, string message, Intent? launch)
+    {
+        MainActivity activity = (MainActivity)await MauiPlatform.WaitForActivityAsync();
+        TaskCompletionSource retry = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using AlertDialog.Builder builder = new(activity);
+        builder.SetTitle(title);
+        builder.SetMessage(message);
+        builder.SetCancelable(false);
+        builder.SetNegativeButton("退出", (_, _) => {
+            activity.StopService(new Intent(activity, typeof(KeepAliveService)));
+            activity.FinishAndRemoveTask();
+            Environment.Exit(0);
+        });
+        builder.SetNeutralButton("重新检测", (_, _) => retry.TrySetResult());
+        if (launch != null)
+            builder.SetPositiveButton("打开 Shizuku", (_, _) => activity.StartActivity(launch));
+
+        using AlertDialog dialog = builder.Create()!;
+        MauiPlatform.ActivityStateChanged += OnActivityStateChanged;
+        try
+        {
+            if (activity.IsFinishing == false && activity.IsDestroyed == false)
+                dialog.Show();
+            await retry.Task;
+        }
+        finally
+        {
+            MauiPlatform.ActivityStateChanged -= OnActivityStateChanged;
+            dialog.Dismiss();
+        }
+
+        void OnActivityStateChanged(object? sender, ActivityStateChangedEventArgs args)
+        {
+            if (args.Activity == activity && args.State is ActivityState.Paused or ActivityState.Destroyed)
+                dialog.Dismiss();
+            if (args.Activity is MainActivity && args.State == ActivityState.Resumed && dialog.IsShowing == false)
+                retry.TrySetResult();
+        }
+    }
+
     static async Task InstallStorageAsync(IAlifeFoundation foundation)
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(30) == false)
@@ -99,8 +162,7 @@ static class AndroidEnvironment
     {
         if (ShizukuBridge.IsAvailable == false)
         {
-            Intent? launch = MainApplication.Instance?.PackageManager?
-                .GetLaunchIntentForPackage("moe.shizuku.privileged.api");
+            Intent? launch = GetShizukuIntent();
             if (launch == null)
                 throw new InvalidOperationException("请先安装 Shizuku。");
 

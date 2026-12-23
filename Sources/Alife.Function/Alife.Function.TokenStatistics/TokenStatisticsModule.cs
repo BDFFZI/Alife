@@ -16,7 +16,7 @@ namespace Alife.Function.TokenStatistics;
 /// </summary>
 [Module(
     "Token 统计",
-    "记录本角色每轮对话的 token 开销与花费，按时间段、标签与函数统计，可在系统管理中心查看。",
+    "记录本角色每轮对话的 token 开销与花费，按时间段、标签与函数统计，可在角色工作区查看。",
     defaultCategory: "Alife 官方/客户端增强"
 )]
 public class TokenStatisticsModule : ChatBehaviour

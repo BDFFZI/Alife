@@ -1,0 +1,16 @@
+@inherits CharacterCreationOption
+@attribute [CharacterCreationOption("自定义角色", "user-add", 10, Closable = false)]
+
+<Modal Title="自定义角色" Visible="true" Centered="true" OkText="@("创建")" CancelText="@("取消")"
+       OkButtonProps="@(new ButtonProps { Disabled = string.IsNullOrWhiteSpace(name) })"
+       ConfirmLoading="@Saving" OnOk="@(() => CreateAsync(new(name)))" OnCancel="@CancelAsync">
+    <label for="character-name">伙伴的名字</label>
+    <Input Id="character-name" Style="margin-top: 8px;" @bind-Value="@name" BindOnInput="true" Placeholder="输入角色名称"/>
+    <AntDesign.Text Type="@TextElementType.Secondary" Style="font-size: 12px; margin-top: 8px; display: block;">
+        文件名不支持的字符会自动替换为下划线。
+    </AntDesign.Text>
+</Modal>
+
+@code {
+    string name = "";
+}

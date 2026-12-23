@@ -1,10 +1,10 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 
 namespace Alife.Framework;
 
 public class FileSystemPluginProvider(string directoryPath) : IPluginProvider
 {
-    public Task<PluginPackage[]> GetPluginsAsync()
+    public Task<PluginPackage[]> GetPluginsAsync(Action<long, long>? progress = null)
     {
         if (!Directory.Exists(directoryPath))
             return Task.FromResult(Array.Empty<PluginPackage>());

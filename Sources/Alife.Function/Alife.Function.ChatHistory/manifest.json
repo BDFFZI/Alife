@@ -1,0 +1,7 @@
+{
+  "Version": "5.0.0",
+  "RequiresUI": true,
+  "Dependencies": {
+    "Alife.Function.UIUtility": ">=5.0.0"
+  }
+}

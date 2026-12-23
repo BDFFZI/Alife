@@ -2,7 +2,7 @@
 @page "/welcome"
 @inject IAlifeClient AlifeClient
 
-<div class="welcome-page @(currentStep == 0 ? "welcome-page-cover" : "")">
+<div class="welcome-page @(currentStep == 0 ? "welcome-page-cover" : "")" @key="currentStep">
     <div class="welcome-bubble @(currentStep == 0 ? "welcome-bubble-cover" : "")">
         <div class="bubble-header">
             @if (currentStep > 0)
@@ -94,90 +94,128 @@
 <style>
 .welcome-page {
     height: 100%;
-    min-height: 0;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    background: linear-gradient(135deg, var(--alife-primary-bg) 0%, var(--alife-primary-bg) 50%, var(--alife-primary-bg) 100%);
-    padding: 24px;
+    background: var(--alife-canvas);
+    padding: clamp(16px, 4vh, 48px) clamp(12px, 3vw, 36px);
     overflow-y: auto;
-}
-
-.welcome-page-cover {
-    align-items: center;
-    background:
-        radial-gradient(circle at 50% 38%, var(--alife-primary-bg) 0%, transparent 62%),
-        var(--alife-bg-layout);
+    display: flex;
+    flex-direction: column;
 }
 
 .welcome-bubble {
-    width: 100%;
-    max-width: 600px;
+    width: min(100%, 680px);
+    flex: none;
+    margin: auto;
+    padding: clamp(20px, 3vw, 38px);
     background: var(--alife-bg-container);
-    border-radius: 20px;
-    box-shadow: 0 8px 32px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.04);
-    overflow: hidden;
-    animation: bubbleIn 0.4s ease-out;
+    border: 1px solid var(--alife-border);
+    border-radius: 24px;
+    box-shadow: var(--alife-shadow-float);
 }
 
 .welcome-bubble-cover {
-    max-width: 920px;
+    text-align: center;
+    padding-inline: 0;
+    border: 0;
     background: transparent;
     box-shadow: none;
-    overflow: visible;
 }
-
-.welcome-bubble-cover .bubble-header {
-    display: none;
-}
-
-.welcome-bubble-cover .bubble-body {
-    min-height: 0;
-    padding: 0;
-    justify-content: center;
-}
-
-@@keyframes bubbleIn {
-    from { opacity: 0; transform: translateY(20px) scale(0.98); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.bubble-header { padding: 24px 32px 0; }
 
 .step-indicator {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0;
+    margin: 0 auto 26px;
+    max-width: 430px;
 }
 
 .step-dot {
-    width: 32px; height: 32px; border-radius: 50%;
-    background: var(--alife-border); color: var(--alife-text-disabled);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 13px; font-weight: 600; transition: all 0.3s ease;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--alife-bg-subtle);
+    color: var(--alife-text-tertiary);
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
 }
-
-.step-dot.active { background: var(--alife-primary); color: var(--alife-text-inverse); box-shadow: 0 2px 8px rgba(24,144,255,.3); }
-.step-dot.completed { background: var(--alife-success); color: var(--alife-text-inverse); }
-
-.step-line { width: 40px; height: 2px; background: var(--alife-border); margin: 0 8px; transition: background 0.3s ease; }
-.step-line.completed { background: var(--alife-success); }
-
-.bubble-body {
-    padding: 24px 32px;
-    min-height: 380px;
-    display: flex;
-    flex-direction: column;
+.step-dot.active { background: var(--alife-action); color: var(--alife-text-inverse); }
+.step-dot.completed { background: var(--alife-primary-bg); color: var(--alife-primary); }
+.step-line { flex: 1; height: 2px; background: var(--alife-border); margin: 0 5px; }
+.step-line.completed { background: var(--alife-primary-border); }
+.welcome-page .step-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 16px;
+    display: grid;
+    place-items: center;
+    margin: 0 auto 12px;
 }
-
-@@keyframes fadeIn {
-    from { opacity: 0; transform: translateX(10px); }
-    to { opacity: 1; transform: translateX(0); }
+.welcome-page .step-title {
+    margin: 0 0 6px;
+    font-size: 23px;
+    font-weight: 600;
+    color: var(--alife-text);
+    text-align: center;
 }
-
-@@keyframes spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+.welcome-page .step-desc {
+    margin: 0 0 22px;
+    font-size: 14px;
+    color: var(--alife-text-secondary);
+    text-align: center;
+}
+.welcome-page .step-nav, .welcome-page .step-actions, .welcome-page .step-next { flex-wrap: wrap; }
+.welcome-page .ant-alert { border-radius: var(--alife-radius); }
+@@media (max-width: 680px) and (orientation: portrait) {
+    .welcome-page {
+        padding: clamp(20px, 5dvh, 60px) 0 24px;
+        background: var(--alife-bg-container);
+    }
+    .app-shell:not(:has(.app-sidebar)) .welcome-page {
+        height: calc(100% - 54px);
+        padding-bottom: 12px;
+    }
+    .app-shell:has(.welcome-page):not(:has(.app-sidebar)) ~ .log-entry {
+        height: 34px;
+        width: 70px;
+        left: 4vw;
+        bottom: 10px;
+        flex-direction: row;
+        gap: 6px;
+        font-size: 16px;
+    }
+    .welcome-bubble {
+        padding: 0 clamp(14px, 4vw, 24px);
+        border: 0;
+        box-shadow: none;
+    }
+    .welcome-bubble:not(.welcome-bubble-cover) {
+        margin-block: 0;
+        flex: 1 0 auto;
+        display: flex;
+        flex-direction: column;
+    }
+    .welcome-bubble:not(.welcome-bubble-cover) :is(.bubble-body, .step-content) {
+        flex: 1 0 auto;
+        display: flex;
+        flex-direction: column;
+        height: auto;
+    }
+    .welcome-page .step-indicator { margin-bottom: clamp(18px, 4dvh, 44px); }
+    .welcome-page .step-content > :is(.step-actions, .step-nav, .step-next):last-child {
+        margin-top: auto;
+        padding-top: 20px;
+    }
+    .welcome-page .step-content > :is(.step-actions, .step-nav, .step-next):last-child > .ant-btn { flex: 1; }
+    .welcome-page .step-content .ant-btn.cover-start { width: 100%; }
+    .welcome-page .path-edit .ant-input { min-width: 0; }
+    .welcome-page .path-item { padding: clamp(12px, 1.8dvh, 20px); }
+    .welcome-page .path-list { gap: clamp(12px, 2dvh, 24px); }
+    .welcome-page .path-edit :is(.ant-btn, .ant-input) { height: 40px; }
+}
+@@media (max-width: 450px) {
+    .welcome-page .plugin-columns { grid-template-columns: 1fr; }
+    .welcome-page .plugin-checklist { height: auto; max-height: 36dvh; }
 }
 </style>

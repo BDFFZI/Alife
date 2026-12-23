@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
 
   <ItemGroup>
+    <PackageReference Include="NLayer" Version="1.16.0" />
     <ProjectReference Include="..\..\Alife\Alife.Framework\Alife.Framework.csproj" />
+    <ProjectReference Include="..\Alife.Function.AIModelUtility\Alife.Function.AIModelUtility.csproj"/>
     <ProjectReference Include="..\Alife.Function.Speech\Alife.Function.Speech.csproj"/>
   </ItemGroup>
 

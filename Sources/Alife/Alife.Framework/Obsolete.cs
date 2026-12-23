@@ -45,7 +45,8 @@ public abstract class InteractiveModule : ChatBehaviour, ISystemEvent
         await AwakeAsync(new AwakeContext() {
             ChatBot = ChatBot,
             Character = Character,
-            ChatActivity = ChatActivity
+            ChatActivity = ChatActivity,
+            Progress = Progress
         });
     }
     protected override async Task OnStart()

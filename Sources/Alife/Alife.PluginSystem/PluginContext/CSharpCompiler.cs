@@ -38,11 +38,50 @@ public abstract partial class CSharpCompiler
 {
     public void SetBasicDlls(IEnumerable<Assembly> dlls, IEnumerable<string>? dllFiles = null)
     {
-        baseDllReferences.Clear();
-        foreach (var file in GetAssemblyReferenceFiles(dlls).Concat(dllFiles ?? []))
-            baseDllReferences.Add(MetadataReference.CreateFromFile(file));
+        baseDllFiles = [.. GetAssemblyReferenceFiles(dlls), .. dllFiles ?? []];
     }
     public void Compile(string outputDll, string[] csFiles, string[] dllFiles)
+    {
+        using CompilationBatch batch = BeginBatch();
+        batch.Compile(outputDll, csFiles, dllFiles);
+    }
+
+    internal CompilationBatch BeginBatch() => new(baseDllFiles);
+
+    internal sealed class CompilationBatch : IDisposable
+    {
+        public CompilationBatch(string[] files)
+        {
+            try
+            {
+                foreach (string file in files)
+                {
+                    AssemblyMetadata assembly = AssemblyMetadata.CreateFromFile(file);
+                    metadata.Add(assembly);
+                    references.Add(assembly.GetReference(filePath: file));
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public void Compile(string outputDll, string[] csFiles, string[] dllFiles) =>
+            Emit(outputDll, csFiles, dllFiles, references);
+
+        public void Dispose()
+        {
+            foreach (AssemblyMetadata assembly in metadata)
+                assembly.Dispose();
+        }
+
+        readonly List<AssemblyMetadata> metadata = [];
+        readonly List<MetadataReference> references = [];
+    }
+
+    static void Emit(string outputDll, string[] csFiles, string[] dllFiles, List<MetadataReference> baseDllReferences)
     {
         //按当前平台注入预处理符号，使插件源码中的 #if ANDROID 等平台分支生效
         CSharpParseOptions parseOptions = new(LanguageVersion.Latest, preprocessorSymbols: [AlifeContext.PlatformName.ToUpperInvariant()]);
@@ -96,7 +135,7 @@ public abstract partial class CSharpCompiler
     /// <returns></returns>
     protected abstract IEnumerable<string> GetAssemblyReferenceFiles(IEnumerable<Assembly> assemblies);
 
-    readonly List<MetadataReference> baseDllReferences = new();
+    string[] baseDllFiles = [];
 
     protected CSharpCompiler()
     {

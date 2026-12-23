@@ -1,0 +1,52 @@
+@namespace Alife.Function.MessageRendering
+@using System
+@using Alife.Framework
+@using Microsoft.AspNetCore.Components
+@implements IDisposable
+
+@if (Message.Content.Length > 0)
+{
+    <div class="chat-text">@if (formatted is { } html)
+        {
+            @html
+        }
+        else
+        {
+            @Message.Content
+        }</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ChatMessage Message { get; set; } = null!;
+    [Parameter] public ChatActivity? ChatActivity { get; set; }
+
+    public void Dispose() => MessageDisplay.Changed -= OnDisplayChanged;
+
+    string? lastContent;
+    bool lastInputting;
+    ChatActivity? lastActivity;
+    MarkupString? formatted;
+    bool changed;
+
+    protected override void OnInitialized() => MessageDisplay.Changed += OnDisplayChanged;
+
+    protected override void OnParametersSet()
+    {
+        changed = ReferenceEquals(Message.Content, lastContent) == false ||
+            lastInputting != Message.IsInputting || lastActivity != ChatActivity;
+        if (changed == false)
+            return;
+        lastContent = Message.Content;
+        lastInputting = Message.IsInputting;
+        lastActivity = ChatActivity;
+        formatted = MessageDisplay.Format(Message, ChatActivity);
+    }
+
+    protected override bool ShouldRender() => changed;
+
+    void OnDisplayChanged() => InvokeAsync(() => {
+        formatted = MessageDisplay.Format(Message, ChatActivity);
+        changed = true;
+        StateHasChanged();
+    });
+}

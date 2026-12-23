@@ -1,0 +1,128 @@
+@inherits ChatWindowBase
+@attribute [CharacterMenu("对话看板", "comment", 10)]
+@inject IJSRuntime Js
+
+<div class="basic-chat">
+    <div id="basicChatBody" class="basic-chat-body">
+        <div id="basicChatLog" class="basic-chat-log">
+            <div class="chat-stream-content">
+                @if (Messages.Length == 0)
+                {
+                    <div class="basic-chat-empty">
+                        <span class="basic-chat-avatar">@Character.Name.FirstOrDefault()</span>
+                        @(ChatActivity == null ? $"激活「{Character.Name}」后就可以聊天了" : $"和{Character.Name}打个招呼吧")
+                    </div>
+                }
+                @foreach (ChatMessage message in Messages)
+                {
+                    <div @key="message" class="basic-chat-message @(message.IsUser ? "from-user" : "")">
+                        @if (message.IsUser == false)
+                        {
+                            <span class="basic-chat-avatar" aria-label="@Character.Name">@Character.Name.FirstOrDefault()</span>
+                        }
+                        <div class="basic-chat-text">@message.Content@if (message.IsInputting)
+                            {
+                                <Icon Type="@IconType.Outline.Loading"/>
+                            }</div>
+                    </div>
+                }
+            </div>
+        </div>
+        <button class="basic-chat-latest" @onclick="ScrollAsync">回到最新消息</button>
+    </div>
+    @if (ChatActivity != null)
+    {
+        <div class="basic-chat-input">
+            <textarea id="basicChatInput" rows="2" placeholder="@($"和{Character.Name}说说话…")"
+                      title="Enter 发送，Shift+Enter 换行"></textarea>
+            <button title="发送" aria-label="发送" @onclick="SendAsync"><Icon Type="@IconType.Outline.ArrowUp"/></button>
+        </div>
+    }
+</div>
+<ErrorWindowUI @bind-Value="@ChatException" Title="聊天出错喵！"/>
+
+@code {
+    [JSInvokable]
+    public async Task OnEnterAsync(string text)
+    {
+        if (ChatActivity == null || string.IsNullOrWhiteSpace(text)) return;
+        ChatMessage message = new() { IsUser = true, Content = text };
+        if (Statistics.SendMessage(Character.Name, text, message) == false) return;
+        await script.InvokeVoidAsync("clearInput", "basicChatInput");
+        await ScrollAsync();
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        receiver?.Dispose();
+        if (script != null)
+        {
+            await script.InvokeVoidAsync("releaseStream", "basicChatLog");
+            await script.DisposeAsync();
+        }
+    }
+
+    DotNetObjectReference<BasicChatWindow>? receiver;
+    IJSObjectReference script = null!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            script = await Js.InvokeAsync<IJSObjectReference>("import", "./_content/Alife.Client/alife-chat.js");
+            if (IsDisposed)
+            {
+                await script.DisposeAsync();
+                return;
+            }
+            await script.InvokeVoidAsync("setupStream", "basicChatBody", "basicChatLog");
+        }
+        if (IsDisposed || script == null || ChatActivity == null || receiver != null) return;
+        receiver = DotNetObjectReference.Create(this);
+        await script.InvokeVoidAsync("setupEnter", "basicChatInput", receiver);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (ChatActivity != null) return;
+        receiver?.Dispose();
+        receiver = null;
+    }
+
+    async Task SendAsync() => await OnEnterAsync(await script.InvokeAsync<string>("readInput", "basicChatInput"));
+    Task ScrollAsync() => script.InvokeVoidAsync("scrollToLatest", "basicChatLog").AsTask();
+}
+
+<style>
+    .basic-chat { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--alife-text); }
+    .basic-chat-body { flex: 1; min-height: 0; position: relative; }
+    .basic-chat-log { height: 100%; overflow: auto; padding: 20px var(--alife-gutter) 0; }
+    .basic-chat-log .chat-stream-content { max-width: 1080px; margin: auto; display: flow-root; }
+    .basic-chat-message { display: flex; gap: 12px; margin-bottom: 18px; }
+    .basic-chat-message.from-user { justify-content: flex-end; }
+    .basic-chat-text { padding: 10px 16px; border-radius: 6px var(--alife-radius-lg) var(--alife-radius-lg);
+        background: var(--alife-bubble-ai-bg); color: var(--alife-bubble-ai-text); box-shadow: var(--alife-shadow-card);
+        max-width: 80%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; font-size: 16px; }
+    .from-user .basic-chat-text { background: var(--alife-bubble-user-bg); color: var(--alife-bubble-user-text);
+        border-radius: var(--alife-radius-lg) 6px var(--alife-radius-lg) var(--alife-radius-lg); }
+    .basic-chat-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+        background: var(--alife-avatar-bg) var(--character-avatar, none) center / cover;
+        color: var(--character-initial, var(--alife-avatar-text)); }
+    .basic-chat-empty { margin-top: clamp(12px, 17vh, 200px); display: grid; justify-items: center; gap: 22px;
+        color: var(--alife-text-secondary); font-size: 16px; }
+    .basic-chat-empty .basic-chat-avatar { width: 112px; height: 112px; font-size: 44px;
+        box-shadow: 0 0 0 6px var(--alife-bg-container), 0 0 0 12px var(--alife-primary-bg); }
+    .basic-chat button { border: 0; cursor: pointer; border-radius: var(--alife-radius); }
+    .basic-chat-latest { position: absolute; right: var(--alife-gutter); bottom: 12px; padding: 6px 12px;
+        background: var(--alife-bg-container); color: var(--alife-primary-text); box-shadow: var(--alife-shadow-card); }
+    .basic-chat-body[data-at-bottom="true"] .basic-chat-latest { display: none; }
+    .basic-chat-input { display: flex; align-items: center; gap: 10px; margin: 10px var(--alife-gutter) 16px;
+        background: var(--alife-bg-container); padding: 12px; border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius-lg); }
+    .basic-chat-input:focus-within { border-color: var(--alife-primary); }
+    .basic-chat-input textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0;
+        background: transparent; color: inherit; font-size: 16px; }
+    .basic-chat-input button { width: 40px; height: 40px; background: var(--alife-action);
+        color: var(--alife-text-inverse); font-size: 19px; }
+</style>

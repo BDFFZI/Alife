@@ -6,7 +6,7 @@
 @using Microsoft.AspNetCore.Components.Web
 @attribute [SideBarItem(Order = 5)]
 @implements IDisposable
-@inject UIAttributeSystem UIAttributeSystem
+@inject ExtensionSystem ExtensionSystem
 
 <div class="game-center">
     <div class="alife-rail-item @(activeGame != null ? "active" : "")"
@@ -29,7 +29,7 @@
         }
         @foreach (GameEntry game in games)
         {
-            bool isActive = game.ComponentType == activeGame;
+            bool isActive = game.Id == activeGame;
             <button type="button" class="game-center-item @(isActive ? "active" : "")"
                     role="menuitem"
                     @onclick="@(() => OpenGame(game))">
@@ -201,20 +201,20 @@
 </style>
 
 @code {
-    sealed record GameEntry(TableGameAttribute Attribute, Type ComponentType);
+    sealed record GameEntry(TableGameAttribute Attribute, string Id, Type ComponentType);
 
     List<GameEntry> games = [];
-    Type? activeGame;
+    string? activeGame;
 
     protected override void OnInitialized()
     {
-        UIAttributeSystem.RegistrationsChanged += OnRegistrationsChanged;
+        ExtensionSystem.RegistrationsChanged += OnRegistrationsChanged;
         RefreshGames();
     }
 
     public void Dispose()
     {
-        UIAttributeSystem.RegistrationsChanged -= OnRegistrationsChanged;
+        ExtensionSystem.RegistrationsChanged -= OnRegistrationsChanged;
     }
 
     void OnRegistrationsChanged()
@@ -228,19 +228,19 @@
 
     void RefreshGames()
     {
-        games = UIAttributeSystem.GetEnabledRegistrations<TableGameAttribute>()
-            .Select(registration => new GameEntry((TableGameAttribute)registration.Attribute, registration.ComponentType))
+        games = ExtensionSystem.GetEnabledRegistrations<TableGameAttribute>()
+            .Select(registration => new GameEntry((TableGameAttribute)registration.Attribute, registration.Id, registration.ImplementationType))
             .OrderByDescending(game => game.Attribute.Order)
             .ThenBy(game => game.Attribute.Name, StringComparer.Ordinal)
             .ToList();
 
-        if (activeGame != null && games.All(game => game.ComponentType != activeGame))
+        if (activeGame != null && games.All(game => game.Id != activeGame))
             activeGame = null;
     }
 
     void OpenGame(GameEntry game)
     {
-        activeGame = game.ComponentType;
+        activeGame = game.Id;
     }
 
     void CloseGame()
@@ -252,7 +252,7 @@
     {
         return new Dictionary<string, object>
         {
-            [nameof(TableGameUI.Opened)] = game.ComponentType == activeGame,
+            [nameof(TableGameUI.Opened)] = game.Id == activeGame,
             [nameof(TableGameUI.CloseRequested)] = EventCallback.Factory.Create(this, CloseGame)
         };
     }

@@ -1,0 +1,436 @@
+@namespace Alife.Function.CharacterPresets
+@using System
+@using System.Collections.Generic
+@using System.IO
+@using System.Threading
+@using System.Threading.Tasks
+@using Alife.Foundation
+@using Alife.Framework
+@using Alife.Function.Speech
+@using AntDesign
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.Logging
+@inherits CharacterCreationOption
+@attribute [CharacterCreationOption("预设角色", "star")]
+@implements IAsyncDisposable
+@inject ConfigurationSystem Configurations
+@inject PluginContext Plugins
+@inject ILoggerFactory LoggerFactory
+
+<Modal Title="预设角色" WrapClassName="character-preset-modal" Visible="true" Centered="true" Width="@("min(94vw, 560px)")"
+       OkText="@("创建")" CancelText="@("取消")" ConfirmLoading="@Saving"
+       OkButtonProps="@(new ButtonProps { Disabled = selected == null || loadingPack || loadingVoice || string.IsNullOrWhiteSpace(name) })"
+       OnOk="SubmitAsync" OnCancel="CancelAsync">
+    <div class="preset-picker">
+        <div class="character-presets" role="group" aria-label="选择角色预设">
+            @foreach (CharacterPreset preset in CharacterPreset.All)
+            {
+                <button type="button" aria-pressed="@(selected == preset ? "true" : "false")" disabled="@Saving"
+                        @onclick="@(() => SelectAsync(preset))">
+                    <img src="@avatars[preset].Url" alt=""/><span title="@preset.Name">@preset.Name</span>
+                </button>
+            }
+        </div>
+
+        @if (selected != null)
+        {
+            <section class="preset-preview" @key="selected">
+                <div class="preset-overview">
+                    <div class="preset-stage">
+                        @if (animation != null)
+                        {
+                            <video autoplay muted loop playsinline src="@animation" aria-label="@(selected.Name + "的待机动画")"
+                                   @onerror="OnVideoError"></video>
+                        }
+                        else
+                        {
+                            <img src="@avatars[selected].Url" alt=""/>
+                        }
+                    </div>
+                    <div class="preset-intro">
+                        <strong>@selected.Name</strong>
+                        <p>@selected.Description</p>
+                        @if (audio != null)
+                        {
+                            <button type="button" class="preset-listen" @onclick="() => playing = !playing">
+                                <Icon Type="@(playing ? IconType.Outline.PauseCircle : IconType.Outline.Sound)"/>
+                                @(playing ? "停止试听" : "试听声线")
+                            </button>
+                            @if (playing)
+                            {
+                                <audio autoplay src="@audio" @onended="() => playing = false" @onerror="OnAudioError"></audio>
+                            }
+                        }
+                    </div>
+                </div>
+                @if (loadingPack || loadingVoice || packError != null || voiceError != null)
+                {
+                    <div class="preset-downloads">
+                        @if (loadingPack)
+                        {
+                            <span>@packProgress.Step</span>
+                            <progress aria-label="角色包" max="1" value="@packProgress.Fraction"></progress>
+                        }
+                        @if (loadingVoice)
+                        {
+                            <span>@voiceStatus</span>
+                            <progress aria-label="声线" max="1" value="@voiceFraction"></progress>
+                        }
+                        @if (packError != null)
+                        {
+                            <div>@packError <button type="button" @onclick="LoadPackAsync">重试</button></div>
+                        }
+                        @if (voiceError != null)
+                        {
+                            <div>@voiceError <button type="button" @onclick="LoadVoiceAsync">重试</button></div>
+                        }
+                    </div>
+                }
+                <details>
+                    <summary>完整人设</summary>
+                    <div>@selected.Prompt</div>
+                </details>
+            </section>
+            <div class="preset-name">
+                <label for="preset-name">伙伴的名字</label>
+                <Input Id="preset-name" @bind-Value="@name" BindOnInput="true" Disabled="@Saving" Placeholder="输入角色名称"/>
+            </div>
+        }
+        else
+        {
+            <AntDesign.Text Type="@TextElementType.Secondary">
+                选中角色后会准备桌宠和声线。首次下载语音模型约 424 MB，所有预设共用。
+            </AntDesign.Text>
+        }
+    </div>
+</Modal>
+
+<style>
+.preset-picker { max-height: calc(100dvh - 180px); overflow-y: auto; overscroll-behavior: contain; }
+.preset-name { display: grid; gap: 8px; align-items: center; }
+.character-presets {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(108px, 30%), 1fr));
+    grid-auto-rows: 60px;
+    max-height: 128px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+.character-presets button, .preset-listen {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.character-presets button, .preset-listen {
+    gap: 9px;
+    cursor: pointer;
+    background: var(--alife-bg-container);
+    border: 1px solid var(--alife-border);
+    border-radius: var(--alife-radius);
+    color: var(--alife-text-secondary);
+    padding: 10px 4px;
+}
+
+.character-presets button:hover, .preset-listen:hover {
+    border-color: var(--alife-primary-border);
+    background: var(--alife-bg-hover);
+}
+
+.character-presets button:focus-visible {
+    outline: 2px solid var(--alife-primary);
+    outline-offset: -2px;
+}
+
+.character-presets button span[title] {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.character-presets button[aria-pressed=true] {
+    background: var(--alife-primary-bg);
+    color: var(--alife-primary-text);
+    border-color: var(--alife-primary);
+    font-weight: 600;
+}
+
+.character-presets img {
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.preset-preview {
+    margin-bottom: 18px;
+    border: 1px solid var(--alife-border);
+    border-radius: var(--alife-radius-lg);
+    background: var(--alife-bg-subtle);
+    color: var(--alife-text-secondary);
+}
+
+.preset-overview {
+    display: grid;
+    grid-template-columns: 46% 1fr;
+    align-items: center;
+    padding: 6px 0;
+}
+
+.preset-stage {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+}
+
+.preset-stage video { width: 100%; }
+.preset-stage img { width: 65%; border-radius: 50%; }
+.preset-intro { padding: 12px 18px 12px 0; overflow-wrap: anywhere; }
+.preset-intro strong { color: var(--alife-text); font-size: 21px; }
+.preset-intro p { font-size: 14px; line-height: 1.75; margin: 6px 0 14px; }
+
+.preset-listen {
+    border-color: var(--alife-primary-border);
+    color: var(--alife-primary-text);
+    border-radius: 24px;
+    font-size: 13px;
+    padding: 6px 14px;
+    gap: 7px;
+}
+
+.preset-downloads {
+    display: grid;
+    padding: 0 18px 14px;
+    gap: 6px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.preset-downloads button {
+    cursor: pointer;
+    color: var(--alife-primary-text);
+    background: none;
+    border: 0;
+}
+
+.preset-downloads progress {
+    width: 100%;
+    height: 6px;
+    border: none;
+    border-radius: 4px;
+    overflow: hidden;
+    appearance: none;
+}
+
+.preset-downloads progress::-webkit-progress-bar { background: var(--alife-border); }
+.preset-downloads progress::-webkit-progress-value { background: var(--alife-primary); }
+.preset-downloads progress:indeterminate::-webkit-progress-bar {
+    background: linear-gradient(var(--alife-primary), var(--alife-primary)) no-repeat var(--alife-border);
+    background-size: 35% 100%;
+    animation: preset-loading 1.4s infinite alternate ease-in-out;
+}
+@@keyframes preset-loading { to { background-position: 100% 0; } }
+
+.preset-preview details {
+    border-top: 1px solid var(--alife-border);
+    padding: 10px 18px;
+    font-size: 13px;
+}
+
+.preset-preview summary { cursor: pointer; color: var(--alife-primary-text); }
+.preset-preview details div {
+    white-space: pre-wrap;
+    line-height: 1.85;
+    margin-top: 8px;
+    max-height: min(22dvh, 190px);
+    overflow-y: auto;
+    padding-right: 6px;
+}
+
+@@media (max-width: 480px) {
+    .character-presets { gap: 6px; grid-auto-rows: 78px; max-height: 162px; }
+    .character-presets button span[title] { max-width: 100%; }
+    .character-presets button { flex-direction: column; gap: 4px; font-size: 13px; padding: 8px 2px; }
+    .preset-intro { padding-right: 10px; }
+    .preset-intro p { font-size: 13px; line-height: 1.6; }
+    .preset-intro strong { font-size: 18px; }
+}
+
+@@media (min-width: 600px) and (max-height: 520px) {
+    .character-preset-modal .ant-modal { width: min(94vw, 750px) !important; padding-bottom: 0; }
+    .character-preset-modal .ant-modal-header { padding: 8px 16px; }
+    .character-preset-modal .ant-modal-close-x { height: 40px; line-height: 40px; }
+    .character-preset-modal .ant-modal-body { padding: 10px 16px; }
+    .character-preset-modal .ant-modal-footer { padding: 6px 16px; }
+    .preset-picker {
+        display: grid;
+        grid-template-columns: 124px minmax(0, 1fr);
+        gap: 8px 14px;
+        max-height: calc(100dvh - 124px);
+    }
+    .character-presets {
+        grid-area: 1 / 1 / 3 / 2;
+        grid-template-columns: 1fr;
+        grid-auto-rows: 52px;
+        max-height: calc(100dvh - 124px);
+        margin: 0;
+    }
+    .preset-preview { margin: 0; }
+    .preset-overview { grid-template-columns: 32% 1fr; padding: 0; }
+    .preset-stage { width: 100%; max-width: 130px; justify-self: center; }
+    .preset-intro { padding: 6px 10px 6px 0; }
+    .preset-intro strong { font-size: 17px; }
+    .preset-intro p { margin: 3px 0 7px; font-size: 13px; line-height: 1.5; }
+    .preset-preview details { padding: 6px 14px; }
+    .preset-name { grid-template-columns: auto 1fr; }
+}
+</style>
+
+@code {
+    public ValueTask DisposeAsync()
+    {
+        selection.Cancel();
+        selection.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    readonly Dictionary<CharacterPreset, (byte[] Image, string Url)> avatars = new();
+    CancellationTokenSource selection = new();
+    CharacterPreset? selected;
+    string name = "";
+    string? animation;
+    string? audio;
+    string? packError;
+    string? voiceError;
+    (string Step, float? Fraction) packProgress;
+    string voiceStatus = "";
+    float? voiceFraction;
+    bool playing;
+    bool loadingPack;
+    bool loadingVoice;
+
+    protected override void OnInitialized()
+    {
+        string directory = Plugins.GetPluginDirectoryPath("Alife.Function.CharacterPresets");
+        foreach (CharacterPreset preset in CharacterPreset.All)
+        {
+            byte[] image = File.ReadAllBytes(Path.Combine(directory, "Resources", preset.Name + ".png"));
+            avatars.Add(preset, (image, "data:image/png;base64," + Convert.ToBase64String(image)));
+        }
+    }
+
+    Task SubmitAsync()
+    {
+        CharacterPreset preset = selected!;
+        return CreateAsync(new(name, character => preset.Apply(character, Configurations), avatars[preset].Image));
+    }
+
+    Task SelectAsync(CharacterPreset preset)
+    {
+        if (selected == preset) return Task.CompletedTask;
+        selection.Cancel();
+        selection.Dispose();
+        selection = new();
+        playing = false;
+        animation = audio = null;
+        if (string.IsNullOrWhiteSpace(name) || name == selected?.Name) name = preset.Name;
+        selected = preset;
+        return Task.WhenAll(LoadPackAsync(), LoadVoiceAsync());
+    }
+
+    async Task LoadPackAsync()
+    {
+        CancellationToken token = selection.Token;
+        loadingPack = true;
+        packError = null;
+        packProgress = ("正在准备角色包", null);
+        Progress<(string Step, float? Fraction)> progress = new(value => {
+            if (token.IsCancellationRequested || loadingPack == false) return;
+            packProgress = value;
+            StateHasChanged();
+        });
+        try
+        {
+            string clip = await selected!.LoadAnimationAsync(progress, token);
+            if (token.IsCancellationRequested == false) animation = clip;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            AlifeLog.LogError(exception);
+            if (token.IsCancellationRequested == false) packError = "角色包暂不可用，可先创建角色。";
+        }
+        finally
+        {
+            if (token.IsCancellationRequested == false)
+            {
+                loadingPack = false;
+                StateHasChanged();
+            }
+        }
+    }
+
+    async Task LoadVoiceAsync()
+    {
+        CharacterPreset preset = selected!;
+        CancellationToken token = selection.Token;
+        loadingVoice = true;
+        voiceError = null;
+        voiceStatus = "正在准备声线";
+        voiceFraction = null;
+        try
+        {
+            await using ChatBehaviour model = preset.Voice.CreatePreview(LoggerFactory);
+            Progress<(string Step, float? Fraction)> progress = new(value => {
+                if (token.IsCancellationRequested || model.IsAwaked || loadingVoice == false) return;
+                (voiceStatus, voiceFraction) = value;
+                StateHasChanged();
+            });
+            await model.AwakeAsync(new AwakeContext { Progress = progress });
+            if (token.IsCancellationRequested) return;
+            if (model.IsAwaked == false)
+            {
+                voiceError = "声线暂不可用，可先创建角色。";
+                return;
+            }
+            voiceStatus = "正在生成试听";
+            voiceFraction = null;
+            StateHasChanged();
+            string sample = await ((ISpeechModel)model).EncodeWaveBase64Async(preset.Greeting, token);
+            if (token.IsCancellationRequested == false) audio = "data:audio/wav;base64," + sample;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            AlifeLog.LogError(exception);
+            if (token.IsCancellationRequested == false) voiceError = "声线暂不可用，可先创建角色。";
+        }
+        finally
+        {
+            if (token.IsCancellationRequested == false)
+            {
+                loadingVoice = false;
+                voiceFraction = null;
+                StateHasChanged();
+            }
+        }
+    }
+
+    void OnVideoError()
+    {
+        animation = null;
+        packError = "无法播放待机动画。";
+    }
+
+    void OnAudioError()
+    {
+        playing = false;
+        audio = null;
+        voiceError = "无法播放试听音频。";
+    }
+}

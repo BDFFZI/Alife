@@ -28,6 +28,7 @@ public class ChatActivitySystem
     /// 激活中的进度回调
     /// </summary>
     public event Action<Character, (string Step, float Progress)>? ActivatingProcess;
+    public event Action<Character, (string Step, float? Fraction)>? ModuleProgressChanged;
 
     /// <summary>
     /// 激活过程发生报错（生命周期事件不会引发该错误）
@@ -71,10 +72,11 @@ public class ChatActivitySystem
             ChatActivity chatActivity = new(character, configurationSystem, moduleSystem, characterSystem, injectedObjects.ToArray());
             activities.Add(character.Name, chatActivity);
 
-            Progress<(string, float)> progress = new(tuple => { ActivatingProcess?.Invoke(character, tuple); });
+            ActivationProgress<(string, float)> progress = new(value => ActivatingProcess?.Invoke(character, value));
+            ActivationProgress<(string, float?)> moduleProgress = new(value => ModuleProgressChanged?.Invoke(character, value));
 
             Activating?.Invoke(character);
-            await chatActivity.Awake(progress);
+            await chatActivity.Awake(progress, moduleProgress);
             ActivatingCreated?.Invoke(chatActivity);
             await chatActivity.Start(progress);
 
@@ -122,6 +124,12 @@ public class ChatActivitySystem
         this.moduleSystem = moduleSystem;
         this.configurationSystem = configurationSystem;
         this.characterSystem = characterSystem;
+    }
+
+    // 两种进度按上报顺序送达，避免异步派发使上一个模块的下载进度覆盖下一个模块。
+    sealed class ActivationProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
     }
 
     readonly ModuleSystem moduleSystem;

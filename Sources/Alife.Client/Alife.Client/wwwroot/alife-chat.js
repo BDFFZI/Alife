@@ -1,4 +1,4 @@
-// 对话看板的通用浏览器行为：贴底跟随、输入框按键与粘贴、消息区高度拖拽。
+// 对话看板的通用浏览器行为：贴底跟随、输入框按键。
 // 作为模块由对话看板按固定 URL 导入，模块状态在组件重建后仍然保留。
 
 const bottomThreshold = 48;
@@ -43,6 +43,7 @@ const streams = new Map();
     }
 
     function release(stream) {
+        cancelAnimationFrame(stream.frame);
         stream.controller.abort();
         stream.observer.disconnect();
         stream.resizeObserver?.disconnect();
@@ -85,9 +86,17 @@ const streams = new Map();
         }, { passive: true, signal: controller.signal });
         stream.observer.observe(area, { childList: true, subtree: true, characterData: true });
         stream.resizeObserver?.observe(content);
+        stream.resizeObserver?.observe(area);
         streams.set(streamId, stream);
         setPinned(stream, true);
         scrollToBottom(stream);
+    }
+
+    export function releaseStream(streamId) {
+        const stream = streams.get(streamId);
+        if (!stream || stream.area.isConnected) return;
+        release(stream);
+        streams.delete(streamId);
     }
 
     export function scrollToLatest(streamId) {
@@ -114,85 +123,8 @@ const streams = new Map();
             event.preventDefault();
             event.stopPropagation();
             const text = area.value;
-            clearValue(area);
             dotNetRef.invokeMethodAsync("OnEnterAsync", text);
         });
-    }
-
-    export function setupPaste(elementId, dotNetRef) {
-        const area = document.getElementById(elementId);
-        if (!area || area.dataset.chatPasteBound === "true") return;
-
-        area.dataset.chatPasteBound = "true";
-        const readAsBase64 = (file) => new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result.split(",")[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(file);
-        });
-
-        const insertImagePaths = async (items) => {
-            const paths = [];
-            for (const item of items) {
-                const file = item.getAsFile();
-                if (!file) continue;
-
-                const base64 = await readAsBase64(file);
-                const extension = (item.type.split("/")[1] || "png").replace(/[^\w]/g, "");
-                const path = await dotNetRef.invokeMethodAsync("CreateTempImageAsync", base64, extension);
-                if (path) paths.push(path);
-            }
-            if (paths.length > 0) insertAtCursor(area.id, paths.join("\n"));
-        };
-
-        area.addEventListener("paste", (event) => {
-            event.preventDefault();
-            const clipboardData = event.clipboardData;
-            if (!clipboardData) return;
-
-            const files = Array.from(clipboardData.files ?? []).map(f => f.path).filter(p => p);
-            if (files.length > 0) {
-                insertAtCursor(area.id, files.join("\n"));
-                return;
-            }
-
-            const images = Array.from(clipboardData.items ?? []).filter(i => i.kind === "file" && i.type.startsWith("image/"));
-            if (images.length > 0) {
-                insertImagePaths(images);
-                return;
-            }
-
-            const text = clipboardData.getData("text") ?? "";
-            if (text) insertAtCursor(area.id, text);
-        });
-    }
-
-    function editValue(area, text, atEnd) {
-        const position = area.value.length;
-        const start = atEnd ? position : area.selectionStart;
-        const end = atEnd ? position : area.selectionEnd;
-        const value = atEnd && position > 0 && !area.value.endsWith("\n") ? "\n" + text : text;
-        area.setRangeText(value, start, end, "end");
-        area.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-
-    export function insertAtCursor(elementId, text) {
-        const area = document.getElementById(elementId);
-        if (area) editValue(area, text, false);
-    }
-
-    export function appendLine(elementId, text) {
-        const area = document.getElementById(elementId);
-        if (area) editValue(area, text, true);
-    }
-
-    export function appendText(elementId, text) {
-        const area = document.getElementById(elementId);
-        if (!area) return;
-
-        area.setRangeText(text, area.value.length, area.value.length, "end");
-        area.dispatchEvent(new Event("input", { bubbles: true }));
-        area.scrollTop = area.scrollHeight;
     }
 
     function clearValue(area) {
@@ -210,36 +142,4 @@ const streams = new Map();
     export function readInput(elementId) {
         const area = document.getElementById(elementId);
         return area ? area.value : "";
-    }
-
-    export function setupSplitter(splitterId, streamId, minStream, minInput) {
-        const splitter = document.getElementById(splitterId);
-        if (!splitter || splitter.dataset.chatSplitterBound === "true") return;
-
-        const stream = document.getElementById(streamId);
-        const container = splitter.parentElement;
-        if (!stream || !container) return;
-
-        splitter.dataset.chatSplitterBound = "true";
-        splitter.addEventListener("mousedown", (downEvent) => {
-            const startY = downEvent.clientY;
-            const startHeight = stream.offsetHeight;
-            const maxStreamHeight = container.clientHeight - splitter.offsetHeight - minInput;
-
-            const move = (moveEvent) => {
-                stream.style.flex = "none";
-                stream.style.height = Math.min(maxStreamHeight, Math.max(minStream, startHeight + moveEvent.clientY - startY)) + "px";
-            };
-            const up = () => {
-                document.body.style.cursor = "";
-                document.body.style.userSelect = "";
-                document.removeEventListener("mousemove", move);
-                document.removeEventListener("mouseup", up);
-            };
-
-            document.body.style.cursor = "row-resize";
-            document.body.style.userSelect = "none";
-            document.addEventListener("mousemove", move);
-            document.addEventListener("mouseup", up);
-        });
     }

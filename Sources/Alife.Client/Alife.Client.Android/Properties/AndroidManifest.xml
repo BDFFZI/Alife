@@ -15,6 +15,9 @@
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
   <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+  <queries>
+    <package android:name="moe.shizuku.privileged.api" />
+  </queries>
   <application android:allowBackup="false" android:label="Alife" android:icon="@mipmap/appicon" android:roundIcon="@mipmap/appicon_round" android:networkSecurityConfig="@xml/network_security_config">
     <service android:name="com.alife.client.KeepAliveService" android:exported="false" android:foregroundServiceType="specialUse">
       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Local Alife runtime and cross-application web windows" />

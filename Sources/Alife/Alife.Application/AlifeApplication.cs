@@ -14,7 +14,7 @@ public static class AlifeApplication
     public static void AddAlife<TAlifeFoundation, TCSharpCompiler,
         TNuGetEnvironmentInstaller, TPipEnvironmentInstaller,
         TAlifeApplication>(
-        this IServiceCollection services)
+        this IServiceCollection services, bool headless = true)
         where TAlifeFoundation : class, IAlifeFoundation
         where TCSharpCompiler : CSharpCompiler
         where TNuGetEnvironmentInstaller : NuGetEnvironmentInstaller
@@ -24,7 +24,9 @@ public static class AlifeApplication
         //添加Alife框架
         services.AddAlifeFoundation<TAlifeFoundation>();
         services.AddAlifeFramework();
-        services.AddAlifePluginSystem<TCSharpCompiler>();
+        services.AddAlifePluginSystem<TCSharpCompiler>(headless);
+        services.AddSingleton<ExtensionSystem>();
+        services.AddSingleton<ChatMessageStatistics>();
 
         //添加默认插件环境
         services.AddSingletonChain<IEnvironmentInstaller, NuGetEnvironmentInstaller, TNuGetEnvironmentInstaller>();
@@ -32,7 +34,8 @@ public static class AlifeApplication
 
         //添加前端功能
         services.AddSingletonChain<IAlifeApplication, TAlifeApplication>();
-        services.AddAntDesign(); //UI框架
+        if (headless == false)
+            services.AddAntDesign();
     }
 
     public static async Task InitAlife(this IServiceProvider provider, AlifeApplicationConfig config, IProgress<string>? progress = null)
@@ -98,6 +101,7 @@ public static class AlifeApplication
             ChatActivitySystem chatActivitySystem = provider.GetRequiredService<ChatActivitySystem>();
             chatActivitySystem.InjectedObjects.Add(provider.GetRequiredService<PluginSystem>());
             chatActivitySystem.InjectedObjects.Add(provider.GetRequiredService<IAlifeApplication>());
+            chatActivitySystem.InjectedObjects.Add(provider.GetRequiredService<ChatMessageStatistics>());
         }
 
         if (config.FetchOnlineInfo) //自动拉取云端插件，防呆的同时确保兼容老插件编译
@@ -156,7 +160,7 @@ public static class AlifeApplication
         AssemblyLoadContext assemblyLoadContext,
         Type lifecycleAttributeType)
     {
-        foreach (Type type in TypeUtility.GetLoadedTypes(assemblyLoadContext))
+        foreach (Type type in TypeUtility.GetAttributeCandidateTypes(lifecycleAttributeType, assemblyLoadContext))
         {
             MethodInfo[] methods;
             try

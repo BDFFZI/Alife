@@ -6,6 +6,7 @@ public class AlifeWindowOptions
 {
     public required string Title { get; init; }
     public required string Url { get; init; }
+    public string? UserAgent { get; init; }
     public Rectangle? Bounds { get; init; }
     public bool TopMost { get; init; } //是否置于其他窗口顶部？如果需要再任务栏之上还需要每次都设置一下
     public bool Resizable { get; init; } = true;

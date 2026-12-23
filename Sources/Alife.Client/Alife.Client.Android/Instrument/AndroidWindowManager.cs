@@ -5,12 +5,12 @@ namespace Alife.Client.Android;
 /// <summary>
 /// 窗口注册表：管理插件创建的动态窗口（始终为系统悬浮窗）。
 /// </summary>
-sealed class AndroidWindowManager
+sealed class AndroidWindowManager(UIThemeSystem theme)
 {
     public IAlifeWindow Create(AlifeWindowOptions options)
     {
         AndroidPointerMonitor.EnsureStarted();
-        AndroidAlifeWindow window = new(options, Guid.NewGuid().ToString("N"));
+        AndroidAlifeWindow window = new(options, Guid.NewGuid().ToString("N"), theme);
         windows.Add(window);
         window.Disposed += () => windows.Remove(window);
         return window;

@@ -1,121 +1,381 @@
 /* Alife 客户端统一外观令牌。
    所有界面只引用这里的变量，不再各写各的颜色：
-   切换黑夜模式时，AntDesign 换成 dark.css，本文件的 [data-theme="dark"] 变量同步翻转。 */
+   深色主题声明 color-scheme: dark，同时切换 AntDesign 的暗色样式表。 */
 
-:root {
+:root, .alife-theme-sample {
     color-scheme: light;
-
-    /* 背景 */
-    --alife-bg-layout: #f5f7fa;
+    --alife-bg-layout: #f4f7fb;
     --alife-bg-container: #ffffff;
-    --alife-bg-subtle: rgba(0, 0, 0, 0.02);
-    --alife-bg-hover: rgba(0, 0, 0, 0.04);
+    --alife-bg-subtle: #f3f7fa;
+    --alife-bg-hover: #e8f3fc;
     --alife-bg-elevated: #ffffff;
-
-    /* 文字 */
-    --alife-text: rgba(0, 0, 0, 0.88);
-    --alife-text-secondary: rgba(0, 0, 0, 0.65);
-    --alife-text-tertiary: rgba(0, 0, 0, 0.45);
-    --alife-text-disabled: rgba(0, 0, 0, 0.25);
+    --alife-text: #203146;
+    --alife-text-secondary: #485d73;
+    --alife-text-tertiary: #5d7187;
+    --alife-text-disabled: #91a4b5;
     --alife-text-inverse: #ffffff;
-
-    /* 线条与阴影 */
-    --alife-border: #d9d9d9;
-    --alife-border-strong: #bfbfbf;
-    --alife-split: rgba(5, 5, 5, 0.12);
-    --alife-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
-    --alife-shadow-float: 0 6px 16px rgba(0, 0, 0, 0.08);
-
-    /* 主色与语义色（与 AntDesign 默认一致） */
+    --alife-border: #dbe4eb;
+    --alife-border-strong: #becfdd;
+    --alife-split: #e5ebf0;
     --alife-primary: #1890ff;
     --alife-primary-hover: #40a9ff;
-    --alife-primary-bg: rgba(24, 144, 255, 0.06);
-    --alife-primary-border: rgba(24, 144, 255, 0.25);
-    --alife-success: #52c41a;
-    --alife-warning: #faad14;
-    --alife-error: #ff4d4f;
-    --alife-success-bg: #f6ffed;
-    --alife-success-border: #b7eb8f;
-    --alife-warning-bg: #fffbe6;
-    --alife-warning-border: #ffe58f;
-    --alife-error-bg: #fff1f0;
-    --alife-error-border: #ffccc7;
-
-    /* 圆角与间距 */
-    --alife-radius-sm: 6px;
-    --alife-radius: 10px;
-    --alife-radius-lg: 14px;
+    --alife-primary-bg: #e6f5ff;
+    --alife-primary-border: #91caff;
+    --alife-success: #447e42;
+    --alife-warning: #a25e13;
+    --alife-history-system: #ad4b06;
+    --alife-history-user: #1463b8;
+    --alife-history-assistant: #137350;
+    --alife-history-memory: #7341b5;
+    --alife-error: #bd4a37;
+    --alife-success-bg: #eaf6e5;
+    --alife-success-border: #cce5c4;
+    --alife-warning-bg: #fff0d7;
+    --alife-warning-border: #f0d3a6;
+    --alife-error-bg: #ffebe4;
+    --alife-error-border: #f2bcae;
+    --alife-sidebar-bg: #f5faff;
+    --alife-sidebar-border: #dce9f3;
+    --alife-sidebar-icon: #476782;
+    --alife-sidebar-hover-bg: #e6f5ff;
+    --alife-sidebar-hover-icon: #066ab6;
+    --alife-sidebar-active-bg: #d6ecff;
+    --alife-sidebar-active-icon: var(--alife-primary-text);
+    --alife-avatar-bg: var(--alife-primary);
+    --alife-avatar-text: var(--alife-text-inverse);
+    --alife-scrollbar: #c4d4e1;
+    --alife-scrollbar-hover: #92aec2;
+    --alife-bubble-user-bg: #d9efff;
+    --alife-bubble-user-text: #11466d;
+    --alife-bubble-ai-bg: #ffffff;
+    --alife-bubble-ai-text: #1c3145;
+    --alife-canvas-tint: #eaf2ff;
+    --alife-canvas: color-mix(in srgb, var(--alife-canvas-tint) 10%, var(--alife-bg-container));
+    --alife-console-bg: #001529;
+    --alife-console-text: #e1f2ff;
+    --alife-shadow-card: 0 2px 8px #21315008;
+    --alife-shadow-float: 0 12px 36px #2129431c;
+    --alife-primary-text: var(--alife-primary);
+    --alife-action: var(--alife-primary);
+    --alife-glass: linear-gradient(180deg,
+        color-mix(in srgb, var(--alife-bg-container) 90%, transparent),
+        color-mix(in srgb, var(--alife-bg-layout) 86%, transparent) 46%,
+        color-mix(in srgb, var(--alife-canvas-tint) 88%, transparent));
+    --alife-glass-panel: radial-gradient(ellipse 90% 34% at 50% 100%, color-mix(in srgb, var(--alife-primary-border) 40%, transparent), transparent 70%), color-mix(in srgb, var(--alife-bubble-user-bg) 58%, transparent);
+    --alife-fade-up: linear-gradient(to top, #000, #000000e6 32%, #000000ad 62%, #00000057 86%, transparent);
+    --alife-radius-sm: 8px;
+    --alife-radius: 12px;
+    --alife-radius-lg: 15px;
     --alife-gap: 12px;
-    --alife-page-padding: 20px 24px 32px;
-
-    /* 侧边栏（深色导航是有意为之，两种模式下都保持深色） */
     --alife-sidebar-width: 76px;
-    --alife-sidebar-bg: #001529;
-    --alife-sidebar-border: rgba(255, 255, 255, 0.1);
-    --alife-sidebar-icon: rgba(255, 255, 255, 0.6);
-    --alife-sidebar-hover-bg: rgba(255, 255, 255, 0.08);
-    --alife-sidebar-hover-icon: #ffffff;
-    --alife-sidebar-active-bg: #1890ff;
-    --alife-sidebar-active-icon: #ffffff;
-    --alife-scrollbar: #d9d9d9;
-    --alife-scrollbar-hover: #bfbfbf;
-
-    /* 对话气泡 */
-    --alife-bubble-user-bg: #95ec69;
-    --alife-bubble-user-text: rgba(0, 0, 0, 0.85);
-    --alife-bubble-ai-bg: var(--alife-bg-container);
-    --alife-bubble-ai-text: var(--alife-text);
+    --alife-gutter: clamp(20px, 3vw, 44px);
+    --alife-page-padding: 24px var(--alife-gutter) 32px;
 }
 
-:root[data-theme="dark"] {
-    color-scheme: dark;
+:root:is(:not([data-theme]), [data-theme="light"]) {
+    --alife-primary-text: #066ab6;
+    --alife-action: #0876cf;
+}
 
+:is(:root, .alife-theme-sample)[data-theme="moon"] {
+    --alife-bg-layout: #f5f7fc;
+    --alife-bg-subtle: #eff3fb;
+    --alife-bg-hover: #e5ecfb;
+    --alife-text: #202d48;
+    --alife-text-secondary: #50607e;
+    --alife-text-tertiary: #667491;
+    --alife-text-disabled: #96a3bb;
+    --alife-border: #dee5f3;
+    --alife-border-strong: #c5d1e7;
+    --alife-split: #e7ecf6;
+    --alife-primary: #385bd0;
+    --alife-primary-hover: #2948b8;
+    --alife-primary-bg: #e5edff;
+    --alife-primary-border: #a9bff8;
+    --alife-sidebar-bg: #f4f7fd;
+    --alife-sidebar-border: #dfe6f4;
+    --alife-sidebar-icon: #536581;
+    --alife-sidebar-hover-bg: #e6edfc;
+    --alife-sidebar-hover-icon: #304eb5;
+    --alife-sidebar-active-bg: #dce7ff;
+    --alife-sidebar-active-icon: #2e50bd;
+    --alife-scrollbar: #c8d3e9;
+    --alife-scrollbar-hover: #97abcd;
+    --alife-bubble-user-bg: #dce9ff;
+    --alife-bubble-user-text: #193974;
+    --alife-bubble-ai-text: #202e4c;
+    --alife-console-bg: #1d2a45;
+    --alife-console-text: #e6efff;
+    --alife-shadow-card: 0 3px 14px #2131500c;
+}
+
+:is(:root, .alife-theme-sample)[data-theme="purple"] {
+    --alife-bg-layout: #f7f6fa;
+    --alife-bg-subtle: #f5f1fb;
+    --alife-bg-hover: #ede6f9;
+    --alife-text: #302441;
+    --alife-text-secondary: #5f4e77;
+    --alife-text-tertiary: #79658f;
+    --alife-text-disabled: #a99bbd;
+    --alife-border: #e8e0f2;
+    --alife-border-strong: #d7c7ea;
+    --alife-split: #ece6f4;
+    --alife-primary: #7742c6;
+    --alife-primary-hover: #6330ab;
+    --alife-primary-bg: #f0e7ff;
+    --alife-primary-border: #cdb3f6;
+    --alife-sidebar-bg: #f8f5ff;
+    --alife-sidebar-border: #e6def7;
+    --alife-sidebar-icon: #695388;
+    --alife-sidebar-hover-bg: #eee4ff;
+    --alife-sidebar-hover-icon: #592a9b;
+    --alife-sidebar-active-bg: #e6d7ff;
+    --alife-sidebar-active-icon: #6d34bc;
+    --alife-scrollbar: #d7c9ea;
+    --alife-scrollbar-hover: #b19acd;
+    --alife-bubble-user-bg: #eddfff;
+    --alife-bubble-user-text: #4a2577;
+    --alife-bubble-ai-text: #302346;
+    --alife-canvas-tint: #f3effb;
+    --alife-console-bg: #2b2042;
+    --alife-console-text: #efe6ff;
+}
+
+:is(:root, .alife-theme-sample)[data-theme="sakura"] {
+    --alife-bg-layout: #fff8fb;
+    --alife-bg-subtle: #fff5f9;
+    --alife-bg-hover: #ffeff6;
+    --alife-text: #78415f;
+    --alife-text-secondary: #86516b;
+    --alife-text-tertiary: #92617b;
+    --alife-text-disabled: #c49eb0;
+    --alife-border: #f8dce9;
+    --alife-border-strong: #efbed4;
+    --alife-split: #fbe9f1;
+    --alife-primary: #fa89b3;
+    --alife-primary-text: #bb306f;
+    --alife-primary-hover: #ec629b;
+    --alife-primary-bg: #ffebf4;
+    --alife-primary-border: #ffb5d3;
+    --alife-sidebar-bg: #fff5f9;
+    --alife-sidebar-border: #fbddea;
+    --alife-sidebar-icon: #a0587a;
+    --alife-sidebar-hover-bg: var(--alife-primary-bg);
+    --alife-sidebar-hover-icon: var(--alife-primary-text);
+    --alife-sidebar-active-bg: #ffe0ee;
+    --alife-sidebar-active-icon: #b42b69;
+    --alife-scrollbar: #f2c8db;
+    --alife-scrollbar-hover: #e89cbe;
+    --alife-bubble-user-bg: #ffe8f3;
+    --alife-bubble-user-text: #a32661;
+    --alife-bubble-ai-text: var(--alife-text);
+    --alife-canvas-tint: #fff3f8;
+    --alife-console-bg: #342332;
+    --alife-console-text: #ffe3ef;
+}
+
+:is(:root, .alife-theme-sample)[data-theme="mint"] {
+    --alife-bg-layout: #f5f8f5;
+    --alife-bg-subtle: #eff7ef;
+    --alife-bg-hover: #e2f1e4;
+    --alife-text: #20392e;
+    --alife-text-secondary: #476557;
+    --alife-text-tertiary: #546f60;
+    --alife-text-disabled: #93a899;
+    --alife-border: #d9e8dc;
+    --alife-border-strong: #bcd7c4;
+    --alife-split: #e5efe7;
+    --alife-primary: #287648;
+    --alife-primary-hover: #1b6038;
+    --alife-primary-bg: #dff3e4;
+    --alife-primary-border: #9ed5ae;
+    --alife-sidebar-bg: #f4f9f6;
+    --alife-sidebar-border: #dcece0;
+    --alife-sidebar-icon: #4d6b59;
+    --alife-sidebar-hover-bg: #e3f2e4;
+    --alife-sidebar-hover-icon: #245f3b;
+    --alife-sidebar-active-bg: #ccecd5;
+    --alife-sidebar-active-icon: #176138;
+    --alife-scrollbar: #c1d8c8;
+    --alife-scrollbar-hover: #92b59c;
+    --alife-bubble-user-bg: #d3f0db;
+    --alife-bubble-user-text: #1b4f31;
+    --alife-bubble-ai-text: #243d2d;
+    --alife-canvas-tint: #eaf6ef;
+    --alife-console-bg: #1c3228;
+    --alife-console-text: #e0f5e6;
+}
+
+:is(:root, .alife-theme-sample)[data-theme="apricot"] {
+    --alife-bg-layout: #f9f7f3;
+    --alife-bg-subtle: #faf5ef;
+    --alife-bg-hover: #fceace;
+    --alife-text: #412d20;
+    --alife-text-secondary: #6c5540;
+    --alife-text-tertiary: #7b6147;
+    --alife-text-disabled: #af9c87;
+    --alife-border: #efe1cc;
+    --alife-border-strong: #dfc6a4;
+    --alife-split: #f3e9d9;
+    --alife-primary: #a55909;
+    --alife-primary-hover: #8b4505;
+    --alife-primary-bg: #ffedcf;
+    --alife-primary-border: #f1bc79;
+    --alife-sidebar-bg: #fcf8f2;
+    --alife-sidebar-border: #f4e6cd;
+    --alife-sidebar-icon: #76583e;
+    --alife-sidebar-hover-bg: #ffedcf;
+    --alife-sidebar-hover-icon: #924b07;
+    --alife-sidebar-active-bg: #ffdca7;
+    --alife-sidebar-active-icon: #8e4403;
+    --alife-scrollbar: #e4cfb1;
+    --alife-scrollbar-hover: #c8a379;
+    --alife-bubble-user-bg: #ffe2b4;
+    --alife-bubble-user-text: #68380f;
+    --alife-bubble-ai-text: #402f20;
+    --alife-canvas-tint: #fcf0e6;
+    --alife-console-bg: #352719;
+    --alife-console-text: #ffedd2;
+}
+
+:is(:root, .alife-theme-sample):is([data-theme="dark"], [data-theme="ocean"]) {
+    color-scheme: dark;
     --alife-bg-layout: #141414;
     --alife-bg-container: #1f1f1f;
-    --alife-bg-subtle: rgba(255, 255, 255, 0.04);
-    --alife-bg-hover: rgba(255, 255, 255, 0.08);
-    --alife-bg-elevated: #1f1f1f;
-
-    --alife-text: rgba(255, 255, 255, 0.85);
-    --alife-text-secondary: rgba(255, 255, 255, 0.65);
-    --alife-text-tertiary: rgba(255, 255, 255, 0.45);
-    --alife-text-disabled: rgba(255, 255, 255, 0.25);
-    --alife-text-inverse: rgba(255, 255, 255, 0.85);
-
+    --alife-bg-subtle: #282828;
+    --alife-bg-hover: #313131;
+    --alife-bg-elevated: var(--alife-bg-container);
+    --alife-text: #ededed;
+    --alife-text-secondary: #c4c4c4;
+    --alife-text-tertiary: #a5a5a5;
+    --alife-text-disabled: #797979;
+    --alife-text-inverse: #ffffff;
     --alife-border: #303030;
     --alife-border-strong: #434343;
-    --alife-split: rgba(255, 255, 255, 0.12);
-    --alife-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
-    --alife-shadow-float: 0 6px 16px rgba(0, 0, 0, 0.45);
-
-    --alife-primary: #177ddc;
-    --alife-primary-hover: #095cb5;
-    --alife-primary-bg: rgba(23, 125, 220, 0.15);
-    --alife-primary-border: rgba(23, 125, 220, 0.4);
-    --alife-success: #49aa19;
-    --alife-warning: #d89614;
-    --alife-error: #d32029;
-    --alife-success-bg: rgba(73, 170, 25, 0.15);
-    --alife-success-border: rgba(73, 170, 25, 0.4);
-    --alife-warning-bg: rgba(216, 150, 20, 0.15);
-    --alife-warning-border: rgba(216, 150, 20, 0.45);
-    --alife-error-bg: rgba(211, 32, 41, 0.15);
-    --alife-error-border: rgba(211, 32, 41, 0.45);
-
-    --alife-sidebar-bg: #1f1f1f;
-    --alife-sidebar-border: #303030;
-    --alife-sidebar-icon: rgba(255, 255, 255, 0.55);
-    --alife-sidebar-hover-bg: rgba(255, 255, 255, 0.08);
+    --alife-split: #363636;
+    --alife-primary: #58acff;
+    --alife-primary-hover: #87c5ff;
+    --alife-primary-bg: #153452;
+    --alife-primary-border: #235d94;
+    --alife-success: #9ed48c;
+    --alife-warning: #fbc070;
+    --alife-history-system: #ffb169;
+    --alife-history-user: #80bfff;
+    --alife-history-assistant: #72d7ac;
+    --alife-history-memory: #c5a5ff;
+    --alife-error: #ff9983;
+    --alife-success-bg: #293e2d;
+    --alife-success-border: #426147;
+    --alife-warning-bg: #493923;
+    --alife-warning-border: #775d37;
+    --alife-error-bg: #4d302b;
+    --alife-error-border: #78473b;
+    --alife-sidebar-bg: var(--alife-bg-container);
+    --alife-sidebar-border: var(--alife-border);
+    --alife-sidebar-icon: #b5b5b5;
+    --alife-sidebar-hover-bg: var(--alife-bg-hover);
     --alife-sidebar-hover-icon: #ffffff;
     --alife-sidebar-active-bg: #177ddc;
     --alife-sidebar-active-icon: #ffffff;
     --alife-scrollbar: #434343;
     --alife-scrollbar-hover: #5a5a5a;
-
-    --alife-bubble-user-bg: #274916;
-    --alife-bubble-user-text: rgba(255, 255, 255, 0.85);
+    --alife-bubble-user-bg: #174578;
+    --alife-bubble-user-text: #ecf6ff;
+    --alife-bubble-ai-bg: var(--alife-bg-container);
+    --alife-bubble-ai-text: var(--alife-text);
+    --alife-canvas-tint: var(--alife-bg-layout);
+    --alife-canvas: var(--alife-canvas-tint);
+    --alife-console-bg: #101010;
+    --alife-console-text: #e1e9f4;
+    --alife-shadow-card: 0 3px 14px #05091230;
+    --alife-shadow-float: 0 12px 36px #03071266;
+    --alife-action: #136abb;
+    --alife-glass-panel: radial-gradient(ellipse 90% 34% at 50% 100%, #177ddc30, transparent 70%), #1f1f1fb3;
 }
 
+:is(:root, .alife-theme-sample)[data-theme="ocean"] {
+    --alife-bg-layout: #161619;
+    --alife-bg-container: #242224;
+    --alife-bg-subtle: #2e2b2c;
+    --alife-bg-hover: #373232;
+    --alife-bg-elevated: #29272a;
+    --alife-text: #f4ede4;
+    --alife-text-secondary: #d3c8ba;
+    --alife-text-tertiary: #b7aa9c;
+    --alife-text-disabled: #877d73;
+    --alife-border: #363232;
+    --alife-border-strong: #504844;
+    --alife-split: #302c2b;
+    --alife-primary: #e8c78f;
+    --alife-primary-hover: #f6dba9;
+    --alife-primary-bg: #443a2e;
+    --alife-primary-border: #634f33;
+    --alife-action: #886332;
+    --alife-avatar-bg: var(--alife-action);
+    --alife-sidebar-bg: #1e1c1e;
+    --alife-sidebar-border: var(--alife-split);
+    --alife-sidebar-icon: var(--alife-text-tertiary);
+    --alife-sidebar-active-bg: #493e30;
+    --alife-sidebar-active-icon: var(--alife-primary);
+    --alife-scrollbar: #504844;
+    --alife-scrollbar-hover: #70635a;
+    --alife-bubble-user-bg: #4d4134;
+    --alife-bubble-user-text: #fff5e5;
+    --alife-bubble-ai-bg: var(--alife-bg-elevated);
+    --alife-bubble-ai-text: #f4eee9;
+    --alife-console-bg: #151416;
+    --alife-console-text: var(--alife-text);
+    --alife-glass-panel: radial-gradient(ellipse 90% 34% at 50% 100%, #e8c78f33, transparent 70%), #242224b3;
+}
+
+html, body, .ant-typography, .ant-btn, .ant-input, .ant-select {
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+}
+
+
+:is(.app-shell, .ant-modal, .ant-popover) :is(.ant-btn, .ant-input, .ant-input-affix-wrapper, .ant-picker, .ant-input-number, .ant-select:not(.ant-select-customize-input) .ant-select-selector) {
+    border-radius: var(--alife-radius-sm);
+    border-color: var(--alife-border-strong);
+    box-shadow: none;
+}
+
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn:not(.ant-btn-primary,.ant-btn-dangerous,.ant-btn-link,.ant-btn-text) {
+    color: var(--alife-text-secondary);
+    background: var(--alife-bg-container);
+    border-color: var(--alife-border);
+}
+
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn:is(.ant-btn-text,.ant-btn-link) { border-color: transparent; }
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn-link:not(.ant-btn-dangerous) { color: var(--alife-primary-text); }
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn-dangerous:not(.ant-btn-text, .ant-btn-link, .ant-btn-primary) { border-color: var(--alife-error-border); color: var(--alife-error); }
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn-primary:not(.ant-btn-dangerous):enabled {
+    background: var(--alife-action);
+    border-color: var(--alife-action);
+    color: var(--alife-text-inverse);
+    text-shadow: none;
+}
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn-primary:enabled:hover { filter: brightness(1.08); }
+:is(.app-shell, .ant-modal, .ant-popover) .ant-btn-default:not(.ant-btn-dangerous):enabled:hover {
+    color: var(--alife-primary);
+    border-color: var(--alife-primary-border);
+}
+:is(.ant-switch.ant-switch-checked, .ant-checkbox-checked .ant-checkbox-inner) {
+    background-color: var(--alife-action);
+    border-color: var(--alife-action);
+}
+:is(.app-shell, .ant-modal) :is(.ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-picker, .ant-select-selector):focus-within {
+    border-color: var(--alife-primary);
+    box-shadow: 0 0 0 3px var(--alife-primary-bg);
+}
+.ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn, .ant-tabs-tab:hover, .ant-tabs-tab-btn:focus { color: var(--alife-primary-text); text-shadow: none; }
+.ant-tabs-ink-bar { background: var(--alife-primary); border-radius: 4px; }
+.ant-btn:focus-visible, .app-shell button:focus-visible, .alife-rail-item:focus-visible { outline: 2px solid var(--alife-primary); outline-offset: 2px; }
+.ant-popover .ant-radio-group-solid .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) {
+    background: var(--alife-action);
+    border-color: var(--alife-action);
+    color: var(--alife-text-inverse);
+}
+.ant-popover .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled)::before { background: var(--alife-action); }
 /* ---------- 基础 ---------- */
 
 body {
@@ -153,8 +413,9 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 14px 0 12px;
-    gap: 6px;
+    padding: 20px 0 6px;
+    margin-bottom: 72px;
+    gap: 12px;
 }
 
 .alife-rail-group {
@@ -172,10 +433,21 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 2px 0;
+    padding: 6px 0;
+    gap: 14px;
+}
+
+@media (max-height: 600px) {
+    .alife-rail {
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: none;
+        padding-top: 8px;
+        gap: 6px;
+    }
+    .alife-rail-scroll { flex: none; overflow: visible; gap: 6px; }
 }
 
 .alife-rail-split {
@@ -211,8 +483,17 @@ body {
     color: var(--alife-sidebar-active-icon);
 }
 
+.alife-rail-scroll .alife-rail-item {
+    border-radius: 50%;
+}
+.alife-rail-scroll .active {
+    background: transparent;
+    box-shadow: 0 0 0 2px var(--alife-primary);
+}
+.alife-rail-item .ant-avatar, .workspace-avatar .ant-avatar { background: var(--alife-avatar-bg); color: var(--alife-avatar-text); }
 .alife-rail-add {
-    border: 1px dashed var(--alife-sidebar-border);
+    background: transparent;
+    border: 1px dashed var(--alife-border-strong);
     font-size: 18px;
 }
 
@@ -224,7 +505,7 @@ body {
     padding: var(--alife-page-padding);
     overflow-y: auto;
     overflow-x: hidden;
-    background: var(--alife-bg-layout);
+    background: transparent;
     box-sizing: border-box;
 }
 
@@ -242,35 +523,51 @@ body {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: var(--alife-bg-layout);
+    background: transparent;
     box-sizing: border-box;
 }
 
-/* 宿主页面外壳：替代各处手写的 calc(100vh - 24px) 容器 */
 .alife-shell {
-    height: calc(100vh - 24px);
-    margin: 12px;
+    height: 100%;
     display: flex;
+    flex-direction: column;
     overflow: hidden;
     background: var(--alife-bg-container);
-    border: 1px solid var(--alife-border);
-    border-radius: var(--alife-radius);
 }
 
-.alife-shell-col {
-    flex-direction: column;
+.alife-heading {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px var(--alife-gutter) 4px;
 }
 
-.alife-shell-row {
-    flex-direction: row;
+.alife-heading h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--alife-text);
+    line-height: 42px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .alife-shell-body {
+    background: var(--alife-canvas);
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
 }
 
+.alife-panel {
+    padding: 22px;
+    background: var(--alife-bg-container);
+    border: 1px solid var(--alife-border);
+    border-radius: var(--alife-radius-lg);
+    box-shadow: var(--alife-shadow-card);
+    min-width: 0;
+}
 .alife-page-head {
     display: flex;
     align-items: flex-end;
@@ -290,7 +587,7 @@ body {
 
 .alife-page-sub {
     margin-top: 4px;
-    font-size: 12px;
+    font-size: 13px;
     color: var(--alife-text-tertiary);
 }
 
@@ -302,8 +599,8 @@ body {
 }
 
 .alife-hint {
-    font-size: 12px;
-    line-height: 1.6;
+    font-size: 14px;
+    line-height: 1.65;
     color: var(--alife-text-tertiary);
 }
 
@@ -362,8 +659,8 @@ body {
 }
 
 .alife-field-title {
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 15px;
+    font-weight: 500;
     color: var(--alife-text);
 }
 
@@ -382,59 +679,96 @@ body {
     color: var(--alife-text);
 }
 
-/* ---------- 工作区侧栏（角色二级导航） ---------- */
-
-.alife-pane-side {
-    width: 208px;
-    flex: 0 0 auto;
+.alife-toolbar {
+    padding: 16px var(--alife-gutter);
     display: flex;
-    flex-direction: column;
-    min-height: 0;
-    background: var(--alife-bg-layout);
-    border-right: 1px solid var(--alife-border);
+    flex-wrap: wrap;
+    gap: 12px;
+    justify-content: space-between;
+    align-items: center;
 }
 
-.alife-pane-body {
-    flex: 1 1 auto;
-    min-width: 0;
+.alife-split-view {
     display: flex;
-    flex-direction: column;
     overflow: hidden;
+    margin: 0 var(--alife-gutter) 20px;
+    gap: 16px;
+}
+
+.alife-split-view > div {
+    background: var(--alife-bg-container);
+    border: 1px solid var(--alife-border);
+    border-radius: var(--alife-radius-lg);
+    overflow: hidden;
+    box-shadow: var(--alife-shadow-card);
+}
+.alife-split-view .ant-menu-inline { border: none; }
+.alife-split-view .ant-menu-item-selected,
+.alife-split-view .ant-tree .ant-tree-node-content-wrapper.ant-tree-node-selected {
+    color: var(--alife-primary-text);
+    background: var(--alife-primary-bg);
+}
+
+@media (max-width: 840px) {
+    :root {
+        --alife-sidebar-width: 60px;
+        --alife-gutter: 16px;
+        --alife-page-padding: 16px var(--alife-gutter);
+    }
+    .alife-heading { gap: 9px; padding-top: 12px; }
+    .alife-heading h1 { font-size: 21px; }
+    .alife-page-form { overflow-y: auto; }
+    .alife-panel { padding: 16px; }
+    .alife-split-view { flex-direction: column; gap: 10px; }
+    .alife-split-view > :first-child {
+        max-height: 32%;
+        min-height: 0;
+    }
 }
 
 /* ---------- AntDesign 跟随主题 ---------- */
 
-.ant-modal-content,
-.ant-drawer-content {
+.ant-modal-content, .ant-drawer-content, .ant-popover-inner {
     border-radius: var(--alife-radius-lg);
+    background: var(--alife-bg-elevated);
+}
+.ant-modal-header, .ant-drawer-header {
+    background: var(--alife-bg-elevated);
+    border-radius: var(--alife-radius-lg) var(--alife-radius-lg) 0 0;
+    border-bottom-color: var(--alife-border);
+}
+.ant-modal-content, .ant-popover-inner { box-shadow: var(--alife-shadow-float); }
+.ant-modal-title, .ant-modal .ant-typography, .alife-panel .ant-typography { color: var(--alife-text); }
+.ant-modal .ant-typography-secondary, .alife-panel .ant-typography-secondary { color: var(--alife-text-secondary); }
+.app-shell .ant-input::placeholder { color: var(--alife-text-tertiary); }
+.app-shell .ant-btn.ant-btn-text, .ant-popover .ant-btn.ant-btn-text { border: none; }
+.alife-split-view .ant-menu:not(.ant-menu-horizontal) .ant-menu-item-selected {
+    background: var(--alife-primary-bg);
+    color: var(--alife-primary-text);
+}
+.alife-split-view .ant-menu-inline .ant-menu-item::after { border-color: var(--alife-primary); }
+.alife-split-view .ant-menu-inline .ant-menu-item { margin: 4px 8px; width: calc(100% - 16px); border-radius: var(--alife-radius-sm); }
+.alife-shell :is(.ant-form, .ant-menu, .ant-tree, .ant-checkbox-wrapper, .ant-descriptions-item-content, .ant-empty-description),
+.alife-shell :is(.ant-input, .ant-input-number-input, .ant-picker-input > input):enabled {
+    color: var(--alife-text);
+}
+.alife-shell :is(h4, h5).ant-typography { color: var(--alife-text); }
+.alife-shell .ant-typography-secondary { color: var(--alife-text-tertiary); }
+.alife-shell .ant-descriptions-bordered .ant-descriptions-item-label {
+    color: var(--alife-text-secondary);
+    background: var(--alife-bg-subtle);
+}
+.alife-split-view .ant-descriptions-view { border-radius: var(--alife-radius); overflow: hidden; }
+:root:is([data-theme="dark"], [data-theme="ocean"]) .ant-switch-checked {
+    background: var(--alife-primary);
+}
+:root:is([data-theme="dark"], [data-theme="ocean"]) .ant-switch-checked .ant-switch-handle::before {
+    background: var(--alife-bg-container);
+}
+:root:is([data-theme="dark"], [data-theme="ocean"]) .ant-switch-checked .ant-switch-inner {
+    color: var(--alife-bg-container);
 }
 
-/* 左侧标签页（系统管理中心）：标签是 flex 容器，AntDesign 的 text-align:center 管不到里面的按钮，
-   要靠 justify-content；图标在文字上方，AntDesign 给横向排列留的 12px 右间距会把图标顶偏，得清掉。
-   标签本身就是「图标 + 文字」的两行块，默认 10px 上下内边距让相邻按钮间隔很大，收到 8px。 */
-.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab {
-    padding: 8px 14px;
-    justify-content: center;
-}
-
-.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab .anticon {
-    margin-right: 0;
-}
-
-/* 标签之间留一小段间距（AntDesign 默认 16px）；顶部则单独给标签栏留白，
-   否则首个标签直接贴住内容区上沿，看起来比下面的间距还窄 */
-.ant-tabs-left > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
-    margin-top: 8px;
-}
-
-.ant-tabs-left > .ant-tabs-nav {
-    padding-top: 16px;
-}
-
-/* 面板自带 24px 左内边距，和页面自己的 padding 叠成一条 48px 的空白，去掉一层 */
-.ant-tabs-left > .ant-tabs-content-holder > .ant-tabs-content > .ant-tabs-tabpane {
-    padding-left: 0;
-}
 
 .ant-tabs-content-holder,
 .ant-tabs-content,

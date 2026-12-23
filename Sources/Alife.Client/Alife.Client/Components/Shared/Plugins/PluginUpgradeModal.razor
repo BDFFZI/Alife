@@ -1,7 +1,3 @@
-
-@inject PluginSystem PluginSystem
-@inject IMessageService MessageService
-
 <Modal Title="一键升级"
        Visible="Visible"
        OnCancel="@(() => VisibleChanged.InvokeAsync(false))"
@@ -45,12 +41,12 @@
         <Button OnClick="@(() => VisibleChanged.InvokeAsync(false))">取消</Button>
         <Button Type="@ButtonType.Primary" Loading="isUpgrading" Disabled="@(!UpgradeList.Any(x => x.IsSelected))"
                 OnClick="@UpgradeSelected">
-            @(isUpgrading && isRollingBack ? "回滚中" : "一键升级")
+            一键升级
         </Button>
     </div>
 </Modal>
 
-<ErrorWindowUI @bind-Value="@operException"/>
+<PluginOperationUI @ref="operation"/>
 
 <style>
     .upgrade-note {
@@ -73,58 +69,27 @@
     [Parameter] public EventCallback OnUpgradeComplete { get; set; }
     [Parameter] public RenderFragment? HeaderContent { get; set; }
 
-    bool isUpgrading;
-    bool isRollingBack;
-    Exception? operException;
+    PluginOperationUI operation = null!;
+    bool isUpgrading => operation?.IsRunning == true;
 
     async Task UpgradeSelected()
     {
-        var toUpgrade = UpgradeList
-            .Where(x => x is { IsSelected: true, })
-            .ToList();
-
-        if (toUpgrade.Count == 0) return;
-
-        isUpgrading = true;
-        StateHasChanged();
-
-        try
+        List<UpgradeItem> selected = UpgradeList.Where(item => item.IsSelected).ToList();
+        if (selected.Count == 0 || isUpgrading) return;
+        List<KeyValuePair<PluginPackage, string>> upgrades = [];
+        List<KeyValuePair<PluginPackage, string>> rollback = [];
+        foreach (UpgradeItem item in selected)
         {
-            var pluginDict = toUpgrade
-                .Select(item => new KeyValuePair<PluginPackage, string>(item.PluginPackage, item.NewVersion))
-                .ToList();
-            await Task.Run(() => PluginSystem.InstallPlugins(pluginDict));
-            _ = MessageService.SuccessAsync($"已升级 {toUpgrade.Count} 个插件");
-            foreach (var item in toUpgrade)
-                UpgradeList.Remove(item);
+            upgrades.Add(new(item.PluginPackage, item.NewVersion));
+            rollback.Add(new(item.PluginPackage, item.OldVersion));
+        }
+
+        if (await operation.InstallAsync(upgrades, $"已升级 {selected.Count} 个插件", rollback))
+        {
+            foreach (UpgradeItem item in selected) UpgradeList.Remove(item);
             await VisibleChanged.InvokeAsync(false);
-            await OnUpgradeComplete.InvokeAsync();
         }
-        catch (Exception ex)
-        {
-            operException = ex;
-            isRollingBack = true;
-            StateHasChanged();
-
-            try
-            {
-                var rollbackDict = toUpgrade
-                    .Select(item => new KeyValuePair<PluginPackage, string>(item.PluginPackage, item.OldVersion))
-                    .ToList();
-                await Task.Run(() => PluginSystem.InstallPlugins(rollbackDict));
-                _ = MessageService.WarningAsync($"已回滚 {toUpgrade.Count} 个插件");
-                await OnUpgradeComplete.InvokeAsync();
-            }
-            catch (Exception rollbackEx)
-            {
-                operException = rollbackEx;
-            }
-
-            isRollingBack = false;
-        }
-
-        isUpgrading = false;
-        StateHasChanged();
+        await OnUpgradeComplete.InvokeAsync();
     }
 
     public class UpgradeItem
