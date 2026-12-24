@@ -58,6 +58,17 @@
                 <Card Size="CardSize.Small" Style="border-radius: 8px;">
                     <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
                         <div>
+                            <Text Strong>事件附带屏幕识别</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">启用视觉感知时，每次事件推送前进行一次全屏识别</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnableScreenVision"/>
+                    </Flex>
+                </Card>
+
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
+                        <div>
                             <Text Strong>角色开关事件</Text>
                             <br/>
                             <Text Type="TextElementType.Secondary" Style="font-size: 12px;">角色启动、关闭时发送提示</Text>

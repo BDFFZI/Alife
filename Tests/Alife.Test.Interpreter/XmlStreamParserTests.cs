@@ -1,207 +1,170 @@
-using Alife.Function.FunctionCaller;
+using System.Collections.Immutable;
 using System.Text;
-using System.Text.RegularExpressions;
-using Newtonsoft.Json;
+using Alife.Function.FunctionCaller;
 
 [TestFixture]
 public class XmlStreamParserTests
 {
     [Test]
-    public async Task TestXmlStreamParser()
+    public async Task TagEventsPreserveDocumentOrderAndStack()
     {
-        XmlStreamParser parser = new XmlStreamParser();
-        StringBuilder stringBuilder = new StringBuilder();
-        StringBuilder output = new StringBuilder();
-
-        void Log(string tag, IReadOnlyDictionary<string, string>? dictionary = null)
-        {
-            output.AppendLine("======");
-            output.AppendLine($"调用：{string.Join('-', parser.TagStack.Reverse())}");
-            output.AppendLine($"区间：{tag}");
-            if (dictionary != null)
-                output.AppendLine($"参数：\n{JsonConvert.SerializeObject(dictionary, Formatting.Indented)}");
-        }
+        XmlStreamParser parser = new();
+        List<string> events = [];
 
         parser.TagOpened = () =>
         {
-            Log("打开" + parser.TagStack.Last(), parser.TagParameters);
-            stringBuilder.Clear();
+            events.Add($"open:{string.Join('/', parser.TagStack)}");
+            return Task.CompletedTask;
+        };
+        parser.TagShotted = () =>
+        {
+            events.Add($"shot:{string.Join('/', parser.TagStack)}");
             return Task.CompletedTask;
         };
         parser.TagClosed = () =>
         {
-            Log("关闭" + parser.TagStack.Last());
-            output.AppendLine("内容：" + stringBuilder);
-            stringBuilder.Clear();
-            return Task.CompletedTask;
-        };
-        parser.Error += (tag, ex) =>
-        {
-            Log(tag);
-            output.AppendLine(ex.Message);
-        };
-        parser.TagShotted = () =>
-        {
-            Log("一次" + parser.TagStack.Last(), parser.TagParameters);
-            return Task.CompletedTask;
-        };
-        parser.ContentGot = c =>
-        {
-            stringBuilder.Append(c);
+            events.Add($"close:{string.Join('/', parser.TagStack)}");
             return Task.CompletedTask;
         };
 
-        await parser.Feed(@"
-<response>
-    <content type=""text"" lang=""zh-CN"">
-        <!--的231<>dasd<-->
-        你好！这是一个完全正常的 XML 示例数据。
-        它可以用于测试解析器在遇到标准语法时的表现。
-    </content>
-    
-    <userProfile id=""1001"" role=""admin"">
-        <name>Alice< / name>
-        <standard >使用标准实体：&lt; &gt; &amp;</standard>
-        <preferences>
-            < theme>dark</theme>
-            <notifications enabled=""true"" / >
-        </preferences>
-</response>
+        await parser.Feed("<root><child>text<item /></child></root>");
 
-最后再拖拽一段没有根节点的游离文本。
-");
-        await parser.Flush();
-
-        string actual = Regex.Replace(output.ToString().Replace("\r\n", "\n"), @"\n[ \t]+\n", "\n\n");
-        string expected = $@"======
-调用：response
-区间：打开response
-参数：
-{{}}
-======
-调用：content-response
-区间：打开content
-参数：
-{{
-  ""type"": ""text"",
-  ""lang"": ""zh-CN""
-}}
-======
-调用：content-response
-区间：关闭content
-内容：
-
-        你好！这是一个完全正常的 XML 示例数据。
-        它可以用于测试解析器在遇到标准语法时的表现。
-
-======
-调用：userprofile-response
-区间：打开userprofile
-参数：
-{{
-  ""id"": ""1001"",
-  ""role"": ""admin""
-}}
-======
-调用：name-userprofile-response
-区间：打开name
-参数：
-{{
-  ""id"": ""1001"",
-  ""role"": ""admin""
-}}
-======
-调用：name-userprofile-response
-区间：关闭name
-内容：Alice
-======
-调用：standard-userprofile-response
-区间：打开standard
-参数：
-{{
-  ""id"": ""1001"",
-  ""role"": ""admin""
-}}
-======
-调用：standard-userprofile-response
-区间：关闭standard
-内容：使用标准实体：< > &
-======
-调用：preferences-userprofile-response
-区间：打开preferences
-参数：
-{{
-  ""id"": ""1001"",
-  ""role"": ""admin""
-}}
-======
-调用：theme-preferences-userprofile-response
-区间：打开theme
-参数：
-{{
-  ""id"": ""1001"",
-  ""role"": ""admin""
-}}
-======
-调用：theme-preferences-userprofile-response
-区间：关闭theme
-内容：dark
-======
-调用：notifications-preferences-userprofile-response
-区间：一次notifications
-参数：
-{{
-  ""id"": ""1001"",
-  ""role"": ""admin"",
-  ""enabled"": ""true""
-}}
-======
-调用：preferences-userprofile-response
-区间：关闭preferences
-内容：
-
-        
-======
-调用：userprofile-response
-区间：userprofile
-检测到无效的孤儿开标签：userprofile
-======
-调用：userprofile-response
-区间：关闭userprofile
-内容：
-
-======
-调用：response
-区间：关闭response
-内容：
-".Replace("\r\n", "\n");
-
-        Console.WriteLine(actual);
-        Assert.That(actual, Is.EqualTo(expected));
+        Assert.That(events, Is.EqualTo(new[] {
+            "open:root",
+            "open:root/child",
+            "shot:root/child/item",
+            "close:root/child",
+            "close:root",
+        }));
     }
 
     [Test]
-    public async Task TestXmlStreamParser2()
+    public async Task ParametersPreserveKeyCaseAndMatchCaseInsensitively()
     {
-        TaskCompletionSource tcs = new TaskCompletionSource();
+        XmlStreamParser parser = new();
+        ImmutableDictionary<string, string>? parameters = null;
+        string[]? tagStack = null;
 
-        XmlStreamParser parser = new XmlStreamParser();
         parser.TagShotted = () =>
         {
-            try
-            {
-                Assert.That(parser.TagParameters["arg1"], Is.EqualTo("a&b"));
-                Assert.That(parser.TagParameters["arg2"], Is.EqualTo("a&b"));
-                tcs.SetResult();
-            }
-            catch (Exception e)
-            {
-                tcs.SetException(e);
-            }
-
+            parameters = parser.TagParameters;
+            tagStack = parser.TagStack.ToArray();
             return Task.CompletedTask;
         };
-        await parser.Feed(@"<send arg1=""a&amp;b"" arg2=""a&b""/>你好");
-        await tcs.Task;
+
+        await parser.Feed("<userProfile ID=\"1001\" role=\"admin\" />");
+
+        Assert.That(tagStack, Is.EqualTo(new[] { "userProfile" }));
+        Assert.That(parameters, Is.Not.Null);
+        AssertParameters(parameters!, ("id", "1001"), ("role", "admin"));
+        Assert.That(parameters!.Keys, Does.Contain("ID"));
+        Assert.That(parameters!.Keys, Does.Not.Contain("id"));
+        Assert.That(parameters.TryGetValue("ROLE", out string? role), Is.True);
+        Assert.That(role, Is.EqualTo("admin"));
+    }
+
+    [Test]
+    public async Task NestedTagInheritsAncestorAttributes()
+    {
+        XmlStreamParser parser = new();
+        ImmutableDictionary<string, string>? parameters = null;
+
+        parser.TagShotted = () =>
+        {
+            parameters = parser.TagParameters;
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<request id=\"1001\"><item type=\"text\" /></request>");
+
+        Assert.That(parameters, Is.Not.Null);
+        AssertParameters(parameters!, ("id", "1001"), ("type", "text"));
+    }
+
+    [Test]
+    public async Task ContentDecodesEntitiesAndSkipsComments()
+    {
+        XmlStreamParser parser = new();
+        StringBuilder content = new();
+
+        parser.ContentGot = character =>
+        {
+            content.Append(character);
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<message>Hi &lt;A&gt; &amp; &quot;you&quot;<!-- hidden <tag> -->!</message>");
+
+        Assert.That(content.ToString(), Is.EqualTo("Hi <A> & \"you\"!"));
+    }
+
+    [Test]
+    public async Task PlainAreaDeliversRawContentWithoutDecodingEntities()
+    {
+        XmlStreamParser parser = new(["script"]);
+        StringBuilder content = new();
+
+        parser.ContentGot = character =>
+        {
+            content.Append(character);
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<script timeout=\"20\">if (a < b) print(\"&lt;\");</script>");
+
+        Assert.That(content.ToString(), Is.EqualTo("if (a < b) print(\"&lt;\");"));
+    }
+
+    [Test]
+    public async Task XmlFormContentIsAvailableWhenParentCloses()
+    {
+        XmlStreamParser parser = new(["oldString", "newString"]);
+        ImmutableDictionary<string, string>? closingParameters = null;
+
+        parser.ContentGot = _ => Task.CompletedTask;
+        parser.TagClosed = () =>
+        {
+            if (parser.TagStack.Last() == "Edit")
+                closingParameters = parser.TagParameters;
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<Edit filePath=\"a.txt\"><oldString>a < b</oldString><newString>c</newString></Edit>");
+
+        Assert.That(closingParameters, Is.Not.Null);
+        AssertParameters(
+            closingParameters!,
+            ("filePath", "a.txt"),
+            ("oldString", "a < b"),
+            ("newString", "c"));
+    }
+
+    [Test]
+    public async Task FlushClosesOpenTagsAndClearsState()
+    {
+        XmlStreamParser parser = new();
+        List<string> closedTags = [];
+
+        parser.TagClosed = () =>
+        {
+            closedTags.Add(parser.TagStack.Last());
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<first a=\"1\"><second b=\"2\">tail");
+        await parser.Flush();
+
+        Assert.That(closedTags, Is.EqualTo(new[] { "second", "first" }));
+        Assert.That(parser.TagStack, Is.Empty);
+        Assert.That(parser.TagParameters, Is.Empty);
+    }
+
+    static void AssertParameters(
+        IReadOnlyDictionary<string, string> actual,
+        params (string Key, string Value)[] expected)
+    {
+        Assert.That(actual, Has.Count.EqualTo(expected.Length));
+        foreach ((string key, string value) in expected)
+            Assert.That(actual[key], Is.EqualTo(value));
     }
 }

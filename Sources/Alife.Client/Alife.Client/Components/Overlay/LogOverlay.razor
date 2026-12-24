@@ -12,7 +12,7 @@
     }
     else if (warningBadge > 0)
     {
-        <span class="log-fab-badge" style="background: var(--alife-warning);">@BadgeText(warningBadge)</span>
+        <span class="log-fab-badge warning">@BadgeText(warningBadge)</span>
     }
     <div class="log-new-indicator" @key="@flashKey"></div>
 </button>
@@ -45,7 +45,7 @@
                         警告
                         @if (warningBadge > 0)
                         {
-                            <span class="log-tab-badge" style="background: var(--alife-warning);">@BadgeText(warningBadge)</span>
+                            <span class="log-tab-badge warning">@BadgeText(warningBadge)</span>
                         }
                     </span>
                 </TabTemplate>
@@ -142,6 +142,10 @@
         font-size: 10px;
         line-height: 16px;
         text-align: center;
+    }
+    .log-fab-badge.warning, .log-tab-badge.warning {
+        background: var(--alife-warning-badge);
+        color: var(--alife-warning-badge-text);
     }
 
     .log-tabs-bar .ant-tabs-content-holder {

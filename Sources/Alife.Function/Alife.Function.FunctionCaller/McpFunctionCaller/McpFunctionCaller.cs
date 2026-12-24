@@ -56,7 +56,7 @@ public partial class McpFunctionCaller
 /// </summary>
 [Module("MCP函数调用器",
     "类似 XmlFunctionCaller，但使用 McpClient 注册。同时让 AI 通过 <JsonRpcMcp> 直接传递 JSON 来调用工具，具有更高的准确性和兼容性。",
-    defaultCategory: "Alife 官方/功能底座")]
+    defaultCategory: "Alife 官方/功能接口")]
 public partial class McpFunctionCaller(
     XmlFunctionCaller functionCaller,
     Interactor<McpFunctionCaller> interactor) :

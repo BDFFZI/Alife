@@ -5,7 +5,7 @@
     const ctx = canvas.getContext("2d", { alpha: true });
     const post = (type, data = {}) => window.alifeWindow?.postMessage({ type, ...data });
     const subtitleRhythm = [1, 2, 3, 2, 1, 2, 2, 1, 2, 3, 3, 2];
-    let pack, current, press = null;
+    let pack, current, currentAudio, lastVideoTime = 0, press = null;
     let voiceLevel = 0, subtitleText = "", subtitleStart = 0;
 
     function drawMouth({ image, x, y, amplitude = 1 }) {
@@ -22,17 +22,25 @@
         ctx.drawImage(image, (frame - 1) * width, 0, width, height, x, y, width, height);
     }
 
-    function release(video) {
+    function release(video, audio) {
         video.onended = video.onerror = null;
         video.pause();
         video.removeAttribute("src");
         video.load();
         video.remove();
+        releaseAudio(audio);
+    }
+
+    function releaseAudio(audio) {
+        if (!audio) return;
+        audio.onended = audio.onerror = null;
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
     }
 
     function prepare(video, url, width) {
-        video.volume = pack.volume;
-        video.muted = pack.volume === 0;
+        video.muted = true;
         video.playsInline = true;
         video.preload = "auto";
         document.body.append(video);
@@ -67,6 +75,9 @@
 
     function draw(video, msg, icon) {
         if (current !== video) return;
+        if (video.loop && currentAudio && currentAudio.loop && video.currentTime < lastVideoTime - .2)
+            currentAudio.currentTime = video.currentTime;
+        lastVideoTime = video.currentTime;
         if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
             const { width: w, height: h } = canvas;
             ctx.setTransform(msg.mirrored ? -1 : 1, 0, 0, 1, msg.mirrored ? w : 0, 0);
@@ -85,13 +96,35 @@
 
     async function play(msg) {
         const { key, id } = msg;
-        if (current) release(current);
+        if (current) {
+            release(current, currentAudio);
+            currentAudio = null;
+        }
         const video = current = document.createElement("video");
         video.loop = ["idle", "grabbed", "airborne", "shake", "move"].includes(key);
+        const audio = pack.volume > 0 ? currentAudio = new Audio() : null;
+        let audioReady;
+        if (audio) {
+            audio.loop = video.loop;
+            audio.volume = pack.volume;
+            audio.preload = "auto";
+            audioReady = new Promise(resolve => {
+                let timeout;
+                const finish = () => {
+                    clearTimeout(timeout);
+                    audio.oncanplay = audio.onerror = null;
+                    resolve();
+                };
+                timeout = setTimeout(finish, 300);
+                audio.oncanplay = audio.onerror = finish;
+            });
+            audio.src = msg.video;
+        }
         const state = document.documentElement.dataset;
         if (key === "eat") hit.blur();
         try {
             await prepare(video, msg.video, pack.width);
+            if (audio) await audioReady;
             if (msg.performanceId) {
                 const delay = msg.startAt - Date.now();
                 if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
@@ -109,15 +142,69 @@
                 await icon.decode();
                 if (current !== video) return;
             }
-            video.onended = () => post("ended", msg.performanceId
-                ? { key, id, performanceId: msg.performanceId }
-                : { key, id });
-            video.onerror = () => post("error", { key, id });
+            let audioActive = audio !== null && audio.error == null &&
+                audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+            if (audio && audioActive == false) {
+                if (currentAudio === audio) currentAudio = null;
+                releaseAudio(audio);
+            }
+            let ended = false;
+            let endedTimeout;
+            const finishEnded = () => {
+                if (current !== video || ended) return;
+                if (video.ended == false) return;
+                if (audioActive && audio.ended == false && audio.error == null) {
+                    endedTimeout ??= setTimeout(() => {
+                        if (current !== video) return;
+                        audioActive = false;
+                        if (currentAudio === audio) currentAudio = null;
+                        releaseAudio(audio);
+                        finishEnded();
+                    }, 300);
+                    return;
+                }
+                clearTimeout(endedTimeout);
+                ended = true;
+                post("ended", msg.performanceId
+                    ? { key, id, performanceId: msg.performanceId }
+                    : { key, id });
+            };
+            if (audioActive) {
+                audio.onended = finishEnded;
+                audio.onerror = () => {
+                    audioActive = false;
+                    if (currentAudio === audio) currentAudio = null;
+                    releaseAudio(audio);
+                    finishEnded();
+                };
+                if (video.currentTime > 0) audio.currentTime = video.currentTime;
+                audio.play().catch(() => {
+                    audioActive = false;
+                    if (currentAudio === audio) currentAudio = null;
+                    releaseAudio(audio);
+                    finishEnded();
+                });
+            }
+            video.onended = finishEnded;
+            video.onerror = () => {
+                if (current === video && audioActive) {
+                    audioActive = false;
+                    if (currentAudio === audio) currentAudio = null;
+                    releaseAudio(audio);
+                }
+                clearTimeout(endedTimeout);
+                post("error", { key, id });
+            };
             await video.play();
             if (current !== video) return;
+            lastVideoTime = video.currentTime;
             draw(video, msg, icon);
             state.state = key;
         } catch {
+            if (audio) {
+                if (currentAudio === audio) currentAudio = null;
+                releaseAudio(audio);
+            }
             if (id === 0) throw new Error("待机视频载入失败");
             if (current === video) post("error", { key, id });
         }
@@ -276,6 +363,10 @@
     }
 
     function showSubtitle(text, reaction = false) {
+        if (text == null) {
+            hideSpeech();
+            return;
+        }
         if (!reaction && pack.mouth && !pack.hasSpeech) {
             subtitleStart = Date.now();
             subtitleText = text;

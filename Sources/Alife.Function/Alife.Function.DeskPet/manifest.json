@@ -1,5 +1,5 @@
 {
-  "Version": "5.4.0",
+  "Version": "5.4.1",
   "RequiresUI": true,
   "Dependencies": {
     "Alife.Function.FunctionCaller": ">=5.1.0",

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
+using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
 using Alife.Function.MessageFilter;
@@ -34,39 +35,79 @@ public class DeskPetService(
     [Description("显示一段气泡文本")]
     public async Task Speak(XmlExecutorContext context, [XmlContent] string content, CancellationToken cancellationToken)
     {
+        bool updateBubbleDuration;
+        switch (context.CallMode)
+        {
+            case CallMode.Opening:
+                return;
+            case CallMode.Closing:
+                updateBubbleDuration = false;
+                break;
+            case CallMode.Content:
+                content = content.Trim();
+                if (string.IsNullOrWhiteSpace(content)) return;
+                updateBubbleDuration = true;
+                break;
+            default:
+                return;
+        }
+
+        CancellationToken conversationToken = ChatBot.ChatBreakTokenSource.Token;
+        using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken, conversationToken, DestroyCancellationToken);
+        CancellationToken token = lifetime.Token;
         try
         {
-            switch (context.CallMode)
+            while (true)
             {
-                case CallMode.Opening:
-                    break;
-                case CallMode.Closing:
+                long wait;
+                await subtitleGate.WaitAsync(token);
+                try
                 {
-                    if (DateTimeOffset.Now.ToUnixTimeMilliseconds() < lastBubbleEndTime)
-                        await Task.Delay(TimeSpan.FromMilliseconds(lastBubbleEndTime - DateTimeOffset.Now.ToUnixTimeMilliseconds()),
-                            cancellationToken);
-                    await pet.ShowSubtitle(content);
-                    break;
-                }
-                case CallMode.Content:
-                {
-                    content = content.Trim();
-                    if (string.IsNullOrWhiteSpace(content))
-                        break;
-                    if (cancellationToken.IsCancellationRequested)
-                        break;
+                    token.ThrowIfCancellationRequested();
+                    if (subtitleConversation.Equals(conversationToken) == false)
+                    {
+                        subtitleConversation = conversationToken;
+                        lastBubbleEndTime = 0;
+                        if (hasSubtitle)
+                        {
+                            hasSubtitle = false;
+                            subtitleCancellation.Dispose();
+                            subtitleCancellation = default;
+                            await pet.ShowSubtitle(null);
+                        }
+                    }
 
-                    if (DateTimeOffset.Now.ToUnixTimeMilliseconds() < lastBubbleEndTime)
-                        await Task.Delay(TimeSpan.FromMilliseconds(lastBubbleEndTime - DateTimeOffset.Now.ToUnixTimeMilliseconds()),
-                            cancellationToken);
-                    await pet.ShowSubtitle(content);
-                    lastBubbleEndTime = DateTimeOffset.Now.ToUnixTimeMilliseconds() +
-                                        Math.Max(content.Length * Configuration.BubbleDurationPerCharMs, 1500);
-                    break;
+                    wait = lastBubbleEndTime - DateTimeOffset.Now.ToUnixTimeMilliseconds();
+                    if (wait <= 0)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        await pet.ShowSubtitle(content);
+                        hasSubtitle = string.IsNullOrEmpty(content) == false;
+                        if (updateBubbleDuration)
+                            lastBubbleEndTime = DateTimeOffset.Now.ToUnixTimeMilliseconds() +
+                                                Math.Max(content.Length * Configuration.BubbleDurationPerCharMs, MinBubbleDurationMs);
+                        token.ThrowIfCancellationRequested();
+
+                        subtitleCancellation.Dispose();
+                        subtitleCancellation = hasSubtitle
+                            ? conversationToken.Register(static state => {
+                                (DeskPetService service, CancellationToken token) = ((DeskPetService, CancellationToken))state!;
+                                _ = Task.Run(() => service.ClearCanceledSubtitleInBackgroundAsync(token));
+                            }, (this, conversationToken))
+                            : default;
+                        return;
+                    }
                 }
+                finally { subtitleGate.Release(); }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(wait), token);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await ClearCanceledSubtitleAsync(conversationToken);
+        }
     }
 
     [XmlFunction(FunctionMode.OneShot)]
@@ -123,19 +164,12 @@ public class DeskPetService(
         interactor.Poke($"移动成功，当前位置: x={position.X}, y={position.Y}");
     }
 
-    string DescribeOptions()
-    {
-        static string Options(string function, string[] values) =>
-            values.Length == 0 ? $"当前不支持<{function}>功能" : string.Join(", ", values);
-
-        return $"""
-                ## 支持选项
-                - 支持的 {nameof(Expression)} 选项：{Options(nameof(Expression), pet.SupportedExpressions)}
-                - 支持的 {nameof(Motion)} 选项：{Options(nameof(Motion), pet.SupportedMotions)}
-                """;
-    }
-
+    const int MinBubbleDurationMs = 1500;
+    readonly SemaphoreSlim subtitleGate = new(1, 1);
+    CancellationTokenRegistration subtitleCancellation;
+    CancellationToken subtitleConversation;
     long lastBubbleEndTime;
+    bool hasSubtitle;
     bool lastStatus;
 
     protected override Task OnAwake()
@@ -167,9 +201,9 @@ public class DeskPetService(
     {
         pet.OnInput -= interactor.Chat;
         pet.OnInteracted -= OnInteracted;
+        subtitleCancellation.Dispose();
         return Task.CompletedTask;
     }
-    void OnInteracted(string text) => interactor.Chat("交互：" + text);
     protected override Task OnUpdate()
     {
         bool currentStatus = ChatBot.IsChatOccupied;
@@ -180,5 +214,41 @@ public class DeskPetService(
         }
 
         return Task.CompletedTask;
+    }
+
+    string DescribeOptions()
+    {
+        static string Options(string function, string[] values) =>
+            values.Length == 0 ? $"当前不支持<{function}>功能" : string.Join(", ", values);
+
+        return $"""
+                ## 支持选项
+                - 支持的 {nameof(Expression)} 选项：{Options(nameof(Expression), pet.SupportedExpressions)}
+                - 支持的 {nameof(Motion)} 选项：{Options(nameof(Motion), pet.SupportedMotions)}
+                """;
+    }
+    void OnInteracted(string text) => interactor.Chat("交互：" + text);
+
+    async Task ClearCanceledSubtitleAsync(CancellationToken conversationToken)
+    {
+        if (DestroyCancellationToken.IsCancellationRequested) return;
+        await subtitleGate.WaitAsync();
+        try
+        {
+            if (subtitleConversation.Equals(conversationToken) == false) return;
+            lastBubbleEndTime = 0;
+            if (hasSubtitle == false) return;
+            hasSubtitle = false;
+            subtitleCancellation.Dispose();
+            subtitleCancellation = default;
+            await pet.ShowSubtitle(null);
+        }
+        finally { subtitleGate.Release(); }
+    }
+
+    async Task ClearCanceledSubtitleInBackgroundAsync(CancellationToken conversationToken)
+    {
+        try { await ClearCanceledSubtitleAsync(conversationToken); }
+        catch (Exception exception) { AlifeLog.LogError(exception); }
     }
 }

@@ -1,11 +1,11 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Foundation;
+using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Agents;
 using Microsoft.SemanticKernel.ChatCompletion;
 using ChatMessageContent = Microsoft.SemanticKernel.ChatMessageContent;
@@ -112,13 +112,11 @@ public class ChatBot : IAsyncDisposable
         await chatSemaphore.WaitAsync(cancellationToken);
         try
         {
+            lock (pokeQueueLock)
+                FlashPoke(message);
+
             using (ResourceOccupiedReason.Rent("准备对话"))
             {
-                //附加Poke消息
-                string? poke = FlushPokeMessage();
-                if (poke != null)
-                    message.Content += "\n\n" + poke;
-
                 //预处理用户消息
                 {
                     if (ChatContentSend != null)
@@ -295,11 +293,15 @@ public class ChatBot : IAsyncDisposable
     {
         return ChatAsync(new ChatMessageContent(AuthorRole.User, message), breakLast);
     }
-    public async void Chat(string content)
+    public void Chat(string content)
+    {
+        Chat(new ChatMessageContent(AuthorRole.User, content));
+    }
+    public async void Chat(ChatMessageContent message)
     {
         try
         {
-            await ChatAsync(content);
+            await ChatAsync(message);
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
@@ -309,13 +311,24 @@ public class ChatBot : IAsyncDisposable
     }
     public void Poke(string message)
     {
-        if (pokeMessageQueue.Any(s => s == message))
-            return; //去除重复消息
-        if (pokeMessageQueue.Count > 11)
-            pokeMessageQueue.TryDequeue(out _); //消息过多，丢失早期消息
+        lock (pokeQueueLock)
+        {
+            if (pokeQueue.OfType<TextContent>().Any(text => text.Text == message))
+                return; //去除重复消息
+            EnqueuePoke(new TextContent(message));
+        }
+    }
+    public void Poke(ChatMessageContent message)
+    {
+        lock (pokeQueueLock)
+        {
+            if (message.Items.All(item => item is TextContent) &&
+                pokeQueue.OfType<TextContent>().Any(text => text.Text == message.Content))
+                return; //去除重复消息
 
-        pokeMessageQueue.Enqueue(message);
-        lastPokeTime = DateTime.Now; //重新计时，防止后续还有Poke
+            foreach (KernelContent item in message.Items)
+                EnqueuePoke(item);
+        }
     }
 
     ILanguageModel? languageModel;
@@ -325,7 +338,8 @@ public class ChatBot : IAsyncDisposable
     List<ChatMessageContent> chatHistorySnapshot = new();
     int lastContentIndex;
     //对话
-    readonly ConcurrentQueue<string> pokeMessageQueue = new();
+    readonly Queue<KernelContent> pokeQueue = new();
+    readonly Lock pokeQueueLock = new();
     readonly SemaphoreSlim chatSemaphore = new(1, 1);
     CancellationTokenSource chatBreakSource = new();
     //计时器
@@ -345,29 +359,54 @@ public class ChatBot : IAsyncDisposable
         cancelTimerSource.Dispose();
     }
 
-    string? FlushPokeMessage()
+    void EnqueuePoke(KernelContent content)
     {
-        if (pokeMessageQueue.Count == 0)
-            return null;
+        if (pokeQueue.Count > 11)
+            pokeQueue.Dequeue(); //消息过多，丢失早期消息
 
-        //组合消息
-        StringBuilder stringBuilder = new();
-        foreach (string message in pokeMessageQueue)
-            stringBuilder.AppendLine(message);
-        string poke = stringBuilder.ToString().Trim();
-        pokeMessageQueue.Clear();
+        pokeQueue.Enqueue(content);
+        lastPokeTime = DateTime.Now; //重新计时，防止后续还有Poke
+    }
+    void FlashPoke(ChatMessageContent message)
+    {
+        if (pokeQueue.Count == 0)
+            return;
 
-        if (PokeSend != null)
+        StringBuilder pokeTextBuilder = new();
+        while (pokeQueue.Count > 0)
         {
-            foreach (Delegate @delegate in PokeSend.GetInvocationList())
+            KernelContent item = pokeQueue.Dequeue();
+            if (item is TextContent textContent)
             {
-                Func<string, string> pokeSend = (Func<string, string>)@delegate;
-                poke = pokeSend.Invoke(poke);
+                if (string.IsNullOrEmpty(textContent.Text))
+                    continue;
+                pokeTextBuilder.AppendLine(textContent.Text);
+            }
+            else
+            {
+                message.Items.Add(item);
             }
         }
 
-        //发送消息
-        return $"{PokeMessageTag}\n{poke}";
+        string pokeText = pokeTextBuilder.ToString().Trim();
+
+        if (PokeSend != null)
+        {
+            try
+            {
+                foreach (Func<string, string> pokeSend in PokeSend.GetInvocationList().Cast<Func<string, string>>())
+                    pokeText = pokeSend.Invoke(pokeText);
+            }
+            catch (Exception ex)
+            {
+                AlifeLog.LogError(ex);
+            }
+        }
+
+        pokeText = $"{PokeMessageTag}\n{pokeText}";
+        message.Content = string.IsNullOrEmpty(message.Content)
+            ? pokeText
+            : $"{message.Content}\n\n{pokeText}";
     }
     async void StartPokePusher(float debounceTime, CancellationToken cancellationToken = default)
     {
@@ -376,12 +415,8 @@ public class ChatBot : IAsyncDisposable
             TimeSpan timeSpan = TimeSpan.FromSeconds(debounceTime);
             while (!cancellationToken.IsCancellationRequested)
             {
-                if (!IsChatOccupied && DateTime.Now - lastPokeTime > timeSpan)
-                {
-                    string? poke = FlushPokeMessage();
-                    if (poke != null)
-                        Chat(poke);
-                }
+                if (!IsChatOccupied && DateTime.Now - lastPokeTime > timeSpan && HasPoke())
+                    Chat("");
 
                 await Task.Delay(timeSpan, cancellationToken);
             }
@@ -390,6 +425,12 @@ public class ChatBot : IAsyncDisposable
         catch (Exception e)
         {
             Console.WriteLine(e);
+        }
+
+        bool HasPoke()
+        {
+            lock (pokeQueueLock)
+                return pokeQueue.Count > 0;
         }
     }
 }

@@ -1,51 +1,97 @@
-@implements IDisposable
+@implements IAsyncDisposable
 
 <div class="github-mirror-picker">
-    @if (isTesting)
-    {
-        <Progress Percent="@(completed * 100 / Domains.Length)" ShowInfo="false"/>
-    }
+    <div class="mirror-summary">
+        @if (isTesting)
+        {
+            <div class="mirror-progress">
+                <span class="mirror-progress-label">正在检测镜像 @completed/@Domains.Length</span>
+                <Progress Percent="@(completed * 100 / Domains.Length)" ShowInfo="false"/>
+            </div>
+        }
+        else if (recommendedDomain.Length > 0)
+        {
+            <span class="mirror-recommendation">
+                <Icon Type="@IconType.Outline.CheckCircle" Style="color: var(--alife-success);"/>
+                推荐镜像：<strong>@recommendedDomain</strong>
+            </span>
+        }
+        else
+        {
+            <span class="mirror-no-recommendation">
+                <Icon Type="@IconType.Outline.Warning" Style="color: var(--alife-warning);"/>
+                当前网络下没有通过全部检测的镜像，可查看失败原因后重试或手动选择。
+            </span>
+        }
+    </div>
 
-    <RadioGroup TValue="string" Value="@SelectedDomain" ValueChanged="@SelectDomainAsync">
-        <div class="github-mirror-choices">
-            @foreach (string domain in Domains)
-            {
-                <Radio Value="@domain">
-                    <span class="github-mirror-domain">@domain</span>
-                    @if (results.TryGetValue(domain, out GithubMirrorProbe.Result? result))
-                    {
-                        @if (result.Milliseconds is long milliseconds)
-                        {
-                            <span class="github-mirror-status">通过 · 合计 @(milliseconds) ms</span>
-                            @if (recommendedDomain == domain)
+    <div class="github-mirror-choices" role="radiogroup" aria-label="GitHub 镜像">
+        @foreach (string domain in Domains)
+        {
+            GithubMirrorProbe.Result? result = null;
+            if (results.TryGetValue(domain, out GithubMirrorProbe.Result? found))
+                result = found;
+            bool selected = SelectedDomain == domain;
+            bool recommended = recommendedDomain == domain;
+            <label class="mirror-card @(selected ? "selected" : "") @(recommended ? "recommended" : "")">
+                <input type="radio" name="@radioName" checked="@selected"
+                       @onchange="@(() => SelectDomainAsync(domain))"/>
+                <span class="mirror-card-body">
+                    <span class="mirror-card-head">
+                        <span class="github-mirror-domain">@domain</span>
+                        <span class="mirror-badges">
+                            @if (recommended)
                             {
-                                <Tag Color="@("green")">推荐</Tag>
+                                <span class="mirror-badge recommended-badge">推荐</span>
                             }
+                            @if (result == null)
+                            {
+                                <span class="mirror-badge @(isTesting ? "pending-badge" : "idle-badge")">
+                                    @(isTesting ? "检测中" : "未检测")
+                                </span>
+                            }
+                            else
+                            {
+                                <span class="mirror-badge @StateClass(result.State)">@StateLabel(result.State)</span>
+                            }
+                        </span>
+                    </span>
+                    @if (result != null)
+                    {
+                        @if (result.State == GithubMirrorProbe.ResultState.Passed)
+                        {
+                            <span class="mirror-detail passed-detail">通过 Raw、更新 API、插件市场与安装包校验 · 合计 @result.Milliseconds ms</span>
                         }
                         else
                         {
-                            <span class="github-mirror-error">@result.Error</span>
+                            <span class="mirror-detail @(StateClass(result.State))-detail">@result.Error</span>
                         }
                     }
-                    else
+                    else if (isTesting == false)
                     {
-                        <span class="github-mirror-status">检测中</span>
+                        <span class="mirror-detail">未检测</span>
                     }
-                </Radio>
+                </span>
+            </label>
+        }
+    </div>
+
+    <div class="mirror-actions">
+        <div class="mirror-action-buttons">
+            <Button Size="@ButtonSize.Small" OnClick="@StartTestAsync">
+                <Icon Type="@IconType.Outline.Reload"/>
+                重新检测
+            </Button>
+            @if (isTesting)
+            {
+                <Button Size="@ButtonSize.Small" OnClick="@CancelTest">
+                    停止检测
+                </Button>
             }
         </div>
-    </RadioGroup>
-
-    @if (isTesting == false && recommendedDomain.Length == 0)
-    {
-        <span class="github-mirror-error">当前网络下没有通过所有检测的镜像。</span>
-    }
-
-    <div>
-        <Button Size="@ButtonSize.Small" OnClick="@TestAsync" Disabled="@isTesting">
-            @(isTesting ? "检测中…" : "重新检测")
-        </Button>
-        <span class="github-mirror-status">直连检查 Raw、更新 API、插件市场 ZIP 和安装包，均验证前 64 KiB。</span>
+        <span class="github-mirror-status">
+            直连检查 Raw、更新 API、插件市场 ZIP 和安装包，均验证前 64 KiB；单请求 7 秒，总时限 20 秒。
+        </span>
     </div>
 </div>
 
@@ -69,12 +115,17 @@
     [Parameter] public EventCallback<string> SelectedDomainChanged { get; set; }
 
     readonly GithubMirrorProbe probe = new();
-    readonly CancellationTokenSource lifetime = new();
     readonly Dictionary<string, GithubMirrorProbe.Result> results = new();
+    readonly CancellationTokenSource lifetime = new();
+    readonly string radioName = "github-mirror-" + Guid.NewGuid().ToString("N");
     string recommendedDomain = "";
     int completed;
+    int runVersion;
     bool isTesting;
     bool manuallySelected;
+    bool disposed;
+    CancellationTokenSource? runCancellation;
+    Task? runTask;
 
     public static void SetMappings(Dictionary<string, string> mappings, string domain)
     {
@@ -82,90 +133,360 @@
             mappings[origin] = GithubMirrorProbe.GetUrl(domain, origin);
     }
 
-    public void Dispose()
+    public async ValueTask DisposeAsync()
     {
+        if (disposed)
+            return;
+        disposed = true;
+        runCancellation?.Cancel();
         lifetime.Cancel();
         probe.Dispose();
+        if (runTask != null)
+        {
+            try
+            {
+                await runTask;
+            }
+            catch (Exception)
+            {
+            }
+        }
+        runCancellation?.Dispose();
         lifetime.Dispose();
     }
 
-    protected override Task OnInitializedAsync() => TestAsync();
+    protected override Task OnInitializedAsync() => StartTestAsync();
 
-    async Task TestAsync()
+    async Task StartTestAsync()
     {
-        if (isTesting)
+        if (disposed)
             return;
-
+        runVersion++;
+        int version = runVersion;
+        runCancellation?.Cancel();
         isTesting = true;
         recommendedDomain = "";
         completed = 0;
         results.Clear();
-        CancellationToken token = lifetime.Token;
+        StateHasChanged();
+        if (runTask != null)
+            await runTask;
+        if (disposed || version != runVersion)
+            return;
+
+        runCancellation?.Dispose();
+        CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        runCancellation = cancellation;
+        if (manuallySelected == false && SelectedDomain.Length > 0)
+            await SelectedDomainChanged.InvokeAsync("");
+        if (disposed || version != runVersion)
+            return;
+
+        runTask = RunTestAsync(version, cancellation.Token);
+        await runTask;
+    }
+
+    async Task RunTestAsync(int version, CancellationToken token)
+    {
         try
         {
-            if (manuallySelected == false && SelectedDomain.Length > 0)
-                await SelectedDomainChanged.InvokeAsync("");
-            await Task.WhenAll(Domains.Select(TestDomainAsync));
-            token.ThrowIfCancellationRequested();
-            recommendedDomain = Domains
-                .Where(domain => results[domain].Milliseconds.HasValue)
-                .OrderBy(domain => domain is not (PrimaryDomain or BackupDomain))
-                .ThenBy(domain => results[domain].Milliseconds)
-                .FirstOrDefault() ?? "";
+            await Task.WhenAll(Domains.Select(domain => TestDomainAsync(version, domain, token)));
+            if (disposed || version != runVersion)
+                return;
+
+            if (token.IsCancellationRequested)
+            {
+                recommendedDomain = "";
+            }
+            else
+            {
+                recommendedDomain = Domains
+                    .Where(domain => results.TryGetValue(domain, out GithubMirrorProbe.Result? result)
+                        && result.State == GithubMirrorProbe.ResultState.Passed)
+                    .OrderBy(domain => domain is not (PrimaryDomain or BackupDomain))
+                    .ThenBy(domain => results[domain].Milliseconds)
+                    .FirstOrDefault() ?? "";
+            }
             if (manuallySelected == false)
                 await SelectedDomainChanged.InvokeAsync(recommendedDomain);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return;
         }
         finally
         {
-            isTesting = false;
-        }
-
-        async Task TestDomainAsync(string domain)
-        {
-            GithubMirrorProbe.Result result = await Task.Run(() => probe.RunAsync(domain, token), token);
-            token.ThrowIfCancellationRequested();
-            results[domain] = result;
-            completed++;
-            await InvokeAsync(StateHasChanged);
+            if (disposed == false && version == runVersion)
+            {
+                isTesting = false;
+                StateHasChanged();
+            }
         }
     }
+
+    async Task TestDomainAsync(int version, string domain, CancellationToken token)
+    {
+        GithubMirrorProbe.Result result;
+        try
+        {
+            result = await probe.RunAsync(domain, token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            result = new GithubMirrorProbe.Result(GithubMirrorProbe.ResultState.Canceled, null, "检测已取消");
+        }
+        catch (Exception exception)
+        {
+            result = new GithubMirrorProbe.Result(GithubMirrorProbe.ResultState.Failed, null, exception.Message);
+        }
+
+        if (disposed || version != runVersion)
+            return;
+        results[domain] = result;
+        completed++;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    void CancelTest() => runCancellation?.Cancel();
 
     async Task SelectDomainAsync(string domain)
     {
         manuallySelected = true;
         await SelectedDomainChanged.InvokeAsync(domain);
     }
+
+    static string StateClass(GithubMirrorProbe.ResultState state) => state switch
+    {
+        GithubMirrorProbe.ResultState.Passed => "passed",
+        GithubMirrorProbe.ResultState.TimedOut => "timed-out",
+        GithubMirrorProbe.ResultState.Canceled => "canceled",
+        _ => "failed",
+    };
+
+    static string StateLabel(GithubMirrorProbe.ResultState state) => state switch
+    {
+        GithubMirrorProbe.ResultState.Passed => "通过",
+        GithubMirrorProbe.ResultState.TimedOut => "超时",
+        GithubMirrorProbe.ResultState.Canceled => "已取消",
+        _ => "失败",
+    };
 }
 
 <style>
-    .github-mirror-picker, .github-mirror-choices {
+    .github-mirror-picker {
         display: flex;
         flex-direction: column;
-        gap: 6px;
-    }
-
-    .github-mirror-picker {
+        gap: 10px;
+        min-width: 0;
         margin: 8px 0;
     }
 
-    .github-mirror-domain {
-        display: inline-block;
-        min-width: 148px;
-        margin-right: 8px;
-        color: var(--alife-text);
-    }
-
-    .github-mirror-status, .github-mirror-error {
-        margin-right: 6px;
+    .mirror-summary {
+        min-width: 0;
         font-size: 12px;
-        color: var(--alife-text);
+        color: var(--alife-text-secondary);
     }
 
-    .github-mirror-error {
+    .mirror-progress {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .mirror-progress .ant-progress {
+        margin: 0;
+        line-height: 1;
+    }
+
+    .mirror-progress-label {
+        color: var(--alife-text-secondary);
+    }
+
+    .mirror-recommendation, .mirror-no-recommendation {
+        display: inline-flex;
+        align-items: flex-start;
+        flex-wrap: wrap;
+        gap: 4px;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+    }
+
+    .mirror-recommendation {
+        color: var(--alife-success);
+    }
+
+    .mirror-recommendation strong {
+        color: var(--alife-text);
+        overflow-wrap: anywhere;
+    }
+
+    .mirror-no-recommendation {
+        color: var(--alife-text-secondary);
+    }
+
+    .github-mirror-choices {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .mirror-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+        padding: 10px;
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius-sm);
+        background: var(--alife-bg-container);
+        color: var(--alife-text);
+        cursor: pointer;
+        transition: border-color .15s, background .15s;
+    }
+
+    .mirror-card:hover {
+        border-color: var(--alife-primary-border);
+        background: var(--alife-bg-subtle);
+    }
+
+    .mirror-card.selected {
+        border-color: var(--alife-primary);
+        background: var(--alife-primary-bg);
+    }
+
+    .mirror-card input[type="radio"] {
+        flex: none;
+        flex-shrink: 0;
+        margin: 2px 0 0;
+        accent-color: var(--alife-primary);
+    }
+
+    .mirror-card-body {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .mirror-card-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .github-mirror-domain {
+        min-width: 0;
+        color: var(--alife-text);
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    .mirror-badges {
+        display: flex;
+        flex: none;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 4px;
+        max-width: 52%;
+    }
+
+    .mirror-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+
+    .mirror-badge.pending-badge, .mirror-badge.idle-badge, .mirror-badge.canceled {
+        border-color: var(--alife-border);
+        background: var(--alife-bg-subtle);
+        color: var(--alife-text-secondary);
+    }
+
+    .mirror-badge.passed {
+        border-color: var(--alife-success-border);
+        background: var(--alife-success-bg);
+        color: var(--alife-success);
+    }
+
+    .mirror-badge.failed, .mirror-badge.timed-out {
+        border-color: var(--alife-error-border);
+        background: var(--alife-error-bg);
         color: var(--alife-error);
+    }
+
+    .mirror-badge.recommended-badge {
+        border-color: var(--alife-primary-border);
+        background: var(--alife-primary-bg);
+        color: var(--alife-primary-text);
+    }
+
+    .mirror-detail {
+        color: var(--alife-text-secondary);
+        font-size: 12px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+        word-break: break-word;
+    }
+
+    .mirror-detail.passed-detail {
+        color: var(--alife-success);
+    }
+
+    .mirror-detail.failed-detail, .mirror-detail.timed-out-detail {
+        color: var(--alife-error);
+    }
+
+    .mirror-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .mirror-action-buttons {
+        display: flex;
+        flex: none;
+        gap: 6px;
+    }
+
+    .github-mirror-status {
+        color: var(--alife-text-secondary);
+        font-size: 12px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+
+    @@media (max-width: 720px) {
+        .github-mirror-choices {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    @@media (max-width: 420px) {
+        .mirror-card {
+            gap: 6px;
+            padding: 8px;
+        }
+
+        .mirror-card-head {
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .mirror-badges {
+            justify-content: flex-start;
+            max-width: 100%;
+        }
     }
 </style>

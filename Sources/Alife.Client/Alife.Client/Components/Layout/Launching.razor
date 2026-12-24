@@ -1,5 +1,7 @@
 <link rel="stylesheet" href="@Assets["_content/Alife.Client/Alife.Client.bundle.scp.css"]" />
 
+@inject IAlifeFoundation Foundation
+
 <div class="loading-screen">
     <div class="sky" aria-hidden="true">
         <div class="stars">
@@ -19,13 +21,18 @@
             <path d="M37 60Q63 65 58 48T69 33" stroke="currentColor" stroke-width="6" stroke-linecap="round" fill="none"/>
         </svg>
     </div>
-    <div class="brand">
-        <img src="@Assets["_content/Alife.Client/images/alife-icon.png"]" alt="" width="96" height="96"/>
-        <h1>Alife</h1>
-    </div>
-    <div class="progress" role="status">
-        <div class="loading-bar"></div>
-        @SubTitle
+    <div class="launch-content">
+        <div class="brand">
+            <img src="@Assets["_content/Alife.Client/images/alife-icon.png"]" alt="" width="96" height="96"/>
+            <div class="brand-copy">
+                <h1>Alife</h1>
+                <span class="version">v@(Foundation.AppVersion)</span>
+            </div>
+        </div>
+        <div class="progress" role="status">
+            <div class="loading-bar" aria-hidden="true"></div>
+            <p class="progress-text">@SubTitle</p>
+        </div>
     </div>
 </div>
 

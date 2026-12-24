@@ -1,5 +1,5 @@
 {
-  "Version": "5.0.0",
+  "Version": "5.0.1",
   "RequiresUI": true,
   "Dependencies": {
     "Alife.Function.DeskPet": ">=5.4.0",

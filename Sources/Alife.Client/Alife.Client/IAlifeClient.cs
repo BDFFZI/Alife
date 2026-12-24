@@ -36,26 +36,27 @@ public interface IAlifeClient
     /// 获取推荐安装的插件 Id 列表。
     /// </summary>
     IReadOnlyList<string> GetRecommendedPluginIds() => [
+        //基础能力
+        "Alife.Function.Developer",
+        "Alife.Function.Memory",
+        "Alife.Function.MessageFilter",
+        "Alife.Function.SystemEvent",
+        "Alife.Function.TimedTask",
+        "Alife.Function.VirtualWorld",
         //客户端
         "Alife.Function.CharacterPresets",
         "Alife.Function.ChatWindow",
         "Alife.Function.ChatHistory",
         "Alife.Function.TokenStatistics",
-        //环境
-        "Alife.Function.Developer",
-        "Alife.Function.Memory",
-        "Alife.Function.MessageFilter",
-        "Alife.Function.SystemEvent",
-        "Alife.Function.VirtualWorld",
-        //地基
+        //功能接口
         "Alife.Function.FunctionCaller",
         "Alife.Function.Mcp",
         "Alife.Function.Skill",
-        //工具
+        //实用工具
         "Alife.Function.Browser",
         "Alife.Function.ComputerUse",
         "Alife.Function.Execution",
-        "Alife.Function.TimedTask",
+        "Alife.Function.FileService",
         "Alife.Function.Todo",
         //交互
         "Alife.Function.Auditory",

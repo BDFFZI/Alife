@@ -46,7 +46,7 @@ public partial class MemoryManager
     }
     public static string RemoveMemoryTag(string summary)
     {
-        return summary.Replace(GetMemoryTag(summary), "").Trim();
+        return summary[GetMemoryTag(summary).Length..].Trim();
     }
 }
 
@@ -171,8 +171,22 @@ public partial class MemoryManager(
         {
             ChatMessageContent target = chatHistory[plan.InsertIndex];
             MemoryMeta oldMemoryMeta = GetMemoryMetaData(target);
-            string? oldContent = await memoryStorage.LoadAsync(oldMemoryMeta.ToMemoryIndex());
-            await WriteMemory(plan.NewLevel, plan.StartTime, plan.EndTime, RemoveMemoryTag(target.Content ?? ""), oldContent ?? "无内容", target);
+            string oldSummary = target.Content ?? "";
+            string summary = oldSummary.Trim();
+            string content = oldSummary;
+            if (oldMemoryMeta.Level > 0)
+            {
+                string tag = GetMemoryTag(oldSummary);
+                if (tag.Length == 0)
+                    throw new InvalidDataException("缺少记忆存档标签");
+                MemoryIndex index = MemoryIndex.Parse(tag["[记忆存档(".Length..^2]);
+                if (index.Level != oldMemoryMeta.Level)
+                    throw new InvalidDataException("记忆存档标签与等级不一致");
+                summary = RemoveMemoryTag(oldSummary);
+                content = await memoryStorage.LoadAsync(index)
+                    ?? throw new FileNotFoundException($"缺少{tag}的具体内容");
+            }
+            await WriteMemory(plan.NewLevel, plan.StartTime, plan.EndTime, summary, content, target);
             return;
         }
 

@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using System.Buffers;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Channels;
@@ -54,9 +54,6 @@ public class SpeechService(
         finally { queueGate.Release(); }
     }
 
-    readonly SemaphoreSlim queueGate = new(1, 1);
-    Task playAudioTask = Task.CompletedTask;
-
     protected override Task OnAwake()
     {
         XmlHandler xmlHandler = new(this);
@@ -72,6 +69,10 @@ public class SpeechService(
         await playAudioTask;
     }
 
+    const int PrefetchBlocks = 16; // 语音块固定每秒 8 块，预取 2 秒。
+    readonly SemaphoreSlim queueGate = new(1, 1);
+    Task playAudioTask = Task.CompletedTask;
+
     async Task OnChatCalledAsync()
     {
         using (ChatBot.ResourceOccupiedReason.Rent("等待语音结束"))
@@ -83,13 +84,15 @@ public class SpeechService(
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, DestroyCancellationToken);
         CancellationToken token = lifetime.Token;
         bool started = false;
+        Channel<(float[] Samples, int Count)> audioChannel = Channel.CreateBounded<(float[] Samples, int Count)>(
+            new BoundedChannelOptions(PrefetchBlocks) { SingleReader = true, SingleWriter = true });
+        Task? produceTask = null;
         try
         {
             int rate = speechModel.SampleRate;
-            await using IAsyncEnumerator<ArraySegment<float>> audio =
-                SpeechSilenceTrimmer.TrimAsync(speechModel.GenerateSpeechAsync(text, token), rate, token).GetAsyncEnumerator();
+            produceTask = ProduceAsync();
             // 预取下一句的首块，上一句播放结束前不占用第二个输出设备。
-            if (await audio.MoveNextAsync() == false) return;
+            if (await audioChannel.Reader.WaitToReadAsync(token) == false) return;
             await previous;
             token.ThrowIfCancellationRequested();
             using SpeechPlayer player = new(rate);
@@ -100,20 +103,31 @@ public class SpeechService(
                 StreamingResampler resampler = new(rate, 1);
                 float[] converted = new float[2002];
                 long end = 0;
-                do
+                bool wrote = false;
+                while (await audioChannel.Reader.WaitToReadAsync(token))
                 {
-                    token.ThrowIfCancellationRequested();
-                    ArraySegment<float> block = audio.Current;
-                    long start = await player.WriteAsync(block.Array!, block.Count, token);
-                    end = start + block.Count;
-                    if (AudioPlaying == null && AudioStarted == null && AudioStopped == null) continue;
-                    float[] pcm = rate == 16000 ? block.AsSpan().ToArray()
-                        : converted[..resampler.Process(block.Array!, block.Count, converted)];
-                    await events.Writer.WriteAsync((start, pcm), token);
-                } while (await audio.MoveNextAsync());
+                    while (audioChannel.Reader.TryRead(out (float[] Samples, int Count) block))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            long start = await player.WriteAsync(block.Samples, block.Count, token);
+                            end = start + block.Count;
+                            if (wrote == false)
+                            {
+                                wrote = true;
+                                queued.TrySetResult();
+                            }
+                            if (AudioPlaying == null && AudioStarted == null && AudioStopped == null) continue;
+                            float[] pcm = rate == 16000 ? block.Samples.AsSpan(0, block.Count).ToArray()
+                                : converted[..resampler.Process(block.Samples, block.Count, converted)];
+                            await events.Writer.WriteAsync((start, pcm), token);
+                        }
+                        finally { ArrayPool<float>.Shared.Return(block.Samples); }
+                    }
+                }
 
-                queued.TrySetResult();
-                await player.DrainAsync(end, token);
+                if (wrote) await player.DrainAsync(end, token);
             }
             catch
             {
@@ -124,6 +138,33 @@ public class SpeechService(
             {
                 events.Writer.TryComplete();
                 await progress;
+            }
+
+            async Task ProduceAsync()
+            {
+                try
+                {
+                    await foreach (ArraySegment<float> block in SpeechSilenceTrimmer.TrimAsync(
+                        speechModel.GenerateSpeechAsync(text, token), rate, token))
+                    {
+                        float[] samples = ArrayPool<float>.Shared.Rent(block.Count);
+                        try
+                        {
+                            block.AsSpan().CopyTo(samples);
+                            await audioChannel.Writer.WriteAsync((samples, block.Count), token);
+                        }
+                        catch
+                        {
+                            ArrayPool<float>.Shared.Return(samples);
+                            throw;
+                        }
+                    }
+                    audioChannel.Writer.TryComplete();
+                }
+                catch (Exception exception)
+                {
+                    audioChannel.Writer.TryComplete(exception);
+                }
             }
 
             async Task PublishAsync()
@@ -154,6 +195,10 @@ public class SpeechService(
         catch (Exception exception) { logger.LogWarning(exception, "语音合成或播放失败"); }
         finally
         {
+            lifetime.Cancel();
+            if (produceTask != null) await produceTask;
+            while (audioChannel.Reader.TryRead(out (float[] Samples, int Count) block))
+                ArrayPool<float>.Shared.Return(block.Samples);
             if (started) Notify(AudioStopped);
             await previous;
             queued.TrySetResult();

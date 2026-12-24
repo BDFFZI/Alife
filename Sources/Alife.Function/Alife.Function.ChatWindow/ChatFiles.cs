@@ -96,7 +96,7 @@ static class ChatFiles
     public static bool Send(ChatMessageStatistics statistics, string name, string prefix, string text)
     {
         ChatAttachment[] files = Pending(name);
-        ChatMessage display = new() { Content = text, IsUser = true };
+        ChatMessage display = new() { Content = prefix + text, IsUser = true };
         if (files.Length == 0)
             return text.Length > 0 && statistics.SendMessage(name, prefix + text, display);
 

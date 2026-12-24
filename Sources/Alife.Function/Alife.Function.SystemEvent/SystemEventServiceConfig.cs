@@ -14,6 +14,9 @@ public class SystemEventServiceConfig
         但也注意分清时间和场合，选择合适的活动方式，例如根据用户在看或近期记录主动引入话题、用户在外时使用远程通讯联系。";
         """;
 
+    // 事件附带屏幕识别
+    public bool EnableScreenVision { get; set; } = true;
+
     // 活动开关事件
 
     public bool EnableLifecycleEvent { get; set; } = true;

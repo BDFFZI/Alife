@@ -48,7 +48,7 @@ public class McpServerConfig
 
 [Module("MCP服务",
     "让AI可以通过Model Context Protocol接入外部工具。",
-    defaultCategory: "Alife 官方/功能底座",
+    defaultCategory: "Alife 官方/功能接口",
     editorUI: typeof(McpServiceUI))]
 public class McpService(
     XmlFunctionCaller functionService,

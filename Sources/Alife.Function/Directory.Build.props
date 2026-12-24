@@ -1,6 +1,7 @@
 <Project>
     <Import Project="$(MSBuildThisFileDirectory)..\..\Directory.Build.props"/>
     <PropertyGroup>
+        <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
         <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles><!--要求生成g.cs以便插件可以携带UI-->
         <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants><!--默认按windows编译，确保g.cs可以先正常生成-->
     </PropertyGroup>

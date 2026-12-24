@@ -22,7 +22,7 @@ public class SkillInfo
 
 [Module("Skill工具",
     "Skill 是一种渐进式（按需加载省token）的工具包，通过预编写的手册引导和规范AI完成各种各样的复杂任务。\n你可以使用\u201Cmodelscope skills add\u201D来手动添加新的技能。",
-    defaultCategory: "Alife 官方/功能底座",
+    defaultCategory: "Alife 官方/功能接口",
     EditorUI = typeof(SkillServiceUI))]
 public class SkillService(
     XmlFunctionCaller functionService,

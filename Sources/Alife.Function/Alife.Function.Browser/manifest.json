@@ -1,13 +1,12 @@
 {
-  "Version": "5.3.0",
+  "Version": "5.3.1",
   "Dependencies": {
     "Alife.Function.FunctionCaller": ""
   },
   "Windows": {
     "Environments": {
       "nuget": {
-        "Microsoft.Web.WebView2": "==1.0.4078.44",
-        "Microsoft.Windows.SDK.NET.Ref": ""
+        "Microsoft.Web.WebView2": "==1.0.4078.44"
       }
     }
   }

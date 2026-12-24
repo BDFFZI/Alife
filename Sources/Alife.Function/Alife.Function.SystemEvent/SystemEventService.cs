@@ -3,8 +3,10 @@ using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
+using Alife.Function.Vision;
 using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace Alife.Function.SystemEvent;
@@ -12,14 +14,15 @@ namespace Alife.Function.SystemEvent;
 [Module(
     "系统事件",
     "让AI可以获取到各种系统事件的提醒，包括用户在场状态、操作频率、周期唤醒和阶梯式定时唤醒。",
-    defaultCategory: "Alife 官方/运行环境",
+    defaultCategory: "Alife 官方/基础能力",
     LaunchOrder = 100, //期望在末尾创建，以便获得栈顶事件顺序来发送启动关闭提醒
     EditorUI = typeof(SystemEventServiceUI))]
 public class SystemEventService(
     IAlifeApplication alifeApplication,
     XmlFunctionCaller functionService,
     ILanguageModel languageModel,
-    Interactor<SystemEventService> interactor) :
+    Interactor<SystemEventService> interactor,
+    VisionService? visionService = null) :
     ChatBehaviour,
     IConfigurable<SystemEventServiceConfig>,
     ISystemEventService
@@ -90,20 +93,14 @@ public class SystemEventService(
         {
             OccupationMarker occupationMarker = languageModel.GetThinkingRequester().Rent("程序启动");
 
-            if (ChatBot.ChatHistory.All(content => content.Role != AuthorRole.Assistant))
-            {
-                interactor.ChatAsync("""
+            string message = ChatBot.ChatHistory.All(content => content.Role != AuthorRole.Assistant)
+                ? """
                                      角色已激活：
                                      这是你第一次苏醒，初来乍到这个陌生环境，学习利用上下文中的工具了解这个世界。
                                      此外最重要的一件事，就是现在用上你丰富的能力，先向用户华丽的打个招呼吧！
-                                     """)
-                    .ContinueWith(_ => occupationMarker.Dispose());
-            }
-            else
-            {
-                interactor.ChatAsync($"程序已重启。{Configuration.StartPrompt}")
-                    .ContinueWith(_ => occupationMarker.Dispose());
-            }
+                                     """
+                : $"程序已重启。{Configuration.StartPrompt}";
+            _ = EmitEventAsync(message, chat: true, occupationMarker);
         }
 
         return Task.CompletedTask;
@@ -114,7 +111,7 @@ public class SystemEventService(
         ChatBot.ChatFinished -= OnChatFinished;
 
         if (Configuration.EnableLifecycleEvent)
-            await interactor.ChatAsync($"程序关闭中。{Configuration.DestroyPrompt}");
+            await EmitEventAsync($"程序关闭中。{Configuration.DestroyPrompt}", chat: true);
     }
 
     protected override Task OnUpdate()
@@ -139,7 +136,7 @@ public class SystemEventService(
                 if (currentScheduledCount >= Configuration.ScheduledWakeIntervalMaxPowerCount)
                     stringBuilder.Append("(自动计划唤醒已达最大间隔时间，与主人进行任意聊天后可重新活跃)");
 
-                interactor.Poke(stringBuilder.ToString());
+                _ = EmitEventAsync(stringBuilder.ToString());
                 currentScheduledCount = Math.Min(currentScheduledCount + 1, Configuration.ScheduledWakeIntervalMaxPowerCount);
             }
 
@@ -175,7 +172,7 @@ public class SystemEventService(
             {
                 isUserPresent = isPresent;
                 if (Configuration.EnablePresenceEvent)
-                    interactor.Poke(isPresent ? Configuration.BackPrompt.Trim() : Configuration.AwayPrompt.Trim());
+                    _ = EmitEventAsync(isPresent ? Configuration.BackPrompt.Trim() : Configuration.AwayPrompt.Trim());
             }
 
             if (Configuration.EnableLargeOperationEvent)
@@ -211,7 +208,7 @@ public class SystemEventService(
                     operationWindowStart = now;
                     operationReversalCount = 0;
                     nextOperationNotifyTime = now.AddSeconds(Configuration.LargeOperationCooldownSeconds);
-                    interactor.Poke(Configuration.LargeOperationPrompt.Trim());
+                    _ = EmitEventAsync(Configuration.LargeOperationPrompt.Trim());
                 }
             }
 
@@ -234,13 +231,57 @@ public class SystemEventService(
                 return;
 
             nextActiveWakeTime = now.AddSeconds(NextActiveWakeInterval());
-            interactor.Poke(Configuration.ActiveWakePrompt.Trim());
+            _ = EmitEventAsync(Configuration.ActiveWakePrompt.Trim());
 
             int NextActiveWakeInterval()
             {
                 int offset = Configuration.ActiveWakeRandomOffsetSeconds;
                 return Math.Max(1, Configuration.ActiveWakeIntervalSeconds + Random.Shared.Next(-offset, offset + 1));
             }
+        }
+    }
+
+    async Task EmitEventAsync(string message, bool chat = false, OccupationMarker? occupationMarker = null)
+    {
+        try
+        {
+            if (DestroyCancellationToken.IsCancellationRequested)
+                return;
+
+            if (Configuration.EnableScreenVision && visionService != null)
+            {
+                try
+                {
+                    await visionService.AnalyseWindowImage(-1, "");
+                }
+                catch (OperationCanceledException) when (DestroyCancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception e)
+                {
+                    AlifeLog.LogError(e);
+                }
+            }
+
+            if (DestroyCancellationToken.IsCancellationRequested)
+                return;
+
+            if (chat)
+                await interactor.ChatAsync(message);
+            else
+                interactor.Poke(message);
+        }
+        catch (OperationCanceledException) when (DestroyCancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception e)
+        {
+            AlifeLog.LogError(e);
+        }
+        finally
+        {
+            occupationMarker?.Dispose();
         }
     }
 

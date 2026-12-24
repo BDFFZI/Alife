@@ -1,210 +1,293 @@
-using System.Text;
 using Alife.Function.Memory;
+using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Agents;
 using Microsoft.SemanticKernel.ChatCompletion;
-using ChatMessageContent = Microsoft.SemanticKernel.ChatMessageContent;
+using Newtonsoft.Json;
 
 namespace Alife.Test.Memory;
 
-/// <summary>
-/// 持久记忆插件回归测试。
-/// 主要验证 MemoryManager 对“逆序区域”的自动合并升级逻辑：
-/// 正常的历史顺序应是「级别从高到低」单调排列，当存档中出现「低级别之后又冒出高级别」的乱序
-/// （逆序）记录时，旧代码会静默跳过、导致高级别存档永远滞留/阻塞后续处理；本测试确认新代码
-/// （快照分析 Analyze + 原子替换 Apply）能正确检测并自动合并升级，且对正常单调结构不误触发。
-/// </summary>
-/// <remarks>
-/// 说明：测试仅针对逻辑层验证 Analyze 生成压缩计划、以及 Apply 对「无归纳摘要」分支的原子替换
-/// （单条逆序直接升级）。不走存储落库分支，故不依赖真实 TextVectorizer/DuckDB/Python 环境，
-/// 可在 Alife 客户端运行期间正常执行。
-/// </remarks>
 [TestFixture]
 public class MemoryManagerTests
 {
-    /// <summary>
-    /// 场景A：逆序时前面已积累多条低级别消息，应将受影响区域整体合并升级。
-    /// </summary>
     [Test]
-    public async Task Analyze_InverseRegion_WithMultiplePriorLowLevels_Consolidates()
+    public async Task AnalyzeApply_InverseRegion_WithMultiplePriorLowLevels_Consolidates()
     {
-        await RunAnalyze(hb => {
-            for (int i = 0; i < 5; i++) hb.AddRaw($"原始消息{i}");
-            hb.AddArchive("高级别存档(乱序)", 2);   // 逆序：高级别出现在低级别之后
-            hb.AddRaw("逆序之后的普通消息A");
-            hb.AddRaw("逆序之后的普通消息B");
-        }, plan => {
-            // 5 条低级别消息应整体合并升级为 level2 存档
+        await RunCore(history => {
+            for (int i = 0; i < 5; i++) history.AddRaw($"原始消息{i}");
+            history.AddArchive("高级别存档(乱序)", 2, "高级别内容");
+            history.AddRaw("逆序之后的普通消息A");
+            history.AddRaw("逆序之后的普通消息B");
+        }, async (manager, history) => {
+            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
             Assert.That(plan, Is.Not.Null);
-            Assert.That(plan.InsertIndex, Is.EqualTo(0));
+            Assert.That(plan!.InsertIndex, Is.EqualTo(0));
             Assert.That(plan.RemoveCount, Is.EqualTo(5));
             Assert.That(plan.NewLevel, Is.EqualTo(2));
             Assert.That(plan.Summary, Is.Not.Null);
-            // 锚点应指向快照上的头尾元素（供 Apply 做引用校验）
-            Assert.That(plan.HeadAnchor, Is.Not.Null);
-            Assert.That(plan.TailAnchor, Is.Not.Null);
-            Assert.That(ReferenceEquals(plan.HeadAnchor, plan.TailAnchor), Is.False);
+            Assert.That(plan.HeadAnchor, Is.SameAs(history[0]));
+            Assert.That(plan.TailAnchor, Is.SameAs(history[4]));
+            for (int i = 0; i < 5; i++)
+                Assert.That(plan.FullContent, Does.Contain($"原始消息{i}"));
+
+            await manager.Apply(history, plan);
+
+            Assert.That(history.Count, Is.EqualTo(4));
+            await AssertArchive(manager, history, 0, new MemoryMeta(2, plan.StartTime, plan.EndTime),
+                plan.Summary!.Trim(), plan.FullContent);
+            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
         });
     }
 
-    /// <summary>
-    /// 场景B：逆序时前面仅 1 条低级别消息，应直接升级为当前级别，而非留下逆序残留。
-    /// </summary>
-    [Test]
-    public async Task AnalyzeApply_InverseRegion_SinglePriorLowLevel_Consolidates()
+    [TestCase("  单独的低级别消息\n")]
+    [TestCase("[记忆存档(1-示例)]\n普通消息里引用的标签")]
+    public async Task AnalyzeApply_InverseRegion_SinglePriorRaw_PreservesOriginalContent(string original)
     {
-        await RunScenario(hb => {
-            hb.AddRaw("单独的低级别消息");
-            hb.AddArchive("高级别存档(乱序)", 2);   // 逆序
-            hb.AddRaw("之后的消息");
-        }, (manager, result) => {
-            // 单条逆序前消息被直接升级到 level2，不产生新存档
-            Assert.That(result.ChatHistory, Has.None.Matches<ChatMessageContent>(
-                m => m.Content != null && m.Content.Contains("[记忆存档(")));
-            Assert.That(manager.GetMemoryMetaData(result.ChatHistory[0]).Level, Is.EqualTo(2));
-            // 原消息内容不应丢失
-            Assert.That(result.ChatHistory, Has.Some.Matches<ChatMessageContent>(
-                m => m.Content != null && m.Content.Contains("单独的低级别消息")));
+        await RunCore(history => {
+            history.AddRaw(original);
+            history.AddArchive("高级别存档(乱序)", 2, "高级别具体内容");
+            history.AddRaw("之后的消息");
+        }, async (manager, history) => {
+            MemoryMeta originalMeta = manager.GetMemoryMetaData(history[0]);
+            MemoryMeta successorMeta = manager.GetMemoryMetaData(history[1]);
+            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(plan!.Summary, Is.Null);
+            Assert.That(plan.RemoveCount, Is.EqualTo(1));
+            Assert.That(plan.NewLevel, Is.EqualTo(2));
+
+            await manager.Apply(history, plan);
+
+            Assert.That(history.Count, Is.EqualTo(3));
+            await AssertArchive(manager, history, 0, originalMeta with { Level = 2 }, original.Trim(), original);
+            Assert.That(await manager.ReadMemory(successorMeta.ToMemoryIndex()), Is.EqualTo("高级别具体内容"));
+            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
         });
     }
 
-    /// <summary>
-    /// 场景C：正常的单调递减结构（高在前、低在后），不应误触发压缩。
-    /// </summary>
+    [TestCase(null)]
+    [TestCase("自定义记忆")]
+    public async Task AnalyzeApply_InverseRegion_SinglePriorArchive_PreservesStoredContent(string? name)
+    {
+        const string fullContent = "存档完整原文\n包括摘要未提及的信息";
+        await RunCore(history => {
+            history.AddArchive("  旧摘要  ", 1, fullContent, name);
+            history.AddArchive("更高级别的存档", 3, "高级别内容");
+            history.AddRaw("后续消息");
+        }, async (manager, history) => {
+            MemoryMeta originalMeta = manager.GetMemoryMetaData(history[0]);
+            MemoryIndex oldIndex = new(1, name ?? originalMeta.ToMemoryIndex().Name);
+            string oldTag = MemoryManager.GetMemoryTag(oldIndex);
+            Assert.That(history[0].Content, Does.StartWith(oldTag));
+            Assert.That(await manager.ReadMemory(oldIndex), Is.EqualTo(fullContent));
+            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            Assert.That(plan, Is.Not.Null);
+            Assert.That(plan!.Summary, Is.Null);
+            Assert.That(plan.NewLevel, Is.EqualTo(3));
+
+            await manager.Apply(history, plan);
+
+            Assert.That(history.Count, Is.EqualTo(3));
+            await AssertArchive(manager, history, 0, originalMeta with { Level = 3 }, "旧摘要", fullContent);
+            Assert.That(await manager.ReadMemory(oldIndex), Is.EqualTo(fullContent));
+            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+        });
+    }
+
     [Test]
     public async Task Analyze_NormalMonotonic_DoesNotMisTrigger()
     {
-        await RunAnalyze(hb => {
-            hb.AddArchive("一级存档", 1);
-            hb.AddRaw("普通消息1");
-            hb.AddRaw("普通消息2");
-        }, plan => {
-            // 阈值未达到，不应生成任何压缩计划
-            Assert.That(plan, Is.Null);
+        await RunCore(history => {
+            history.AddArchive("一级存档", 1, "一级具体内容");
+            history.AddRaw("普通消息1");
+            history.AddRaw("普通消息2");
+        }, async (manager, history) => {
+            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+            Assert.That(history.Count, Is.EqualTo(3));
         });
     }
 
-    /// <summary>
-    /// 场景D：完全逆序结构（高级别反复穿插在低级别之间）不应崩溃，应被收敛。
-    /// </summary>
     [Test]
-    public async Task AnalyzeApply_HeavilyReversed_DoesNotCrash()
+    public async Task AnalyzeApply_HeavilyReversed_ConvergesAndPreservesMessages()
     {
-        await RunScenario(hb => {
-            hb.AddRaw("消息0");
-            hb.AddArchive("存档-3级(逆序)", 3);
-            hb.AddRaw("消息1");
-            hb.AddArchive("存档-2级(逆序)", 2);
-            hb.AddRaw("消息2");
-            hb.AddRaw("消息3");
-        }, (manager, result) => {
-            // 首个逆序点应把前面的单条消息升级到 level3，且不崩溃
-            Assert.That(manager.GetMemoryMetaData(result.ChatHistory[0]).Level, Is.EqualTo(3));
+        await RunCore(history => {
+            history.AddRaw("消息0");
+            history.AddArchive("存档-3级(逆序)", 3, "三级具体内容");
+            history.AddRaw("消息1");
+            history.AddArchive("存档-2级(逆序)", 2, "二级具体内容");
+            history.AddRaw("消息2");
+            history.AddRaw("消息3");
+        }, async (manager, history) => {
+            MemoryMeta firstMeta = manager.GetMemoryMetaData(history[0]);
+            MemoryMeta secondMeta = manager.GetMemoryMetaData(history[2]);
+
+            MemoryCompressionPlan? first = await manager.Analyze(Snapshot(history));
+            Assert.That(first, Is.Not.Null);
+            await manager.Apply(history, first!);
+            await AssertArchive(manager, history, 0, firstMeta with { Level = 3 }, "消息0", "消息0");
+
+            MemoryCompressionPlan? second = await manager.Analyze(Snapshot(history));
+            Assert.That(second, Is.Not.Null);
+            await manager.Apply(history, second!);
+            await AssertArchive(manager, history, 2, secondMeta with { Level = 2 }, "消息1", "消息1");
+
+            Assert.That(history.Count, Is.EqualTo(6));
+            Assert.That(history.Select(message => manager.GetMemoryMetaData(message).Level),
+                Is.EqualTo(new[] { 3, 3, 2, 2, 0, 0 }));
+            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
         });
     }
 
-    /// <summary>仅做分析并断言计划，不执行落库分支。</summary>
-    Task RunAnalyze(Action<HistoryBuilder> setup, Action<MemoryCompressionPlan?> assert)
-        => RunCore(setup, async (manager, chatHistory, snapshot) => {
-            MemoryCompressionPlan? plan = await manager.Analyze(snapshot);
-            assert(plan);
+    [Test]
+    public async Task Apply_MissingArchiveContent_FailsWithoutChangingHistory()
+    {
+        await RunCore(history => {
+            history.AddArchive("旧摘要", 1, null, "缺失的存档");
+            history.AddArchive("更高级别存档", 2, "真实存档内容");
+        }, async (manager, history) => {
+            string? oldContent = history[0].Content;
+            MemoryMeta oldMeta = manager.GetMemoryMetaData(history[0]);
+            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            Assert.That(plan, Is.Not.Null);
+
+            Assert.ThrowsAsync<FileNotFoundException>(async () => await manager.Apply(history, plan!));
+
+            Assert.That(history[0].Content, Is.EqualTo(oldContent));
+            Assert.That(manager.GetMemoryMetaData(history[0]), Is.EqualTo(oldMeta));
+            Assert.That(await manager.ReadMemory((oldMeta with { Level = 2 }).ToMemoryIndex()), Is.Null);
         });
+    }
 
-    /// <summary>分析并应用（单条升级等无落库场景），然后断言最终上下文。</summary>
-    Task RunScenario(Action<HistoryBuilder> setup, Action<MemoryManager, FilterResult> assert)
-        => RunCore(setup, async (manager, chatHistory, snapshot) => {
-            // 阶段一：在快照副本上分析（与正式流程一致，不触碰真实上下文）
-            MemoryCompressionPlan? plan = await manager.Analyze(snapshot);
+    [TestCase("没有标签的旧摘要")]
+    [TestCase("[记忆存档(2-错误等级)]\n旧摘要")]
+    public async Task Apply_InvalidArchiveTag_FailsWithoutChangingHistory(string invalidSummary)
+    {
+        await RunCore(history => {
+            history.AddArchive("旧摘要", 1, "原始存档具体内容");
+            history.AddArchive("更高级别存档", 3, "高级别存档具体内容");
+        }, async (manager, history) => {
+            MemoryMeta oldMeta = manager.GetMemoryMetaData(history[0]);
+            history[0].Content = invalidSummary;
+            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            Assert.That(plan, Is.Not.Null);
 
-            // 阶段二：依据计划对真实上下文原子替换（含锚点校验）
-            if (plan != null)
-                await manager.Apply(chatHistory, plan);
+            Assert.ThrowsAsync<InvalidDataException>(async () => await manager.Apply(history, plan!));
 
-            assert(manager, new FilterResult(chatHistory));
+            Assert.That(history[0].Content, Is.EqualTo(invalidSummary));
+            Assert.That(manager.GetMemoryMetaData(history[0]), Is.EqualTo(oldMeta));
+            Assert.That(await manager.ReadMemory(oldMeta.ToMemoryIndex()), Is.EqualTo("原始存档具体内容"));
+            Assert.That(await manager.ReadMemory((oldMeta with { Level = 3 }).ToMemoryIndex()), Is.Null);
         });
+    }
 
-    async Task RunCore(Action<HistoryBuilder> setup, Func<MemoryManager, ChatHistory, ChatHistory, Task> run)
+    [TestCase("普通消息", "普通消息")]
+    [TestCase("  ", "")]
+    [TestCase("[记忆存档(1-旧)]\n摘要引用[记忆存档(1-旧)]", "摘要引用[记忆存档(1-旧)]")]
+    public void RemoveMemoryTag_OnlyRemovesLeadingTag(string text, string expected)
+    {
+        Assert.That(MemoryManager.RemoveMemoryTag(text), Is.EqualTo(expected));
+    }
+
+    static async Task AssertArchive(MemoryManager manager, ChatHistory history, int index, MemoryMeta meta,
+        string summary, string content)
+    {
+        Assert.That(manager.GetMemoryMetaData(history[index]), Is.EqualTo(meta));
+        MemoryIndex memoryIndex = meta.ToMemoryIndex();
+        Assert.That(history[index].Content, Is.EqualTo(MemoryManager.GetMemoryTag(memoryIndex) + "\n" + summary));
+        Assert.That(manager.FindMemory(history, memoryIndex), Is.SameAs(history[index]));
+        Assert.That(await manager.ReadMemory(memoryIndex), Is.EqualTo(content));
+    }
+
+    static ChatHistory Snapshot(ChatHistory history)
+    {
+        ChatHistory snapshot = new();
+        foreach (ChatMessageContent message in history)
+            snapshot.Add(message);
+        return snapshot;
+    }
+
+    static MemoryManager CreateManager(string storagePath) =>
+        new(new FakeCompressor(), storagePath, compressionThreshold: 8, compressionCount: 6, maxCompressionLevel: 8);
+
+    static async Task RunCore(Action<HistoryBuilder> setup, Func<MemoryManager, ChatHistory, Task> run)
     {
         string storagePath = Path.Combine(Path.GetTempPath(), $"alife_test_memory_{Guid.NewGuid():N}");
         Directory.CreateDirectory(storagePath);
         try
         {
-            DateTime t = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Local);
-            HistoryBuilder hb = new(t);
-            setup(hb);
+            HistoryBuilder builder = new();
+            setup(builder);
+            await builder.Save(storagePath);
 
-            await File.WriteAllTextAsync(Path.Combine(storagePath, "History.json"), hb.BuildJson());
+            MemoryManager manager = CreateManager(storagePath);
+            ChatHistory history = new();
+            manager.LoadHistory(history);
+            await run(manager, history);
 
-            // 传 null 向量化器：本测试不触碰存储落库分支（SaveMemory/SearchAsync），故无需真实模型。
-            MemoryManager manager = new(
-                new FakeCompressor(),
-                null!,
-                storagePath,
-                compressionThreshold: 8,
-                compressionCount: 6,
-                maxCompressionLevel: 8);
-
-            ChatHistoryAgentThread thread = new();
-            manager.LoadHistory(thread.ChatHistory);
-
-            // 快照副本（浅拷贝共享同一批 ChatMessageContent 引用，供 Apply 锚点校验）
-            ChatHistory snapshot = new();
-            foreach (ChatMessageContent message in thread.ChatHistory)
-                snapshot.Add(message);
-
-            await run(manager, thread.ChatHistory, snapshot);
+            // 模拟客户端重启后的真实历史/元数据读回，而非仅检查内存对象。
+            manager.SaveHistory(history);
+            MemoryManager reloadedManager = CreateManager(storagePath);
+            ChatHistory reloadedHistory = new();
+            reloadedManager.LoadHistory(reloadedHistory);
+            Assert.That(reloadedHistory.Count, Is.EqualTo(history.Count));
+            for (int i = 0; i < history.Count; i++)
+            {
+                Assert.That(reloadedHistory[i].Content, Is.EqualTo(history[i].Content));
+                Assert.That(reloadedHistory[i].Role, Is.EqualTo(history[i].Role));
+                MemoryMeta meta = manager.GetMemoryMetaData(history[i]);
+                Assert.That(reloadedManager.GetMemoryMetaData(reloadedHistory[i]), Is.EqualTo(meta));
+                string tag = MemoryManager.GetMemoryTag(history[i].Content ?? "");
+                if (meta.Level > 0 && tag.Length > 0)
+                {
+                    MemoryIndex index = MemoryIndex.Parse(tag["[记忆存档(".Length..^2]);
+                    Assert.That(await reloadedManager.ReadMemory(index), Is.EqualTo(await manager.ReadMemory(index)));
+                }
+            }
         }
         finally
         {
-            try { Directory.Delete(storagePath, true); } catch { }
+            Directory.Delete(storagePath, true);
         }
     }
 
-    sealed class FilterResult(ChatHistory chatHistory)
+    sealed class HistoryBuilder
     {
-        public ChatHistory ChatHistory { get; } = chatHistory;
-    }
+        // 避免同一秒、同等级存档索引相撞，模拟不同时刻已存在的对话或存档。
+        readonly DateTime firstTime = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Local);
+        readonly List<Entry> entries = new();
 
-    class HistoryBuilder
-    {
-        readonly DateTime t;
-        readonly List<Entry> items = new();
+        public void AddRaw(string content) =>
+            entries.Add(new Entry("user", content, NextMeta(0), null, null));
 
-        public HistoryBuilder(DateTime t) => this.t = t;
-
-        public void AddRaw(string content, int level = 0)
-            => items.Add(new Entry("user", content, level, t, t));
-        public void AddArchive(string content, int level)
-            => items.Add(new Entry("assistant", content, level, t, t));
-
-        public string BuildJson()
+        public void AddArchive(string summary, int level, string? fullContent, string? name = null)
         {
-            var sb = new StringBuilder();
-            sb.AppendLine("[");
-            for (int i = 0; i < items.Count; i++)
-            {
-                var e = items[i];
-                string name = $"{e.Level}-{t:yyyyMMddHHmmss}-{t:yyyyMMddHHmmss}";
-                sb.Append("  {\n");
-                sb.Append($"    \"Role\": {{\"Label\": \"{e.Role}\"}},\n");
-                sb.Append($"    \"Content\": {Newtonsoft.Json.JsonConvert.ToString(e.Content)},\n");
-                sb.Append("    \"MemoryMeta\": {\n");
-                sb.Append($"      \"Level\": {e.Level},\n");
-                sb.Append($"      \"StartTime\": \"{t:O}\",\n");
-                sb.Append($"      \"EndTime\": \"{t:O}\",\n");
-                sb.Append($"      \"Name\": \"{name}\"\n");
-                sb.Append("    }\n");
-                sb.Append("  }");
-                sb.Append(i < items.Count - 1 ? "," : "");
-                sb.AppendLine();
-            }
-            sb.AppendLine("]");
-            return sb.ToString();
+            MemoryMeta meta = NextMeta(level);
+            MemoryIndex index = new(level, name ?? meta.ToMemoryIndex().Name);
+            entries.Add(new Entry("assistant", MemoryManager.GetMemoryTag(index) + "\n" + summary, meta, index, fullContent));
         }
 
-        sealed record Entry(string Role, string Content, int Level, DateTime StartTime, DateTime EndTime);
+        public async Task Save(string path)
+        {
+            MemoryStorage storage = new(path);
+            foreach (Entry entry in entries)
+            {
+                if (entry.Index is MemoryIndex index && entry.FullContent != null)
+                    await storage.SaveAsync(index, entry.FullContent);
+            }
+
+            await File.WriteAllTextAsync(Path.Combine(path, "History.json"), JsonConvert.SerializeObject(entries.Select(
+                entry => new { Role = new { Label = entry.Role }, entry.Content, MemoryMeta = entry.Meta })));
+        }
+
+        MemoryMeta NextMeta(int level)
+        {
+            DateTime time = firstTime.AddSeconds(entries.Count);
+            return new MemoryMeta(level, time, time);
+        }
+
+        sealed record Entry(string Role, string Content, MemoryMeta Meta, MemoryIndex? Index, string? FullContent);
     }
 
-    /// <summary>确定性假压缩器：避免依赖真实 LLM，返回固定摘要。</summary>
+    /// <summary>确定性压缩器，不调用真实语言模型。</summary>
     sealed class FakeCompressor : HistoryCompressor
     {
         public override Task<string?> Compress(ChatHistoryAgentThread chatHistoryAgentThread, string range)

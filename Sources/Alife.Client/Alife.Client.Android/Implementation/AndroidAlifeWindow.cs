@@ -70,8 +70,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     public event Action<Rectangle>? BoundsChanged;
     public event Action? Disposed;
     public string WindowId { get; }
-    public Task Launch() => RunOnUi(Show);
-    public Task ShowAsync() => RunOnUi(Show);
+    public Task Launch() => ShowWithPermissionAsync();
+    public Task ShowAsync() => ShowWithPermissionAsync();
     public Task HideAsync() => RunOnUi(Hide);
     public Task SetBoundsAsync(Rectangle bounds) => RunOnUi(() => SetBounds(bounds, true));
     public Task SetTopMostAsync(bool topMost) => RunOnUi(() => {
@@ -100,6 +100,26 @@ sealed class AndroidAlifeWindow : IAlifeWindow
 
     static Task RunOnUi(Action action) => AndroidWindowManager.RunOnUi(() => { action(); return true; });
 
+    async Task ShowWithPermissionAsync()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (AndroidOverlayPermission.IsGranted == false)
+        {
+            bool granted;
+            try
+            {
+                granted = await AndroidOverlayPermission.RequestAsync().WaitAsync(disposeSource.Token);
+            }
+            catch (OperationCanceledException) when (disposed)
+            {
+                throw new ObjectDisposedException(nameof(AndroidAlifeWindow));
+            }
+            if (granted == false)
+                throw new UnauthorizedAccessException(AndroidOverlayPermission.DeniedMessage);
+        }
+        await RunOnUi(Show);
+    }
+
     Rectangle DefaultBounds()
     {
         var screen = AndroidDisplay.GetSize();
@@ -114,13 +134,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (visible) return;
-        if (!Settings.CanDrawOverlays(view.Context)) {
-            Intent request = new(Settings.ActionManageOverlayPermission,
-                global::Android.Net.Uri.Parse($"package:{view.Context!.PackageName}"));
-            request.AddFlags(ActivityFlags.NewTask);
-            view.Context.StartActivity(request);
-            throw new UnauthorizedAccessException("请授予 Alife 悬浮窗权限后重试。");
-        }
+        if (Settings.CanDrawOverlays(view.Context) == false)
+            throw new UnauthorizedAccessException(AndroidOverlayPermission.DeniedMessage);
         ApplyRelativeBounds();
         manager.AddView(view, layout);
         visible = true;
@@ -326,8 +341,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     void DisposeSync()
     {
         if (disposed) return;
-        Hide();
         disposed = true;
+        disposeSource.Cancel();
+        disposeSource.Dispose();
+        Hide();
         theme.ThemeChanged -= ApplyTheme;
         documentScript?.Remove();
         inputRegion.Detach();
@@ -578,5 +595,6 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     bool ignoreInput;
     bool keyboardFocus;
     Rectangle[]? mouseInputRegions;
+    readonly CancellationTokenSource disposeSource = new();
 }
 
