@@ -43,7 +43,7 @@
         </div>
     </div>
 
-    <div class="step-actions" style="margin-top:20px;">
+    <div class="step-actions complete-actions">
         <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" Icon="@IconType.Outline.Home" Block
                 OnClick="@GoToCharacter">
             开始使用 Alife
@@ -138,5 +138,9 @@
         gap: 8px;
         flex-wrap: wrap;
         margin-top: auto;
+    }
+
+    .complete-actions {
+        margin-top: 20px;
     }
 </style>

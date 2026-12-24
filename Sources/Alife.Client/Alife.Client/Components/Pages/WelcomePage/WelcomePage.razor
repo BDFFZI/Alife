@@ -7,6 +7,16 @@
         <div class="bubble-header">
             @if (currentStep > 0)
             {
+                <div class="mobile-step-header">
+                    <div class="mobile-step-header-meta">
+                        <span class="mobile-step-header-title">新手引导</span>
+                        <span class="mobile-step-header-count">@currentStep / 6</span>
+                    </div>
+                    <div class="mobile-step-progress" role="progressbar" aria-label="新手引导进度"
+                         aria-valuemin="1" aria-valuemax="6" aria-valuenow="@currentStep">
+                        <span style="@StepProgressWidth"></span>
+                    </div>
+                </div>
                 <div class="step-indicator">
                     @for (int i = 1; i <= 6; i++)
                     {
@@ -65,6 +75,8 @@
 @code {
     int currentStep = 0;
     bool? hasEnvironmentItems;
+
+    string StepProgressWidth => $"width:{currentStep * 100 / 6}%;";
 
     protected override async Task OnInitializedAsync()
     {
@@ -167,14 +179,15 @@
 }
 .welcome-page .step-nav, .welcome-page .step-actions, .welcome-page .step-next { flex-wrap: wrap; }
 .welcome-page .ant-alert { border-radius: var(--alife-radius); }
+.welcome-page .step-alert { margin: 12px; }
+.mobile-step-header { display: none; }
 @@media (max-width: 680px) and (orientation: portrait) {
     .welcome-page {
-        padding: clamp(20px, 5dvh, 60px) 0 24px;
+        padding: 0;
         background: var(--alife-bg-container);
     }
     .app-shell:not(:has(.app-sidebar)) .welcome-page {
         height: calc(100% - 54px);
-        padding-bottom: 12px;
     }
     .app-shell:has(.welcome-page):not(:has(.app-sidebar)) ~ .log-entry {
         height: 34px;
@@ -186,15 +199,59 @@
         font-size: 16px;
     }
     .welcome-bubble {
-        padding: 0 clamp(14px, 4vw, 24px);
+        width: 100%;
+        padding: 0 16px;
         border: 0;
+        border-radius: 0;
         box-shadow: none;
     }
+    .welcome-bubble-cover {
+        margin: auto;
+        padding: 24px 20px;
+        background: transparent;
+    }
     .welcome-bubble:not(.welcome-bubble-cover) {
-        margin-block: 0;
+        margin: 0;
         flex: 1 0 auto;
         display: flex;
         flex-direction: column;
+        padding-top: 10px;
+    }
+    .mobile-step-header {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .mobile-step-header-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .mobile-step-header-title {
+        color: var(--alife-text);
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .mobile-step-header-count {
+        color: var(--alife-text-tertiary);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+    }
+    .mobile-step-progress {
+        height: 4px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--alife-bg-subtle);
+    }
+    .mobile-step-progress span {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--alife-primary);
+    }
+    .welcome-page .step-indicator {
+        display: none;
     }
     .welcome-bubble:not(.welcome-bubble-cover) :is(.bubble-body, .step-content) {
         flex: 1 0 auto;
@@ -202,20 +259,205 @@
         flex-direction: column;
         height: auto;
     }
-    .welcome-page .step-indicator { margin-bottom: clamp(18px, 4dvh, 44px); }
-    .welcome-page .step-content > :is(.step-actions, .step-nav, .step-next):last-child {
-        margin-top: auto;
-        padding-top: 20px;
+    .welcome-bubble:not(.welcome-bubble-cover) .bubble-body {
+        padding-top: 14px;
     }
-    .welcome-page .step-content > :is(.step-actions, .step-nav, .step-next):last-child > .ant-btn { flex: 1; }
-    .welcome-page .step-content .ant-btn.cover-start { width: 100%; }
-    .welcome-page .path-edit .ant-input { min-width: 0; }
-    .welcome-page .path-item { padding: clamp(12px, 1.8dvh, 20px); }
-    .welcome-page .path-list { gap: clamp(12px, 2dvh, 24px); }
-    .welcome-page .path-edit :is(.ant-btn, .ant-input) { height: 40px; }
-}
-@@media (max-width: 450px) {
-    .welcome-page .plugin-columns { grid-template-columns: 1fr; }
-    .welcome-page .plugin-checklist { height: auto; max-height: 36dvh; }
+    .welcome-page .step-icon {
+        display: none;
+    }
+    .welcome-page .step-title {
+        margin: 0 0 6px;
+        text-align: left;
+        font-size: 22px;
+        line-height: 1.35;
+        font-weight: 650;
+    }
+    .welcome-page .step-desc {
+        margin: 0 0 16px;
+        text-align: left;
+        font-size: 13px;
+        line-height: 1.6;
+    }
+    .welcome-page .step-alert {
+        margin: 0 0 14px;
+    }
+    .welcome-page .ant-alert {
+        padding: 9px 12px;
+        border-radius: 10px;
+    }
+    .welcome-page .ant-alert-message,
+    .welcome-page .ant-alert-description {
+        font-size: 12px;
+        line-height: 1.5;
+    }
+    .welcome-page .ant-input {
+        min-height: 44px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        font-size: 14px;
+    }
+    .welcome-page .ant-input-affix-wrapper {
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 10px;
+    }
+    .welcome-page .ant-input-affix-wrapper .ant-input {
+        min-height: 0;
+        padding: 8px 0;
+        border-radius: 0;
+    }
+    .welcome-page .ant-form-item {
+        margin-bottom: 16px;
+    }
+    .welcome-page .ant-form-item-label {
+        padding-bottom: 4px;
+    }
+    .welcome-page .ant-form-item-label > label {
+        height: auto;
+        color: var(--alife-text);
+        font-size: 13px;
+        font-weight: 500;
+    }
+    .welcome-page .ant-form-item .ant-btn {
+        height: 44px;
+        padding-inline: 14px;
+        border-radius: 10px;
+    }
+    .welcome-page .path-list {
+        gap: 10px;
+        margin-bottom: 12px;
+    }
+    .welcome-page .path-item {
+        padding: 12px;
+        border-radius: 12px;
+    }
+    .welcome-page .path-header {
+        margin-bottom: 2px;
+    }
+    .welcome-page .path-label {
+        font-size: 13px;
+    }
+    .welcome-page .path-edit {
+        margin-top: 8px;
+        gap: 8px;
+    }
+    .welcome-page .path-edit .ant-input {
+        min-width: 0;
+        font-size: 12px;
+    }
+    .welcome-page .path-edit .ant-btn {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+    }
+    .welcome-page .mirror-list {
+        gap: 10px;
+    }
+    .welcome-page .mirror-item {
+        padding: 12px;
+        border-radius: 12px;
+    }
+    .welcome-page .mirror-name {
+        font-size: 13px;
+    }
+    .welcome-page .env-grid {
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+    .welcome-page .ev {
+        min-height: 44px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 13px;
+    }
+    .welcome-page .step-content > .step-actions:not(:last-child) {
+        gap: 8px;
+        margin-top: 0;
+        padding-top: 0;
+    }
+    .welcome-page .step-content > .step-actions:not(:last-child) > .ant-btn {
+        height: auto;
+        min-height: 40px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        white-space: normal;
+    }
+    .welcome-page .nav-cards {
+        gap: 8px;
+    }
+    .welcome-page .nav-card {
+        padding: 12px;
+        border-radius: 12px;
+    }
+    .welcome-page .nav-card:last-child {
+        grid-column: 1 / -1;
+    }
+    .welcome-page .nc-icon {
+        width: 34px;
+        height: 34px;
+        margin-bottom: 6px;
+        border-radius: 10px;
+        font-size: 17px;
+    }
+    .welcome-page .nc-title {
+        margin-bottom: 2px;
+        font-size: 14px;
+    }
+    .welcome-page .nc-desc {
+        margin-bottom: 8px;
+        font-size: 11px;
+    }
+    .welcome-page .nc-body .ant-btn {
+        height: 36px;
+        border-radius: 8px;
+        font-size: 12px;
+    }
+    .welcome-page .complete-actions {
+        margin-top: auto;
+    }
+    .welcome-page .welcome-bubble:not(.welcome-bubble-cover) .step-content > :is(.step-actions, .step-nav, .step-next):last-child {
+        position: sticky;
+        bottom: 0;
+        z-index: 3;
+        padding: 10px 0 8px;
+        margin-top: auto;
+        background: var(--alife-bg-container);
+        border-top: 1px solid var(--alife-border);
+    }
+    .welcome-page .step-content > :is(.step-actions, .step-nav, .step-next):last-child .ant-btn {
+        height: auto;
+        min-height: 44px;
+        border-radius: 10px;
+    }
+    .welcome-page .step-content > :is(.step-actions, .step-nav, .step-next):last-child > .ant-btn {
+        flex: 1;
+    }
+    .welcome-page .cover-logo {
+        width: 108px;
+        margin-bottom: 24px;
+    }
+    .welcome-page .cover-title {
+        font-size: 30px;
+    }
+    .welcome-page .cover-tagline {
+        font-size: 15px;
+        line-height: 1.6;
+    }
+    .welcome-page .cover-version {
+        margin: 12px 0 24px;
+        font-size: 13px;
+    }
+    .welcome-page .welcome-bubble-cover .step-nav {
+        justify-content: center;
+        margin-top: 0;
+        padding-top: 0;
+    }
+    .welcome-page .welcome-bubble-cover .ant-btn.cover-start {
+        flex: none;
+        width: min(280px, 100%);
+        height: 50px;
+        border-radius: 14px;
+    }
 }
 </style>

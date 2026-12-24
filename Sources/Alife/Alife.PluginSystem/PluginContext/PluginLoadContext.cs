@@ -40,9 +40,9 @@ public partial class PluginLoadContext(string name, string[] unmanagedDirectorie
             return;
         isDisposed = true;
 
-        foreach (PluginLoadContext childContext in childContexts)
+        foreach (PluginLoadContext childContext in childContexts.ToArray())
             await childContext.DisposeAsync();
-        foreach (PluginLoadContext parentContext in parentContexts)
+        foreach (PluginLoadContext parentContext in parentContexts.ToArray())
             parentContext.childContexts.Remove(this);
         parentContexts.Clear();
 

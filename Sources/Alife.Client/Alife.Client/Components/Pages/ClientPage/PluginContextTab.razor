@@ -115,14 +115,17 @@
                         }
                     </DescriptionsItem>
                     <DescriptionsItem Title="环境依赖">
-                        @if (currentManifest.Environments == null || currentManifest.Environments.Count == 0)
+                        @{
+                            Dictionary<string, Dictionary<string, string>> environments = currentManifest.GetEffectiveEnvironments();
+                        }
+                        @if (environments.Count == 0)
                         {
                             <AntDesign.Text Type="@TextElementType.Secondary">无环境依赖</AntDesign.Text>
                         }
                         else
                         {
                             <div style="display: flex; flex-direction: column; gap: 8px;">
-                                @foreach (var env in currentManifest.Environments)
+                                @foreach (KeyValuePair<string, Dictionary<string, string>> env in environments)
                                 {
                                     <div>
                                         <Tag Color="@("blue")">@env.Key</Tag>

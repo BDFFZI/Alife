@@ -11,6 +11,7 @@ static class AndroidEnvironment
     public static bool IsStorageReady { get; private set; }
     public static bool IsShizukuReady { get; private set; }
     public static bool IsPythonReady { get; private set; }
+    public static bool IsOverlayReady { get; private set; }
 
     public static IReadOnlyList<EnvironmentItem> GetEnvironmentItems(IAlifeFoundation foundation)
     {
@@ -19,6 +20,7 @@ static class AndroidEnvironment
             new("storage", "所有文件访问", IsStorageReady, true),
             new("shizuku", "Shizuku", IsShizukuReady, true),
             new("python", "Python 3.14 + pip", IsPythonReady, true),
+            new("overlay", "悬浮窗权限", IsOverlayReady, false),
         ];
     }
 
@@ -34,6 +36,9 @@ static class AndroidEnvironment
                 break;
             case "python":
                 await InstallPythonAsync(foundation, progress);
+                break;
+            case "overlay":
+                await AndroidOverlayPermission.RequestAsync(explicitlyRequested: true);
                 break;
             default:
                 throw new ArgumentException("未知的环境项。", nameof(id));
@@ -56,6 +61,7 @@ static class AndroidEnvironment
 
         IsShizukuReady = ShizukuBridge.IsAvailable && ShizukuBridge.HasPermission;
         IsPythonReady = IsShizukuReady && ShizukuPythonInstaller.IsInstalled(foundation);
+        IsOverlayReady = AndroidOverlayPermission.IsGranted;
     }
 
     public static async Task EnsureShizukuAsync()

@@ -27,6 +27,43 @@ class ConstructContainerTests
             Console.WriteLine(obj.ToString());
     }
 
+    [Test]
+    public async Task RequireInstance_DefersInstanceCreatedUntilDependencyGraphConstructed()
+    {
+        ConstructContainer container = new();
+        List<string> awakeOrder = new();
+        container.RegisterBuilder(typeof(ReentrantCaller));
+        container.RegisterBuilder(typeof(ReentrantFilter));
+        container.RegisterBuilder(typeof(ReentrantModel));
+        container.InstanceCreated += async instance => {
+            if (instance is ReentrantModel model)
+            {
+                model.Caller = (ReentrantCaller)await container.RequireInstance(typeof(ReentrantCaller), true);
+                awakeOrder.Add(nameof(ReentrantModel));
+            }
+            else if (instance is ReentrantFilter)
+            {
+                awakeOrder.Add(nameof(ReentrantFilter));
+            }
+            else if (instance is ReentrantCaller)
+            {
+                awakeOrder.Add(nameof(ReentrantCaller));
+            }
+        };
+
+        ReentrantCaller caller = (ReentrantCaller)await container.RequireInstance(typeof(ReentrantCaller));
+
+        Assert.That(container.Instances.OfType<ReentrantCaller>().Count(), Is.EqualTo(1));
+        Assert.That(container.Instances.OfType<ReentrantFilter>().Count(), Is.EqualTo(1));
+        Assert.That(container.Instances.OfType<ReentrantModel>().Count(), Is.EqualTo(1));
+        ReentrantModel model = container.Instances.OfType<ReentrantModel>().Single();
+        Assert.That(model.Caller, Is.SameAs(caller));
+        Assert.That(awakeOrder, Is.EqualTo(new[] {
+            nameof(ReentrantModel),
+            nameof(ReentrantFilter),
+            nameof(ReentrantCaller),
+        }));
+    }
 
     class SystemA;
 
@@ -138,4 +175,13 @@ class ConstructContainerTests
     }
 
     class ExclHelper : ChatBehaviour;
+
+    class ReentrantCaller(ReentrantFilter filter, ReentrantModel model);
+
+    class ReentrantFilter(ReentrantModel model);
+
+    class ReentrantModel
+    {
+        public ReentrantCaller? Caller { get; set; }
+    }
 }

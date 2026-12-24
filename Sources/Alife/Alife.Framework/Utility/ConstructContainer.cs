@@ -30,18 +30,13 @@ public class ConstructContainer
     public async Task AddInstance(object instance, bool owned = false)
     {
         instances.Add(instance);
-        if (owned)
-        {
-            isOwned.Add(instance);
+        if (owned == false)
+            return;
 
-            if (InstanceCreated != null)
-            {
-                foreach (Func<object, Task> func in InstanceCreated.GetInvocationList().Cast<Func<object, Task>>())
-                {
-                    await func.Invoke(instance);
-                }
-            }
-        }
+        isOwned.Add(instance);
+        createdInstances.Enqueue(instance);
+        if (requireDepth == 0)
+            await NotifyInstancesCreatedAsync();
     }
 
     /// <summary>移除实例，并递归销毁依赖它的整条依赖链（先销毁依赖方，最后销毁被依赖方）。</summary>
@@ -86,42 +81,52 @@ public class ConstructContainer
 
     public async Task<object> RequireInstance(Type type, bool allowSpare = false)
     {
+        requireDepth++;
+        try
         {
-            object? instance = instances.FirstOrDefault(instance => instance.GetType().IsAssignableTo(type));
-            if (instance != null)
-                return instance;
-        }
-
-        (object instance, bool isSingleton)? builed = null;
-
-        Type queryType = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
-        var tuple = types.FirstOrDefault(tuple => tuple.type == queryType && (!tuple.spare || allowSpare));
-        if (tuple.type != null)
-        {
-            builed = (await tuple.builder.Invoke(type), tuple.isSingleton);
-        }
-        else
-        {
-            foreach (var pair in types)
             {
-                Type compatibleType = pair.type;
-                if (compatibleType.IsGenericTypeDefinition && type.IsGenericType)
-                    compatibleType = pair.type.MakeGenericType(type.GetGenericArguments());
+                object? instance = instances.FirstOrDefault(instance => instance.GetType().IsAssignableTo(type));
+                if (instance != null)
+                    return instance;
+            }
 
-                if (compatibleType.IsAssignableTo(type) && (!pair.spare || allowSpare))
+            (object instance, bool isSingleton)? builed = null;
+
+            Type queryType = type.IsGenericType ? type.GetGenericTypeDefinition() : type;
+            var tuple = types.FirstOrDefault(tuple => tuple.type == queryType && (!tuple.spare || allowSpare));
+            if (tuple.type != null)
+            {
+                builed = (await tuple.builder.Invoke(type), tuple.isSingleton);
+            }
+            else
+            {
+                foreach (var pair in types)
                 {
-                    builed = (await pair.builder(compatibleType), pair.isSingleton);
-                    break;
+                    Type compatibleType = pair.type;
+                    if (compatibleType.IsGenericTypeDefinition && type.IsGenericType)
+                        compatibleType = pair.type.MakeGenericType(type.GetGenericArguments());
+
+                    if (compatibleType.IsAssignableTo(type) && (!pair.spare || allowSpare))
+                    {
+                        builed = (await pair.builder(compatibleType), pair.isSingleton);
+                        break;
+                    }
                 }
             }
+
+            if (builed == null)
+                throw new Exception($"无法找到构造 {TypeUtility.GetReadableName(type)} 的方法，请确保在 {nameof(ConstructContainer)} 中注册了该类型或实例。");
+
+            if (builed.Value.isSingleton)
+                await AddInstance(builed.Value.instance, true);
+            return builed.Value.instance;
         }
-
-        if (builed == null)
-            throw new Exception($"无法找到构造 {TypeUtility.GetReadableName(type)} 的方法，请确保在 {nameof(ConstructContainer)} 中注册了该类型或实例。");
-
-        if (builed.Value.isSingleton)
-            await AddInstance(builed.Value.instance, true);
-        return builed.Value.instance;
+        finally
+        {
+            requireDepth--;
+            if (requireDepth == 0)
+                await NotifyInstancesCreatedAsync();
+        }
     }
 
     /// <summary>反查某实例直接依赖了哪些实例（O(1)），用于从启用模块出发递归统计需要保留的实例。</summary>
@@ -178,6 +183,32 @@ public class ConstructContainer
     readonly HashSet<object> isOwned = new();
     readonly Dictionary<object, List<object>> dependents = new(); //被依赖项索引：实例 → 依赖它的实例列表（O(1)反向查找）
     readonly Dictionary<object, List<object>> dependencies = new(); //依赖项索引：实例 → 它直接依赖的实例列表（O(1)正向查找）
+    // 依赖构造期间先入队，整条依赖图加入容器后再触发回调，避免 OnAwake 反向请求尚未加入的实例。
+    readonly Queue<object> createdInstances = new();
+    int requireDepth;
+    bool notifyingCreated;
+
+    async Task NotifyInstancesCreatedAsync()
+    {
+        if (notifyingCreated)
+            return;
+
+        notifyingCreated = true;
+        try
+        {
+            while (createdInstances.TryDequeue(out object? instance))
+            {
+                if (InstanceCreated == null)
+                    continue;
+                foreach (Func<object, Task> func in InstanceCreated.GetInvocationList().Cast<Func<object, Task>>())
+                    await func.Invoke(instance);
+            }
+        }
+        finally
+        {
+            notifyingCreated = false;
+        }
+    }
 
     async Task<object> DefaultBuilder(Type type)
     {

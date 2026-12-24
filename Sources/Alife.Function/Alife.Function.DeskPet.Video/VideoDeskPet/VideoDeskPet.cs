@@ -166,7 +166,7 @@ public sealed partial class VideoDeskPet(
             });
             await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20), token);
             physics = new VideoDeskPetPhysics(area, body, start, pack.Animations.ContainsKey);
-            await UpdateInputRegions();
+            await UpdateInputRegions(together: false);
             if (mouth is not null && speechService is not null)
             {
                 activeSpeech = speechService;
@@ -470,14 +470,23 @@ public sealed partial class VideoDeskPet(
         catch (JsonException) { }
     }
 
-    async Task UpdateInputRegions()
+    async Task UpdateInputRegions(bool together)
     {
         var view = window;
         if (view is null) return;
+#if ANDROID
+        await view.SetInputRegionsAsync(null);
+#else
+        if (together)
+        {
+            await view.SetInputRegionsAsync([]);
+            return;
+        }
         // Mouse capture must outlive passage through the artwork's transparent pixels.
         List<Rectangle> regions = [hitbox];
         if (composerOpen) regions.Add(inputbox);
         await view.SetInputRegionsAsync(wholeInput ? null : regions.ToArray());
+#endif
     }
 
     async Task Run(CancellationToken token)
@@ -768,8 +777,7 @@ public sealed partial class VideoDeskPet(
                     // A 16 ms timer can land on alternate Windows clock ticks. Sample the hand every tick.
                     if (OperatingSystem.IsWindows())
                         timer.Period = TimeSpan.FromMilliseconds(wholeInput ? 8 : 16);
-                    if (together) await view.SetInputRegionsAsync([]);
-                    else await UpdateInputRegions();
+                    await UpdateInputRegions(together);
                 }
                 if (bounds != lastSentBounds)
                 {

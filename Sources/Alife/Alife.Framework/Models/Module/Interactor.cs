@@ -50,9 +50,19 @@ public partial class Interactor<T>(ChatBot target) : IInteractor<T>, IDisposable
     {
         target.Poke(ChatTextFilter(GetMessageTag() + message));
     }
+    public void Poke(ChatMessageContent message)
+    {
+        message.Content = ChatTextFilter(GetMessageTag() + message.Content);
+        target.Poke(message);
+    }
     public void Chat(string message)
     {
         target.Chat(ChatTextFilter(GetMessageTag() + message));
+    }
+    public void Chat(ChatMessageContent message)
+    {
+        message.Content = ChatTextFilter(GetMessageTag() + message.Content);
+        target.Chat(message);
     }
     public Task<ChatResult> ChatAsync(string message)
     {

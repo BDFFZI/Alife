@@ -11,12 +11,14 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
 @using Microsoft.Extensions.Logging
+@using Microsoft.JSInterop
 @inherits CharacterCreationOption
 @attribute [CharacterCreationOption("预设角色", "star")]
 @implements IAsyncDisposable
 @inject ConfigurationSystem Configurations
 @inject PluginContext Plugins
 @inject ILoggerFactory LoggerFactory
+@inject IJSRuntime JsRuntime
 
 <Modal Title="预设角色" WrapClassName="character-preset-modal" Visible="true" Centered="true" Width="@("min(94vw, 560px)")"
        OkText="@("创建")" CancelText="@("取消")" ConfirmLoading="@Saving"
@@ -35,13 +37,15 @@
 
         @if (selected != null)
         {
+            long viewVersion = selectionVersion;
             <section class="preset-preview" @key="selected">
                 <div class="preset-overview">
                     <div class="preset-stage">
                         @if (animation != null)
                         {
-                            <video autoplay muted loop playsinline src="@animation" aria-label="@(selected.Name + "的待机动画")"
-                                   @onerror="OnVideoError"></video>
+                            <video @ref="videoElement" aria-label="@(selected.Name + "的待机动画")"
+                                   @onerror="() => OnVideoError(viewVersion)"></video>
+                            <button @ref="videoFallback" type="button" class="preset-video-fallback" hidden>点击播放待机动画</button>
                         }
                         else
                         {
@@ -53,14 +57,15 @@
                         <p>@selected.Description</p>
                         @if (audio != null)
                         {
-                            <button type="button" class="preset-listen" @onclick="() => playing = !playing">
+                            <button @ref="audioButton" type="button" class="preset-listen">
                                 <Icon Type="@(playing ? IconType.Outline.PauseCircle : IconType.Outline.Sound)"/>
-                                @(playing ? "停止试听" : "试听声线")
+                                <span>@(playing ? "停止试听" : audioNeedsGesture ? "再次点击试听" : "试听声线")</span>
                             </button>
-                            @if (playing)
-                            {
-                                <audio autoplay src="@audio" @onended="() => playing = false" @onerror="OnAudioError"></audio>
-                            }
+                            <div class="preset-audio-hint" hidden="@(audioNeedsGesture == false)" role="status">
+                                浏览器拦截了自动播放，请再次点击试听。
+                            </div>
+                            <audio @ref="audioElement" preload="auto" src="@audio"
+                                   @onended="() => OnAudioEnded(viewVersion)" @onerror="() => OnAudioError(viewVersion)"></audio>
                         }
                     </div>
                 </div>
@@ -79,11 +84,11 @@
                         }
                         @if (packError != null)
                         {
-                            <div>@packError <button type="button" @onclick="LoadPackAsync">重试</button></div>
+                            <div>@packError <button type="button" @onclick="RetryPackAsync">重试</button></div>
                         }
                         @if (voiceError != null)
                         {
-                            <div>@voiceError <button type="button" @onclick="LoadVoiceAsync">重试</button></div>
+                            <div>@voiceError <button type="button" @onclick="RetryVoiceAsync">重试</button></div>
                         }
                     </div>
                 }
@@ -183,13 +188,26 @@
 }
 
 .preset-stage {
+    position: relative;
     display: grid;
     place-items: center;
     aspect-ratio: 1;
 }
 
-.preset-stage video { width: 100%; }
+.preset-stage video { display: block; width: 100%; }
 .preset-stage img { width: 65%; border-radius: 50%; }
+.preset-video-fallback {
+    position: absolute;
+    z-index: 1;
+    cursor: pointer;
+    padding: 8px 12px;
+    border: 1px solid var(--alife-primary-border);
+    border-radius: 20px;
+    background: var(--alife-bg-container);
+    color: var(--alife-primary-text);
+    font-size: 13px;
+}
+.preset-video-fallback[hidden] { display: none; }
 .preset-intro { padding: 12px 18px 12px 0; overflow-wrap: anywhere; }
 .preset-intro strong { color: var(--alife-text); font-size: 21px; }
 .preset-intro p { font-size: 14px; line-height: 1.75; margin: 6px 0 14px; }
@@ -202,6 +220,12 @@
     padding: 6px 14px;
     gap: 7px;
 }
+.preset-audio-hint {
+    margin-top: 6px;
+    color: var(--alife-primary-text);
+    font-size: 12px;
+}
+.preset-audio-hint[hidden] { display: none; }
 
 .preset-downloads {
     display: grid;
@@ -292,27 +316,120 @@
 </style>
 
 @code {
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        if (disposed) return;
+        disposed = true;
         selection.Cancel();
         selection.Dispose();
-        return ValueTask.CompletedTask;
+        if (voicePreview != null)
+        {
+            voicePreview.ProgressChanged -= OnVoiceProgress;
+        }
+        string? oldAnimation = animation;
+        bool hadVideo = attachedVideo != null;
+        bool hadAudio = boundAudio != null;
+        ElementReference video = videoElement;
+        ElementReference audioReference = audioElement;
+        animation = null;
+        audio = null;
+        attachedVideo = null;
+        attachedVideoVersion = 0;
+        boundAudio = null;
+        boundAudioVersion = 0;
+        try
+        {
+            Task stopVideo = hadVideo ? StopAnimationAsync(video, oldAnimation) : ReleaseAnimationAsync(oldAnimation);
+            Task unbindAudio = hadAudio ? UnbindAudioAsync(audioReference) : Task.CompletedTask;
+            Task releaseVoice = voicePreview?.DisposeAsync().AsTask() ?? Task.CompletedTask;
+            await Task.WhenAll(stopVideo, unbindAudio, releaseVoice);
+        }
+        finally
+        {
+            mediaReceiver?.Dispose();
+            mediaReceiver = null;
+        }
     }
 
+    [JSInvokable]
+    public Task OnAudioPlaybackChanged(long version, bool isPlaying, bool requiresGesture)
+    {
+        if (disposed || version != selectionVersion) return Task.CompletedTask;
+        playing = isPlaying;
+        audioNeedsGesture = requiresGesture;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    void OnVoiceProgress((string Step, float? Fraction) value)
+    {
+        if (disposed || loadingVoice == false) return;
+        (voiceStatus, voiceFraction) = value;
+        Notify(selectionVersion);
+    }
+
+    // Android WebView 必须在设置 src 前把 muted/playsInline 落到 DOM property，
+    // 并在原生点击回调内直接 play()，绕回 Blazor 再调用会丢失用户手势。
+    const string MediaScript =
+        "window.alifePresetMedia={create:function(dataUrl){" +
+        "var comma=dataUrl.indexOf(',');var binary=atob(dataUrl.slice(comma+1));" +
+        "var bytes=new Uint8Array(binary.length);" +
+        "for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);" +
+        "return URL.createObjectURL(new Blob([bytes],{type:'video/webm'}));}," +
+        "release:function(url){if(url)URL.revokeObjectURL(url);}," +
+        "stopVideo:function(video,url){if(video)video.pause();if(url)URL.revokeObjectURL(url);}," +
+        "attachVideo:function(video,fallback,url){" +
+        "var prepare=function(){video.defaultMuted=true;video.setAttribute('muted','');video.muted=true;" +
+        "video.playsInline=true;video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');};" +
+        "var fail=function(error){if(video.isConnected===false)return;if(error&&error.name==='NotAllowedError')fallback.hidden=false;};" +
+        "var play=function(){prepare();try{var result=video.play();if(result&&result.then)return result.then(function(){fallback.hidden=true;},fail);" +
+        "fallback.hidden=true;}catch(error){fail(error);}return Promise.resolve();};" +
+        "fallback.hidden=true;prepare();video.loop=true;video.src=url;" +
+        "fallback.onclick=function(event){if(event){event.preventDefault();event.stopPropagation();}play();};" +
+        "return play();}," +
+        "bindAudio:function(audio,button,version,receiver){" +
+        "var report=function(playing,requiresGesture){if(receiver)receiver.invokeMethodAsync('OnAudioPlaybackChanged',version,playing,requiresGesture).catch(function(){});};" +
+        "var current=function(){return !audio.paused&&!audio.ended;};" +
+        "var fail=function(error){var blocked=!!(error&&error.name==='NotAllowedError');report(false,blocked);};" +
+        "var sync=function(){report(current(),false);};" +
+        "var cleanup=function(){audio.onplay=null;audio.onpause=null;audio.onended=null;audio.onerror=null;button.onclick=null;audio.pause();delete audio.__alifePresetBinding;};" +
+        "if(audio.__alifePresetBinding)audio.__alifePresetBinding();" +
+        "audio.onplay=sync;audio.onpause=sync;audio.onended=sync;audio.onerror=function(){report(false,false);};" +
+        "button.onclick=function(event){if(event){event.preventDefault();event.stopPropagation();}" +
+        "if(audio.paused||audio.ended){if(audio.ended)audio.currentTime=0;" +
+        "try{var result=audio.play();if(result&&result.then)result.then(function(){report(true,false);},fail);else sync();}catch(error){fail(error);}}" +
+        "else audio.pause();};" +
+        "audio.__alifePresetBinding=cleanup;}," +
+        "unbindAudio:function(audio){if(audio&&audio.__alifePresetBinding)audio.__alifePresetBinding();}};";
+
     readonly Dictionary<CharacterPreset, (byte[] Image, string Url)> avatars = new();
+    DotNetObjectReference<CharacterPresetPickerUI>? mediaReceiver;
+    PresetVoicePreview? voicePreview;
     CancellationTokenSource selection = new();
+    SemaphoreSlim voiceGate = new(1, 1);
+    long selectionVersion;
+    long attachedVideoVersion;
+    long boundAudioVersion;
     CharacterPreset? selected;
     string name = "";
     string? animation;
     string? audio;
+    string? attachedVideo;
+    string? boundAudio;
     string? packError;
     string? voiceError;
     (string Step, float? Fraction) packProgress;
     string voiceStatus = "";
     float? voiceFraction;
     bool playing;
+    bool audioNeedsGesture;
     bool loadingPack;
     bool loadingVoice;
+    bool disposed;
+    bool mediaScriptReady;
+    ElementReference videoElement;
+    ElementReference videoFallback;
+    ElementReference audioElement;
+    ElementReference audioButton;
 
     protected override void OnInitialized()
     {
@@ -322,6 +439,24 @@
             byte[] image = File.ReadAllBytes(Path.Combine(directory, "Resources", preset.Name + ".png"));
             avatars.Add(preset, (image, "data:image/png;base64," + Convert.ToBase64String(image)));
         }
+        mediaReceiver = DotNetObjectReference.Create(this);
+        voicePreview = new PresetVoicePreview(LoggerFactory);
+        voicePreview.ProgressChanged += OnVoiceProgress;
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (disposed) return Task.CompletedTask;
+        string? currentAnimation = animation;
+        string? currentAudio = audio;
+        long version = selectionVersion;
+        Task attachVideo = currentAnimation != null && (currentAnimation != attachedVideo || version != attachedVideoVersion)
+            ? AttachVideoAsync(currentAnimation, version)
+            : Task.CompletedTask;
+        Task bindAudio = currentAudio != null && (currentAudio != boundAudio || version != boundAudioVersion)
+            ? BindAudioAsync(currentAudio, version)
+            : Task.CompletedTask;
+        return Task.WhenAll(attachVideo, bindAudio);
     }
 
     Task SubmitAsync()
@@ -330,107 +465,265 @@
         return CreateAsync(new(name, character => preset.Apply(character, Configurations), avatars[preset].Image));
     }
 
-    Task SelectAsync(CharacterPreset preset)
+    async Task SelectAsync(CharacterPreset preset)
     {
-        if (selected == preset) return Task.CompletedTask;
+        if (selected == preset) return;
         selection.Cancel();
         selection.Dispose();
         selection = new();
+        long version = ++selectionVersion;
+        CancellationToken token = selection.Token;
         playing = false;
+        audioNeedsGesture = false;
+        string? oldAnimation = animation;
+        bool hadVideo = attachedVideo != null;
+        bool hadAudio = boundAudio != null;
+        ElementReference oldVideo = videoElement;
+        ElementReference oldAudio = audioElement;
         animation = audio = null;
+        attachedVideo = null;
+        attachedVideoVersion = 0;
+        boundAudio = null;
+        boundAudioVersion = 0;
         if (string.IsNullOrWhiteSpace(name) || name == selected?.Name) name = preset.Name;
         selected = preset;
-        return Task.WhenAll(LoadPackAsync(), LoadVoiceAsync());
-    }
-
-    async Task LoadPackAsync()
-    {
-        CancellationToken token = selection.Token;
         loadingPack = true;
         packError = null;
         packProgress = ("正在准备角色包", null);
-        Progress<(string Step, float? Fraction)> progress = new(value => {
-            if (token.IsCancellationRequested || loadingPack == false) return;
-            packProgress = value;
-            StateHasChanged();
-        });
-        try
-        {
-            string clip = await selected!.LoadAnimationAsync(progress, token);
-            if (token.IsCancellationRequested == false) animation = clip;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception exception)
-        {
-            AlifeLog.LogError(exception);
-            if (token.IsCancellationRequested == false) packError = "角色包暂不可用，可先创建角色。";
-        }
-        finally
-        {
-            if (token.IsCancellationRequested == false)
-            {
-                loadingPack = false;
-                StateHasChanged();
-            }
-        }
-    }
-
-    async Task LoadVoiceAsync()
-    {
-        CharacterPreset preset = selected!;
-        CancellationToken token = selection.Token;
         loadingVoice = true;
         voiceError = null;
         voiceStatus = "正在准备声线";
         voiceFraction = null;
+        Task stopVideo = hadVideo ? StopAnimationAsync(oldVideo, oldAnimation) : ReleaseAnimationAsync(oldAnimation);
+        Task unbindAudio = hadAudio ? UnbindAudioAsync(oldAudio) : Task.CompletedTask;
+        await Task.WhenAll(stopVideo, unbindAudio, LoadPackAsync(version, preset, token), LoadVoiceAsync(version, preset, token));
+    }
+
+    Task RetryPackAsync()
+    {
+        if (selected == null || loadingPack) return Task.CompletedTask;
+        loadingPack = true;
+        packError = null;
+        packProgress = ("正在准备角色包", null);
+        return LoadPackAsync(selectionVersion, selected, selection.Token);
+    }
+
+    Task RetryVoiceAsync()
+    {
+        if (selected == null || loadingVoice) return Task.CompletedTask;
+        loadingVoice = true;
+        voiceError = null;
+        voiceStatus = "正在准备声线";
+        voiceFraction = null;
+        return LoadVoiceAsync(selectionVersion, selected, selection.Token);
+    }
+
+    async Task LoadPackAsync(long version, CharacterPreset preset, CancellationToken token)
+    {
+        Progress<(string Step, float? Fraction)> progress = new(value => {
+            if (token.IsCancellationRequested || version != selectionVersion || loadingPack == false) return;
+            packProgress = value;
+            Notify(version);
+        });
         try
         {
-            await using ChatBehaviour model = preset.Voice.CreatePreview(LoggerFactory);
-            Progress<(string Step, float? Fraction)> progress = new(value => {
-                if (token.IsCancellationRequested || model.IsAwaked || loadingVoice == false) return;
-                (voiceStatus, voiceFraction) = value;
-                StateHasChanged();
-            });
-            await model.AwakeAsync(new AwakeContext { Progress = progress });
-            if (token.IsCancellationRequested) return;
-            if (model.IsAwaked == false)
+            string clip = await preset.LoadAnimationAsync(progress, token);
+            if (token.IsCancellationRequested || version != selectionVersion || disposed) return;
+            // Android WebView 无法稳定播放大体积 data:video/webm URI，先转成 Blob URL。
+            await EnsureMediaScriptAsync();
+            string url = await JsRuntime.InvokeAsync<string>("alifePresetMedia.create", clip);
+            if (token.IsCancellationRequested || version != selectionVersion || disposed)
             {
-                voiceError = "声线暂不可用，可先创建角色。";
+                await ReleaseAnimationAsync(url);
                 return;
             }
-            voiceStatus = "正在生成试听";
-            voiceFraction = null;
-            StateHasChanged();
-            string sample = await ((ISpeechModel)model).EncodeWaveBase64Async(preset.Greeting, token);
-            if (token.IsCancellationRequested == false) audio = "data:audio/wav;base64," + sample;
+            attachedVideo = null;
+            attachedVideoVersion = 0;
+            animation = url;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception exception)
         {
             AlifeLog.LogError(exception);
-            if (token.IsCancellationRequested == false) voiceError = "声线暂不可用，可先创建角色。";
+            if (token.IsCancellationRequested == false && version == selectionVersion) packError = "角色包暂不可用，可先创建角色。";
         }
         finally
         {
-            if (token.IsCancellationRequested == false)
+            if (token.IsCancellationRequested == false && version == selectionVersion)
             {
-                loadingVoice = false;
-                voiceFraction = null;
-                StateHasChanged();
+                loadingPack = false;
+                Notify(version);
             }
         }
     }
 
-    void OnVideoError()
+    async Task LoadVoiceAsync(long version, CharacterPreset preset, CancellationToken token)
     {
+        bool enteredGate = false;
+        try
+        {
+            await voiceGate.WaitAsync(token);
+            enteredGate = true;
+            if (token.IsCancellationRequested || version != selectionVersion) return;
+            string? sample = await voicePreview!.SynthesizeAsync(preset, token);
+            if (token.IsCancellationRequested == false && version == selectionVersion)
+            {
+                if (sample == null)
+                {
+                    voiceError = "声线暂不可用，可先创建角色。";
+                    return;
+                }
+                playing = false;
+                audioNeedsGesture = false;
+                boundAudio = null;
+                boundAudioVersion = 0;
+                audio = "data:audio/wav;base64," + sample;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception exception)
+        {
+            AlifeLog.LogError(exception);
+            if (token.IsCancellationRequested == false && version == selectionVersion) voiceError = "声线暂不可用，可先创建角色。";
+        }
+        finally
+        {
+            if (enteredGate) voiceGate.Release();
+            if (token.IsCancellationRequested == false && version == selectionVersion)
+            {
+                loadingVoice = false;
+                voiceFraction = null;
+                Notify(version);
+            }
+        }
+    }
+
+    void Notify(long version)
+    {
+        if (disposed || version != selectionVersion) return;
+        StateHasChanged();
+    }
+
+    async Task OnVideoError(long version)
+    {
+        if (version != selectionVersion) return;
+        string? url = animation;
         animation = null;
+        attachedVideo = null;
+        attachedVideoVersion = 0;
+        await ReleaseAnimationAsync(url);
+        if (version != selectionVersion || disposed) return;
         packError = "无法播放待机动画。";
     }
 
-    void OnAudioError()
+    void OnAudioEnded(long version)
     {
+        if (version != selectionVersion) return;
         playing = false;
+        audioNeedsGesture = false;
+    }
+
+    async Task OnAudioError(long version)
+    {
+        if (version != selectionVersion) return;
+        ElementReference element = audioElement;
+        bool hadAudio = boundAudio != null;
+        playing = false;
+        audioNeedsGesture = false;
         audio = null;
+        boundAudio = null;
+        boundAudioVersion = 0;
         voiceError = "无法播放试听音频。";
+        if (hadAudio) await UnbindAudioAsync(element);
+    }
+
+    async Task EnsureMediaScriptAsync()
+    {
+        if (mediaScriptReady) return;
+        await JsRuntime.InvokeVoidAsync("eval", MediaScript);
+        mediaScriptReady = true;
+    }
+
+    async Task AttachVideoAsync(string url, long version)
+    {
+        attachedVideo = url;
+        attachedVideoVersion = version;
+        ElementReference video = videoElement;
+        ElementReference fallback = videoFallback;
+        try
+        {
+            await EnsureMediaScriptAsync();
+            if (disposed || version != selectionVersion || animation != url) return;
+            await JsRuntime.InvokeVoidAsync("alifePresetMedia.attachVideo", video, fallback, url);
+        }
+        catch (JSDisconnectedException) { }
+        catch (Exception exception)
+        {
+            AlifeLog.LogError(exception);
+            if (disposed || version != selectionVersion || animation != url) return;
+            animation = null;
+            attachedVideo = null;
+            attachedVideoVersion = 0;
+            await ReleaseAnimationAsync(url);
+            if (disposed || version != selectionVersion) return;
+            packError = "无法播放待机动画。";
+            Notify(version);
+        }
+    }
+
+    async Task BindAudioAsync(string url, long version)
+    {
+        boundAudio = url;
+        boundAudioVersion = version;
+        ElementReference audio = audioElement;
+        ElementReference button = audioButton;
+        DotNetObjectReference<CharacterPresetPickerUI> receiver = mediaReceiver!;
+        try
+        {
+            await EnsureMediaScriptAsync();
+            if (disposed || version != selectionVersion || this.audio != url) return;
+            await JsRuntime.InvokeVoidAsync("alifePresetMedia.bindAudio", audio, button, version, receiver);
+        }
+        catch (JSDisconnectedException) { }
+        catch (Exception exception)
+        {
+            AlifeLog.LogError(exception);
+            if (disposed || version != selectionVersion || this.audio != url) return;
+            this.audio = null;
+            boundAudio = null;
+            boundAudioVersion = 0;
+            voiceError = "无法播放试听音频。";
+            Notify(version);
+        }
+    }
+
+    async Task ReleaseAnimationAsync(string? url)
+    {
+        if (string.IsNullOrEmpty(url) || mediaScriptReady == false) return;
+        try
+        {
+            await JsRuntime.InvokeVoidAsync("alifePresetMedia.release", url);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    async Task StopAnimationAsync(ElementReference video, string? url)
+    {
+        if (mediaScriptReady == false) return;
+        try
+        {
+            await JsRuntime.InvokeVoidAsync("alifePresetMedia.stopVideo", video, url);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    async Task UnbindAudioAsync(ElementReference audio)
+    {
+        if (mediaScriptReady == false) return;
+        try
+        {
+            await JsRuntime.InvokeVoidAsync("alifePresetMedia.unbindAudio", audio);
+        }
+        catch (JSDisconnectedException) { }
     }
 }

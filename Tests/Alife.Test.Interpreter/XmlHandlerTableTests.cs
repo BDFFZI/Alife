@@ -87,6 +87,116 @@ x=12.34, y=1, duration=1000
         Assert.That(actual, Is.EqualTo(Expected));
     }
 
+    [Test]
+    public async Task RegisteringSameOrderedFunctionKeepsBothHandlers()
+    {
+        RecordingSpeakHandler first = new();
+        RecordingSpeakHandler second = new();
+        XmlHandlerTable handlerTable = new();
+        handlerTable.Register(new XmlHandler(first));
+        handlerTable.Register(new XmlHandler(second));
+
+        await handlerTable.Handle("Speak", CreateSpeakContext());
+
+        Assert.That(first.CallCount, Is.EqualTo(1));
+        Assert.That(second.CallCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task UnregisteringOldHandlerKeepsReplacement()
+    {
+        RecordingSpeakHandler oldHandler = new();
+        RecordingSpeakHandler replacement = new();
+        XmlHandlerTable handlerTable = new();
+        XmlHandler oldXmlHandler = new(oldHandler);
+        XmlHandler replacementXmlHandler = new(replacement);
+        handlerTable.Register(oldXmlHandler);
+        handlerTable.Register(replacementXmlHandler);
+
+        handlerTable.Unregister(oldXmlHandler);
+
+        await handlerTable.Handle("Speak", CreateSpeakContext());
+
+        Assert.That(oldHandler.CallCount, Is.EqualTo(0));
+        Assert.That(replacement.CallCount, Is.EqualTo(1));
+        Assert.That(handlerTable.GetHandlersOfFunction("Speak"), Has.Count.EqualTo(1));
+        Assert.That(handlerTable.IsParallelFunction("Speak"), Is.True);
+    }
+
+    [Test]
+    public async Task UnregisteringStaleHandlerDoesNotRemoveReplacement()
+    {
+        RecordingSpeakHandler oldHandler = new();
+        RecordingSpeakHandler replacement = new();
+        XmlHandlerTable handlerTable = new();
+        XmlHandler oldXmlHandler = new(oldHandler);
+        handlerTable.Register(oldXmlHandler);
+        handlerTable.Unregister(oldXmlHandler);
+        handlerTable.Register(new XmlHandler(replacement));
+
+        handlerTable.Unregister(oldXmlHandler);
+
+        await handlerTable.Handle("Speak", CreateSpeakContext());
+
+        Assert.That(replacement.CallCount, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task HandleAllowsHandlerUnregisteredDuringInvocation()
+    {
+        BlockingSpeakHandler blockingHandler = new();
+        XmlHandlerTable handlerTable = new();
+        XmlHandler xmlHandler = new(blockingHandler);
+        handlerTable.Register(xmlHandler);
+
+        Task handling = handlerTable.Handle("Speak", CreateSpeakContext());
+        try
+        {
+            await blockingHandler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            handlerTable.Unregister(xmlHandler);
+        }
+        finally
+        {
+            blockingHandler.Release.TrySetResult();
+        }
+
+        await handling.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(handlerTable.GetHandlersOfFunction("Speak"), Is.Null);
+    }
+
+    static XmlContext CreateSpeakContext()
+    {
+        return new XmlContext
+        {
+            CallMode = CallMode.Content,
+            Parameters = ImmutableDictionary<string, string>.Empty,
+            CallChain = ["Speak"],
+        };
+    }
+
+    class RecordingSpeakHandler
+    {
+        public int CallCount { get; private set; }
+
+        [XmlFunction(FunctionMode.Content, parallel: true)]
+        public void Speak(XmlContext context)
+        {
+            CallCount++;
+        }
+    }
+
+    class BlockingSpeakHandler
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        [XmlFunction(FunctionMode.Content)]
+        public async Task Speak(XmlContext context)
+        {
+            Started.TrySetResult();
+            await Release.Task;
+        }
+    }
 
     [Description("Mock 宠物处理器：用于验证桌宠相关标签的解析。")]
     class MockPetHandler

@@ -57,7 +57,7 @@ public partial class XmlFunctionCaller
     "Xml函数调用器",
     "提供一种Xml函数调用框架，可以将注册其中的函数，暴露给AI，并指导其用Xml标签调用。",
     launchOrder: -10000, //在活动开始之前，将收集到的函数调用信息注入
-    defaultCategory: "Alife 官方/功能底座")]
+    defaultCategory: "Alife 官方/功能接口")]
 public partial class XmlFunctionCaller(
     ILogger<XmlFunctionCaller> logger,
     Interactor<XmlFunctionCaller> interactor,

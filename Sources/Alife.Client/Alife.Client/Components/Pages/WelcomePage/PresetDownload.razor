@@ -1,17 +1,73 @@
 
 @inject PluginSystem PluginSystem
 @inject IAlifeClient AlifeClient
+@inject ModuleSystem ModuleSystem
+@inject CharacterSystem CharacterSystem
 
 <div class="step-content">
     <PluginOperationUI @ref="operation"/>
+    <ErrorWindowUI @bind-Value="@cleanupException"/>
     <div class="step-icon" style="background:var(--alife-warning-bg);color:var(--alife-warning);">
         <Icon Type="@IconType.Outline.Appstore" Style="font-size:28px;"/>
     </div>
     <h2 class="step-title">安装官方推荐插件</h2>
     <p class="step-desc">选择伙伴需要的能力。之后也能在插件市场随时调整。</p>
 
-    <Alert ShowIcon="true" Type="AlertType.Info" Style="margin: 12px;"
+    <Alert ShowIcon="true" Type="AlertType.Info" Class="step-alert"
            Message="安装 Python 依赖可能需要一些时间，可以在左下角查看运行日志。"></Alert>
+
+    @if (installDone == false && cleanupDismissed == false && cleanupPlugins.Count > 0)
+    {
+        <div class="cleanup-notice" role="group" aria-label="当前插件市场中不存在的本地插件">
+            <div class="cleanup-notice-head">
+                <Icon Type="@IconType.Outline.Warning" Style="color:var(--alife-warning);"/>
+                <span>发现 @cleanupPlugins.Count 个本地插件不在当前插件市场中</span>
+            </div>
+            <p class="cleanup-notice-desc">
+                这些插件可能已下架或为私人插件；非私人插件建议卸载，私人插件可以保留。默认不会卸载任何插件，只有勾选并确认后才会删除对应插件目录。
+            </p>
+            <div class="cleanup-list">
+                @foreach (CleanupPlugin plugin in cleanupPlugins)
+                {
+                    <label class="cleanup-item @(plugin.IsProtected ? "protected" : "")">
+                        <input type="checkbox" checked="@cleanupSelection.Contains(plugin.Id)"
+                               disabled="@(plugin.IsProtected || cleanupBusy)"
+                               @onchange="@((e) => ToggleCleanup(plugin.Id, (bool)e.Value!))"/>
+                        <span class="cleanup-item-text">
+                            <span class="cleanup-plugin-id">@plugin.Id</span>
+                            <span class="cleanup-plugin-version">版本 @plugin.Version</span>
+                        </span>
+                        @if (plugin.IsUsedByCharacter)
+                        {
+                            <Tag Color="@("orange")" Style="margin:0;flex-shrink:0;">角色使用中，已保留</Tag>
+                        }
+                        @if (plugin.IsDependedByPlugin)
+                        {
+                            <Tag Color="@("orange")" Style="margin:0;flex-shrink:0;">被插件依赖，已保留</Tag>
+                        }
+                    </label>
+                }
+            </div>
+            @if (cleanupBusy)
+            {
+                <LoadingProgressUI Value="@CleanupProgress"/>
+            }
+            else
+            {
+                <div class="cleanup-actions">
+                    <Button Size="@ButtonSize.Small" OnClick="@KeepCleanup" Disabled="@busy">
+                        全部保留
+                    </Button>
+                    <Popconfirm Title="@($"确定卸载选中的 {cleanupSelection.Count} 个本地插件吗？此操作会删除对应的本地插件目录。")"
+                                OkText="确认卸载" CancelText="取消" OnConfirm="@UninstallCleanupAsync">
+                        <Button Danger Size="@ButtonSize.Small" Disabled="@(cleanupSelection.Count == 0 || busy)">
+                            确认卸载 (@cleanupSelection.Count)
+                        </Button>
+                    </Popconfirm>
+                </div>
+            }
+        </div>
+    }
 
     @if (installDone)
     {
@@ -58,18 +114,18 @@
     }
 
     <div class="step-nav">
-        <Button Size="@ButtonSize.Large" OnClick="@OnPrev" Disabled="@(busy)">
+        <Button Size="@ButtonSize.Large" OnClick="@OnPrev" Disabled="@pageBusy">
             <Icon Type="@IconType.Outline.ArrowLeft"/>
             上一步
         </Button>
         @if (!installDone && busy == false)
         {
             <Flex Gap="@("8")">
-                <Button Size="@ButtonSize.Large" OnClick="@OnSkip" Disabled="@(busy)">
+                <Button Size="@ButtonSize.Large" OnClick="@OnSkip" Disabled="@pageBusy">
                     跳过
                 </Button>
                 <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" OnClick="@OnInstall"
-                        Loading="@(busy)" Disabled="@(selectedIds.Count == 0)">
+                        Loading="@(busy)" Disabled="@(selectedIds.Count == 0 || cleanupBusy)">
                     一键安装
                     <Icon Type="@IconType.Outline.ArrowRight"/>
                 </Button>
@@ -78,7 +134,7 @@
         else
         {
             <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" OnClick="@OnNext"
-                    Disabled="@(busy)">
+                    Disabled="@pageBusy">
                 下一步
                 <Icon Type="@IconType.Outline.ArrowRight"/>
             </Button>
@@ -90,13 +146,30 @@
     [Parameter] public EventCallback OnPrevStep { get; set; }
     [Parameter] public EventCallback OnNextStep { get; set; }
 
+    sealed record CleanupPlugin(string Id, string Version, bool IsUsedByCharacter, bool IsDependedByPlugin)
+    {
+        public bool IsProtected => IsUsedByCharacter || IsDependedByPlugin;
+    }
+
     readonly List<PluginPackage> recommendedPlugins = new();
     readonly List<PluginPackage> optionalPlugins = new();
     readonly HashSet<string> selectedIds = new();
+    readonly List<CleanupPlugin> cleanupPlugins = new();
+    readonly HashSet<string> cleanupSelection = new(StringComparer.OrdinalIgnoreCase);
     PluginOperationUI operation = null!;
     bool busy => operation?.IsRunning == true;
+    bool marketRefreshing = true;
+    bool pageBusy => busy || cleanupBusy || marketRefreshing;
     bool installDone;
+    bool cleanupBusy;
+    bool cleanupDismissed;
+    int cleanupTotal;
+    int cleanupCompleted;
+    string cleanupMessage = "";
+    Exception? cleanupException;
     int installedCount;
+    (string Step, float? Fraction) CleanupProgress =>
+        (cleanupMessage, cleanupTotal > 0 ? (float)cleanupCompleted / cleanupTotal : null);
 
     (string Title, string Hint, List<PluginPackage> Plugins)[] PluginColumns =>
     [
@@ -108,24 +181,138 @@
     {
         if (!firstRender) return;
 
-        if (await operation.RefreshMarketAsync(syncEnvironment: false) == false) return;
-
-        IReadOnlyDictionary<string, PluginPackage> allPlugins = PluginSystem.GetAllOnlinePlugins();
-        AddPlugins(AlifeClient.GetRecommendedPluginIds(), recommendedPlugins, true);
-        AddPlugins(AlifeClient.GetOptionalPluginIds(), optionalPlugins, false);
-
-        StateHasChanged();
-
-        void AddPlugins(IReadOnlyList<string> ids, List<PluginPackage> target, bool isSelectedByDefault)
+        try
         {
-            foreach (string id in ids)
+            if (await operation.RefreshMarketAsync(syncEnvironment: false) == false) return;
+
+            LoadCleanupPlugins();
+            IReadOnlyDictionary<string, PluginPackage> allPlugins = PluginSystem.GetAllOnlinePlugins();
+            AddPlugins(AlifeClient.GetRecommendedPluginIds(), recommendedPlugins, true);
+            AddPlugins(AlifeClient.GetOptionalPluginIds(), optionalPlugins, false);
+
+            void AddPlugins(IReadOnlyList<string> ids, List<PluginPackage> target, bool isSelectedByDefault)
             {
-                if (allPlugins.TryGetValue(id, out PluginPackage? plugin) == false)
-                    continue;
-                target.Add(plugin);
-                if (isSelectedByDefault && PluginSystem.IsInstalled(id) == false)
-                    selectedIds.Add(id);
+                foreach (string id in ids)
+                {
+                    if (allPlugins.TryGetValue(id, out PluginPackage? plugin) == false)
+                        continue;
+                    target.Add(plugin);
+                    if (isSelectedByDefault && PluginSystem.IsInstalled(id) == false)
+                        selectedIds.Add(id);
+                }
             }
+        }
+        finally
+        {
+            marketRefreshing = false;
+            StateHasChanged();
+        }
+    }
+
+    void LoadCleanupPlugins()
+    {
+        cleanupPlugins.Clear();
+        cleanupSelection.Clear();
+        IReadOnlyDictionary<string, PluginManifest> localPlugins = PluginSystem.GetAllLocalPlugins();
+        IReadOnlyDictionary<string, PluginPackage> onlinePlugins = PluginSystem.GetAllOnlinePlugins();
+        if (localPlugins.Count == 0 || onlinePlugins.Count == 0)
+            return;
+
+        List<(string Id, string Version)> unregisteredPlugins = [];
+        foreach ((string pluginId, PluginManifest manifest) in localPlugins)
+        {
+            if (onlinePlugins.ContainsKey(pluginId) == false)
+                unregisteredPlugins.Add((pluginId, manifest.Version));
+        }
+        if (unregisteredPlugins.Count == 0)
+            return;
+
+        HashSet<string> characterPluginIds = GetCharacterPluginIds();
+        foreach ((string pluginId, string version) in unregisteredPlugins)
+        {
+            bool usedByCharacter = characterPluginIds.Contains(pluginId);
+            bool dependedByPlugin = PluginSystem.PluginContext.GetBeDependentPlugins(pluginId).Count > 0;
+            cleanupPlugins.Add(new CleanupPlugin(pluginId, version, usedByCharacter, dependedByPlugin));
+        }
+        cleanupPlugins.Sort((left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Id, right.Id));
+    }
+
+    HashSet<string> GetCharacterPluginIds()
+    {
+        HashSet<string> pluginIds = new(StringComparer.OrdinalIgnoreCase);
+        foreach (Character character in CharacterSystem.GetAllCharacters())
+        {
+            foreach (string moduleId in character.Modules)
+            {
+                if (ModuleSystem.GetModule(moduleId) is not Type moduleType)
+                    continue;
+                if (PluginSystem.PluginContext.GetTypeAttachedPlugin(moduleType) is string pluginId)
+                    pluginIds.Add(pluginId);
+            }
+        }
+        return pluginIds;
+    }
+
+    void ToggleCleanup(string pluginId, bool selected)
+    {
+        if (selected)
+            cleanupSelection.Add(pluginId);
+        else
+            cleanupSelection.Remove(pluginId);
+    }
+
+    void KeepCleanup()
+    {
+        cleanupSelection.Clear();
+        cleanupDismissed = true;
+    }
+
+    async Task UninstallCleanupAsync()
+    {
+        if (cleanupBusy || busy)
+            return;
+        List<CleanupPlugin> targets = cleanupPlugins
+            .Where(plugin => cleanupSelection.Contains(plugin.Id) && plugin.IsProtected == false)
+            .ToList();
+        if (targets.Count == 0)
+            return;
+
+        cleanupBusy = true;
+        cleanupException = null;
+        cleanupTotal = targets.Count;
+        cleanupCompleted = 0;
+        try
+        {
+            HashSet<string> characterPluginIds = GetCharacterPluginIds();
+            foreach (CleanupPlugin plugin in targets)
+            {
+                bool inUse = characterPluginIds.Contains(plugin.Id)
+                    || PluginSystem.PluginContext.GetBeDependentPlugins(plugin.Id).Count > 0;
+                if (inUse)
+                    throw new InvalidOperationException($"插件 {plugin.Id} 仍被角色使用或被其他插件依赖，已保留。");
+                IReadOnlyDictionary<string, PluginPackage> onlinePlugins = PluginSystem.GetAllOnlinePlugins();
+                if (onlinePlugins.Count == 0 || onlinePlugins.ContainsKey(plugin.Id))
+                    throw new InvalidOperationException($"插件 {plugin.Id} 已在当前插件市场中或市场目录不可用，已保留。");
+
+                cleanupMessage = $"正在卸载 {plugin.Id}…";
+                StateHasChanged();
+                await PluginSystem.UninstallPlugin(plugin.Id);
+                cleanupCompleted++;
+                cleanupPlugins.RemoveAll(item => item.Id == plugin.Id);
+                cleanupSelection.Remove(plugin.Id);
+            }
+            if (cleanupPlugins.Count == 0)
+                cleanupDismissed = true;
+        }
+        catch (Exception exception)
+        {
+            cleanupException = exception;
+            LoadCleanupPlugins();
+        }
+        finally
+        {
+            cleanupBusy = false;
+            StateHasChanged();
         }
     }
 
@@ -144,16 +331,19 @@
 
     async Task OnSkip()
     {
+        if (pageBusy) return;
         await OnNextStep.InvokeAsync();
     }
 
     async Task OnPrev()
     {
+        if (pageBusy) return;
         await OnPrevStep.InvokeAsync();
     }
 
     async Task OnNext()
     {
+        if (pageBusy) return;
         await OnNextStep.InvokeAsync();
     }
 
@@ -259,6 +449,98 @@
         cursor: default;
     }
 
+    .cleanup-notice {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin: 12px 0;
+        padding: 12px;
+        border: 1px solid var(--alife-warning-border);
+        border-radius: var(--alife-radius-sm);
+        background: var(--alife-warning-bg);
+        color: var(--alife-text);
+        font-size: 13px;
+    }
+
+    .cleanup-notice-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .cleanup-notice-desc {
+        margin: 0;
+        color: var(--alife-text-secondary);
+        font-size: 12px;
+        line-height: 1.55;
+    }
+
+    .cleanup-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 180px;
+        padding: 6px;
+        overflow-y: auto;
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius-sm);
+        background: var(--alife-bg-container);
+    }
+
+    .cleanup-item {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-width: 0;
+        padding: 5px 6px;
+        border-radius: 6px;
+        cursor: pointer;
+    }
+
+    .cleanup-item:hover {
+        background: var(--alife-bg-subtle);
+    }
+
+    .cleanup-item.protected {
+        cursor: default;
+    }
+
+    .cleanup-item input[type="checkbox"] {
+        flex-shrink: 0;
+        margin: 0;
+    }
+
+    .cleanup-item-text {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+        line-height: 1.35;
+    }
+
+    .cleanup-plugin-id {
+        overflow: hidden;
+        color: var(--alife-text);
+        font-weight: 500;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .cleanup-plugin-version {
+        color: var(--alife-text-tertiary);
+        font-size: 11px;
+    }
+
+    .cleanup-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
     .pc-text {
         display: flex;
         flex-direction: column;
@@ -301,6 +583,30 @@
 
         .pc-id {
             display: none;
+        }
+    }
+
+    @@media (max-width: 450px) {
+        .plugin-columns {
+            gap: 6px;
+        }
+
+        .plugin-column-hint {
+            font-size: 10px;
+        }
+
+        .plugin-checklist {
+            height: auto;
+            max-height: 132px;
+            padding: 4px;
+        }
+
+        .plugin-check-item {
+            padding: 6px 5px;
+        }
+
+        .plugin-check-item:has(input:checked) {
+            background: var(--alife-primary-bg);
         }
     }
 </style>

@@ -128,7 +128,7 @@ public partial class VirtualWorldService
 
 [Module("世界群聊",
     "将Alife们汇聚到一个虚拟世界平台，使其中的角色可以互相通讯、群聊，并接受统一的公告。",
-    defaultCategory: "Alife 官方/交互方式")]
+    defaultCategory: "Alife 官方/基础能力")]
 public partial class VirtualWorldService(
     XmlFunctionCaller functionService,
     CharacterSystem characterSystem,
