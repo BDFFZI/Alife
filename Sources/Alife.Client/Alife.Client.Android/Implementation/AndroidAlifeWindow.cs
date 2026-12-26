@@ -42,7 +42,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         view.AddJavascriptInterface(new JsBridge(this), BridgeName);
         view.SetWebViewClient(new WindowClient(this));
         if (new Uri(options.Url).IsFile)
+        {
             theme.ThemeChanged += ApplyTheme;
+            AndroidDataUriDownload.Attach(view, localOnly: true);
+        }
 #if DEBUG
         global::Android.Webkit.WebView.SetWebContentsDebuggingEnabled(true);
 #endif

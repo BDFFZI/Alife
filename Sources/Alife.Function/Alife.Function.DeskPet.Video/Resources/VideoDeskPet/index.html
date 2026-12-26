@@ -8,7 +8,7 @@
 </head><body>
 <div id="stage">
   <canvas id="sprite" aria-hidden="true"></canvas>
-  <div id="grab" role="button" tabindex="0" aria-label="桌宠，双击戳一下，右键可输入文字"></div>
+  <div id="grab" role="button" tabindex="0" aria-label="桌宠，双击戳一下"></div>
 </div>
 <div id="captions">
   <div id="subtitle" aria-live="polite">
@@ -22,9 +22,5 @@
   <div id="thought"><span></span><time></time></div>
   <output id="using" aria-label="AI 工作中" hidden><i></i><i></i><i></i></output>
 </div>
-<form id="compose" hidden novalidate>
-  <input id="message" placeholder="说点什么…" aria-label="消息" maxlength="1000">
-  <button type="submit">发送</button><button id="close" type="button" aria-label="关闭">×</button>
-</form>
 <script src="pet.js"></script>
 </body></html>

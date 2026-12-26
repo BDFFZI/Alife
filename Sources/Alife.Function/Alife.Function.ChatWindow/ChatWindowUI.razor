@@ -9,6 +9,7 @@
 @using AntDesign
 @using Alife.Foundation
 @using Alife.Framework
+@using Alife.Function.MessageRendering
 @using Alife.Client.Components.Shared.Common
 @inherits ChatWindowBase
 @attribute [CharacterMenu("对话看板", "comment", 10, Id = "Alife.Client.Components.Pages.CharacterPage.BasicChatWindow", Priority = 1)]
@@ -78,7 +79,8 @@
                                         }
                                     </div>
                                 }
-                                <ChatMessageUI Message="@message" ChatActivity="@ChatActivity"/>
+                                <ChatMessageUI Message="@message" ChatActivity="@ChatActivity"
+                                               SourceContents="@message.DisplayContents"/>
                                 @if (message.IsInputting)
                                 {
                                     <div class="chat-typing">
@@ -457,6 +459,13 @@
         border-color: var(--alife-primary);
     }
 
+    .chat-tool-button.recording,
+    .chat-tool-button.recording:hover:not(:disabled) {
+        color: var(--alife-text-inverse);
+        border-color: var(--alife-error);
+        background: var(--alife-error);
+    }
+
     .chat-tool-button:disabled {
         opacity: 0.45;
         cursor: default;
@@ -605,6 +614,7 @@
     {
         if (firstRender)
         {
+            await JsRuntime.InvokeVoidAsync("eval", MessageFilePreview.Script);
             IJSObjectReference module = await ImportModuleAsync();
             if (IsDisposed)
             {

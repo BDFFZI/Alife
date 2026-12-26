@@ -1,0 +1,31 @@
+@namespace Alife.Function.MessageRendering
+@using System
+@using Alife.Framework
+@using Microsoft.AspNetCore.Components
+@using Microsoft.SemanticKernel
+@implements IDisposable
+
+@if (html.Length > 0)
+{
+    @((MarkupString)html)
+}
+
+@code {
+    [Parameter, EditorRequired] public ChatMessageContent Content { get; set; } = null!;
+    [Parameter] public ChatActivity? ChatActivity { get; set; }
+    [Parameter] public bool FormatText { get; set; } = true;
+
+    string html = "";
+
+    protected override void OnInitialized() => MessageDisplay.Changed += OnDisplayChanged;
+
+    protected override void OnParametersSet() =>
+        html = MessageContentRendering.Render(Content, ChatActivity, FormatText);
+
+    public void Dispose() => MessageDisplay.Changed -= OnDisplayChanged;
+
+    void OnDisplayChanged() => InvokeAsync(() => {
+        html = MessageContentRendering.Render(Content, ChatActivity, FormatText);
+        StateHasChanged();
+    });
+}

@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.Linq;
-using System.Text;
 using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
@@ -100,7 +99,7 @@ public class SystemEventService(
                                      此外最重要的一件事，就是现在用上你丰富的能力，先向用户华丽的打个招呼吧！
                                      """
                 : $"程序已重启。{Configuration.StartPrompt}";
-            _ = EmitEventAsync(message, chat: true, occupationMarker);
+            _ = EmitEventAsync(message, chat: true, occupationMarker, isLifecycleEvent: true);
         }
 
         return Task.CompletedTask;
@@ -111,7 +110,7 @@ public class SystemEventService(
         ChatBot.ChatFinished -= OnChatFinished;
 
         if (Configuration.EnableLifecycleEvent)
-            await EmitEventAsync($"程序关闭中。{Configuration.DestroyPrompt}", chat: true);
+            await EmitEventAsync($"程序关闭中。{Configuration.DestroyPrompt}", chat: true, isLifecycleEvent: true);
     }
 
     protected override Task OnUpdate()
@@ -131,12 +130,11 @@ public class SystemEventService(
 
             if (functionService.IsIdle)
             {
-                StringBuilder stringBuilder = new();
-                stringBuilder.Append(Configuration.ScheduledWakePrompt);
+                string message = Configuration.ScheduledWakePrompt;
                 if (currentScheduledCount >= Configuration.ScheduledWakeIntervalMaxPowerCount)
-                    stringBuilder.Append("(自动计划唤醒已达最大间隔时间，与主人进行任意聊天后可重新活跃)");
+                    message += "\n自动计划唤醒已达最大间隔时间，请与用户进行任意聊天，从而重新活跃。";
 
-                _ = EmitEventAsync(stringBuilder.ToString());
+                _ = EmitEventAsync(message);
                 currentScheduledCount = Math.Min(currentScheduledCount + 1, Configuration.ScheduledWakeIntervalMaxPowerCount);
             }
 
@@ -185,7 +183,7 @@ public class SystemEventService(
 
                 if (moved && speed >= Configuration.LargeOperationMinimumSpeed)
                 {
-                    if (consecutiveFastSamples >= 2)
+                    if (consecutiveFastSamples >= 1)
                     {
                         double dot = lastMoveDeltaX * deltaX + lastMoveDeltaY * deltaY;
                         if (now - lastMoveTime < TimeSpan.FromSeconds(0.5) && dot < ReversalCosine * lastMoveDistance * distance)
@@ -241,14 +239,14 @@ public class SystemEventService(
         }
     }
 
-    async Task EmitEventAsync(string message, bool chat = false, OccupationMarker? occupationMarker = null)
+    async Task EmitEventAsync(string message, bool chat = false, OccupationMarker? occupationMarker = null, bool isLifecycleEvent = false)
     {
         try
         {
             if (DestroyCancellationToken.IsCancellationRequested)
                 return;
 
-            if (Configuration.EnableScreenVision && visionService != null)
+            if (isLifecycleEvent == false && Configuration.EnableScreenVision && visionService != null)
             {
                 try
                 {

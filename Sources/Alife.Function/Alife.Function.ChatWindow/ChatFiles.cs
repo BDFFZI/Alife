@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
+using Alife.Function.MessageRendering;
 
 namespace Alife.Function.ChatWindow;
 
@@ -130,13 +131,27 @@ static class ChatFiles
         statistics.RefreshMessages(name);
     }
 
-    public static Task OpenAsync(IAlifeApplication application, ChatMessageStatistics statistics, string name, string id)
+    public static ChatAttachment Find(ChatMessageStatistics statistics, string name, string id)
     {
         List<ChatMessage> messages = statistics.GetMessages(name);
         ChatAttachment? file;
         lock (messages)
             file = messages.SelectMany(ForMessage).FirstOrDefault(item => item.Id == id);
-        return RevealAsync(application, file ?? throw new FileNotFoundException("找不到该附件。"));
+        return file ?? throw new FileNotFoundException("找不到该附件。");
+    }
+
+    public static async Task<object> PreviewAsync(ChatAttachment attachment)
+    {
+        string mime = attachment.MimeType!;
+        string file = attachment.PreviewDataUri ??
+            $"data:{mime};base64,{Convert.ToBase64String(await File.ReadAllBytesAsync(attachment.FilePath))}";
+        return new {
+            name = Path.GetFileName(attachment.FileName),
+            file,
+            size = attachment.Size,
+            kind = MessageContentRendering.FileKind(mime),
+            local = true,
+        };
     }
 
     public static Task RevealAsync(IAlifeApplication application, ChatAttachment file)
@@ -198,10 +213,11 @@ static class ChatFiles
         Directory.CreateDirectory(directory);
         string filePath = Path.Combine(directory, id + GetSafeExtension(safeName));
         await File.WriteAllBytesAsync(filePath, data);
-        string? mime = DetectImageMime(data);
-        string? preview = mime != null && data.Length <= MaxPreviewBytes
+        string? imageMime = DetectImageMime(data);
+        string mime = imageMime ?? DetectAudioMime(data) ?? DetectExtensionMime(safeName) ?? "application/octet-stream";
+        string? preview = imageMime != null && data.Length <= MaxPreviewBytes
             ? $"data:{mime};base64,{Convert.ToBase64String(data)}" : null;
-        return new ChatAttachment(id, safeName, filePath, data.Length, mime != null, preview);
+        return new ChatAttachment(id, safeName, filePath, data.Length, imageMime != null, preview, MimeType: mime);
     }
 
     static string SanitizeFileName(string fileName)
@@ -258,4 +274,34 @@ static class ChatFiles
             return "image/bmp";
         return null;
     }
+
+    static string? DetectAudioMime(ReadOnlySpan<byte> data)
+    {
+        if (data.Length >= 12 && data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46 &&
+            data[8] == 0x57 && data[9] == 0x41 && data[10] == 0x56 && data[11] == 0x45)
+            return "audio/wav";
+        return null;
+    }
+
+    static string? DetectExtensionMime(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() switch
+    {
+        ".mp3" => "audio/mpeg",
+        ".wav" => "audio/wav",
+        ".ogg" or ".opus" => "audio/ogg",
+        ".m4a" => "audio/mp4",
+        ".flac" => "audio/flac",
+        ".aac" => "audio/aac",
+        ".mp4" or ".m4v" => "video/mp4",
+        ".webm" => "video/webm",
+        ".mov" => "video/quicktime",
+        ".ogv" => "video/ogg",
+        ".md" => "text/markdown",
+        ".csv" => "text/csv",
+        ".json" => "application/json",
+        ".xml" => "application/xml",
+        ".txt" or ".log" or ".yaml" or ".yml" or ".ini" or ".toml" or ".html" or ".htm" or ".css" or ".js"
+            or ".ts" or ".cs" or ".py" or ".java" or ".c" or ".h" or ".cpp" or ".hpp" or ".go" or ".rs"
+            or ".sh" or ".bat" or ".ps1" or ".sql" => "text/plain",
+        _ => null,
+    };
 }

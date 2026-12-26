@@ -1,22 +1,34 @@
 @namespace Alife.Function.ChatWindow
 @using System
+@using System.Collections.Generic
 @using Alife.Function.MessageRendering
 @using System.Threading.Tasks
 @using Alife.Framework
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
+@using Microsoft.SemanticKernel
 @using AntDesign
+@implements IDisposable
+@using Microsoft.JSInterop
+@inject IJSRuntime JsRuntime
 @inject IAlifeApplication Application
 @inject IMessageService MessageService
 
-<ChatTextUI Message="@Message" ChatActivity="@ChatActivity"/>
+@if (richHtml != null)
+{
+    <div class="chat-text">@((MarkupString)richHtml)</div>
+}
+else
+{
+    <ChatTextUI Message="@Message" ChatActivity="@ChatActivity"/>
+}
 @foreach (ChatAttachment file in ChatFiles.ForMessage(Message))
 {
-    <button @key="file.Id" type="button" title="@($"打开 {file.FileName}")" @onclick="@(() => OpenAsync(file))"
-            style="display: flex; max-width: 100%; overflow: hidden; align-items: center; gap: 8px; flex-direction: @(file.PreviewDataUri == null ? "row" : "column"); margin-top: 6px; padding: 8px; border-radius: 12px; background: var(--alife-bg-container); color: var(--alife-text); border: 1px solid var(--alife-border); cursor: pointer;">
-        @if (file.PreviewDataUri != null)
+    <button @key="file.Id" type="button" title="@($"{(file.IsFolder ? "打开" : "预览")} {file.FileName}")" @onclick="@(() => OpenAsync(file))"
+            style="display: flex; max-width: 100%; overflow: hidden; align-items: center; gap: 8px; flex-direction: @(file.IsImage && file.PreviewDataUri != null ? "column" : "row"); margin-top: 6px; padding: 8px; border-radius: 12px; background: var(--alife-bg-container); color: var(--alife-text); border: 1px solid var(--alife-border); cursor: pointer;">
+        @if (file.IsImage && file.PreviewDataUri != null)
         {
-            <img style="max-width: min(320px, 100%); max-height: 260px; object-fit: contain; border-radius: 8px;" src="@file.PreviewDataUri" alt="@file.FileName" loading="lazy"/>
+            <img style="max-width: min(320px, 100%); max-height: 260px; object-fit: contain; border-radius: 8px;" src="@file.PreviewDataUri" alt="@file.FileName" draggable="false" loading="lazy"/>
         }
         else
         {
@@ -30,13 +42,28 @@
 @code {
     [Parameter, EditorRequired] public ChatMessage Message { get; set; } = null!;
     [Parameter] public ChatActivity? ChatActivity { get; set; }
+    [Parameter] public IReadOnlyList<ChatMessageContent>? SourceContents { get; set; }
 
+    string? richHtml;
+
+    protected override void OnInitialized() => MessageDisplay.Changed += OnDisplayChanged;
+
+    protected override void OnParametersSet() =>
+        richHtml = MessageContentRendering.RenderForMessage(Message, SourceContents, ChatActivity);
+
+    public void Dispose() => MessageDisplay.Changed -= OnDisplayChanged;
+
+    void OnDisplayChanged() => InvokeAsync(() => {
+        richHtml = MessageContentRendering.RenderForMessage(Message, SourceContents, ChatActivity);
+        StateHasChanged();
+    });
 
     async Task OpenAsync(ChatAttachment file)
     {
         try
         {
-            await ChatFiles.RevealAsync(Application, file);
+            if (file.IsFolder || await JsRuntime.InvokeAsync<bool>("alifePreviewFile", await ChatFiles.PreviewAsync(file)))
+                await ChatFiles.RevealAsync(Application, file);
         }
         catch (Exception exception)
         {

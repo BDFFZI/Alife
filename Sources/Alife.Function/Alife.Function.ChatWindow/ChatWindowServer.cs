@@ -11,19 +11,19 @@ namespace Alife.Function.ChatWindow;
 [Module("角色对话浮窗",
     "在桌面上为角色显示独立对话窗口，可收发消息并控制听觉服务的麦克风识别和系统声音监听。",
     defaultCategory: "Alife 官方/客户端增强")]
-public sealed class CharacterChatWindowModule(
+public sealed class ChatWindowServer(
     ChatMessageStatistics chatMessageStatistics,
     ClientDataStore clientDataStore,
     IAlifeApplication alifeApplication,
     PluginSystem pluginSystem,
     StorageSystem storageSystem,
     XmlFunctionCaller functionCaller,
-    ILogger<CharacterChatWindow> logger) : ChatBehaviour
+    ILogger<ChatWindow> logger) : ChatBehaviour
 {
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("在当前对话回复中展示文件或图片，传入本机文件路径或可直接下载的 HTTP(S) 地址。单文件最大 25 MB。")]
-    public Task ShowAttachment([Description("本机文件路径或图片、文件直链")] string source) =>
-        ChatFiles.ShowAsync(chatMessageStatistics, Character.Name, source, DestroyCancellationToken);
+    [Description("在对话窗口中向用户展示文件。")]
+    public Task ShowAttachment(string pathOrUrl) =>
+        ChatFiles.ShowAsync(chatMessageStatistics, Character.Name, pathOrUrl, DestroyCancellationToken);
 
     protected override Task OnAwake()
     {
@@ -32,7 +32,7 @@ public sealed class CharacterChatWindowModule(
         };
         functionCaller.RegisterHandler(attachmentHandler, DocumentMode.Explicit, DestroyCancellationToken);
 
-        chatWindow = new CharacterChatWindow(
+        chatWindow = new ChatWindow(
             Character,
             clientDataStore,
             ChatActivity,
@@ -58,7 +58,7 @@ public sealed class CharacterChatWindowModule(
 
     protected override async Task OnDestroy()
     {
-        CharacterChatWindow? current = chatWindow;
+        ChatWindow? current = chatWindow;
         chatWindow = null;
 
         if (current != null)
@@ -67,7 +67,7 @@ public sealed class CharacterChatWindowModule(
 
     async Task ShowWindowAsync()
     {
-        CharacterChatWindow? current = chatWindow;
+        ChatWindow? current = chatWindow;
         if (current == null)
             return;
 
@@ -81,5 +81,5 @@ public sealed class CharacterChatWindowModule(
         }
     }
 
-    CharacterChatWindow? chatWindow;
+    ChatWindow? chatWindow;
 }

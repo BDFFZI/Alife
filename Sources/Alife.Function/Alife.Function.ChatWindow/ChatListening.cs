@@ -13,7 +13,7 @@ internal readonly record struct ChatListening(bool Available, bool Microphone, b
 
     public static async Task<ChatListening> ReadAsync(ChatActivity activity) => new(await ResolveAsync(activity));
 
-    public static async Task ToggleAsync(ChatActivity activity, bool microphone)
+    public static async Task<ChatListening> ToggleAsync(ChatActivity activity, bool microphone)
     {
         // 两个窗口共用角色的开关锁，等待系统授权时不占用角色更新锁。
         SemaphoreSlim gate = Gates.GetValue(activity, static _ => new(1, 1));
@@ -22,7 +22,7 @@ internal readonly record struct ChatListening(bool Available, bool Microphone, b
         {
             AuditoryService? service = await ResolveAsync(activity);
             if (service == null)
-                return;
+                return default;
 
             if (microphone == false)
                 await service.SetAudioListening(!service.IsListeningActive);
@@ -30,6 +30,7 @@ internal readonly record struct ChatListening(bool Available, bool Microphone, b
                 service.StopMicrophoneRecognition();
             else
                 await service.StartMicrophoneRecognition();
+            return new ChatListening(service);
         }
         finally
         {

@@ -45,7 +45,8 @@ public sealed partial class VideoDeskPet(
     static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     public static string PackRoot { get; } = Path.Combine(AlifePath.StorageFolderPath, "VideoDeskPet", "Packs");
     public VideoDeskPetConfig Configuration { get; set; } = new();
-    public event Action<string>? OnInput;
+    // 视频桌宠不再显示输入框；保留接口事件，避免共享桌宠服务为 Live2D 订阅时受影响。
+    public event Action<string>? OnInput { add { } remove { } }
     public event Action<string>? OnInteracted;
     public string[] SupportedExpressions => pack?.Motions?.Keys.ToArray() ?? [];
     public string[] SupportedMotions => [];
@@ -69,18 +70,18 @@ public sealed partial class VideoDeskPet(
     long thinkingStarted;
     int thinkingSeconds;
     Rectangle hitbox;
-    Rectangle inputbox;
     float dpi = 1;
     Rectangle lastSentBounds;
     Vector2 browserPointer;
     bool wholeInput;
-    bool composerOpen;
     volatile bool isUsing, speaking;
     ISpeechService? activeSpeech;
     readonly MouthSequence mouthSequence = new();
     bool usedNativePointer;
     readonly ClipPlayback playback = new();
     MoveRequest? moving;
+    Vector2 stageOrigin;
+    Size stageDimensions;
 
     readonly record struct InputSignal(string Type, Vector2 Position, long Time, string? Value = null, int PlaybackId = 0, byte[]? Icon = null);
     sealed record MoveRequest(Vector2 Start, Vector2 End, long Started, double Duration, TaskCompletionSource? Done = null);
@@ -140,7 +141,7 @@ public sealed partial class VideoDeskPet(
             stop = CancellationTokenSource.CreateLinkedTokenSource(DestroyCancellationToken);
             var token = stop.Token;
             string html = Path.GetFullPath(Path.Combine(ResourceDirectory, "index.html"));
-            lastSentBounds = At(start, area);
+            lastSentBounds = At(start, area, dimensions, sidePadding);
             var windowOptions = new AlifeWindowOptions {
                 Title = (pack.Name ?? folder) + " · 视频桌宠", Url = new Uri(html).AbsoluteUri,
                 TopMost = true, Transparent = true, Resizable = false, Bounds = lastSentBounds,
@@ -378,13 +379,13 @@ public sealed partial class VideoDeskPet(
         Size screen = application.GetScreenSize();
         return new RectangleF(0, 0, Math.Max(1, MathF.Floor(screen.Width / dpi)), Math.Max(1, MathF.Floor(screen.Height / dpi)));
     }
-    Rectangle At(Vector2 position, RectangleF area)
+    Rectangle At(Vector2 position, RectangleF area, Size size, int padding)
     {
         int top = (int)Math.Round(position.Y) - CaptionHeight;
         // Windows 透明窗口边移动边缩放会留下黑边，预留上下两侧的气泡空间。
         bool reserveBelow = OperatingSystem.IsWindows() || top < area.Top;
-        return new Rectangle((int)Math.Round(position.X) - sidePadding, top, dimensions.Width + 2 * sidePadding,
-            dimensions.Height + CaptionHeight * (reserveBelow ? 2 : 1));
+        return new Rectangle((int)Math.Round(position.X) - padding, top, size.Width + 2 * padding,
+            size.Height + CaptionHeight * (reserveBelow ? 2 : 1));
     }
     static bool TryPosition(JsonElement root, out Vector2 point)
     {
@@ -420,8 +421,16 @@ public sealed partial class VideoDeskPet(
                     ready.TrySetResult();
                     break;
                 case "compatible":
-                    if (invitation is { } request && request.Id == root.GetProperty("id").GetInt32())
-                        request.Parts[this].Duration.TrySetResult(root.GetProperty("duration").GetDouble());
+                    if (invitation is { } request && request.Id == root.GetProperty("id").GetInt32() &&
+                        request.Parts?.TryGetValue(this, out Part? part) == true &&
+                        root.TryGetProperty("duration", out JsonElement duration) && duration.TryGetDouble(out double seconds) &&
+                        root.TryGetProperty("width", out JsonElement width) && width.TryGetInt32(out int videoWidth) &&
+                        root.TryGetProperty("height", out JsonElement height) && height.TryGetInt32(out int videoHeight))
+                    {
+                        part.Width = videoWidth;
+                        part.Height = videoHeight;
+                        part.Check.TrySetResult(new(seconds, videoWidth, videoHeight));
+                    }
                     break;
                 case "loaded":
                     loaded.TrySetResult();
@@ -432,8 +441,8 @@ public sealed partial class VideoDeskPet(
                 case "ended":
                 case "error":
                     if (name == "ended" && invitation is { } show && root.TryGetProperty("performanceId", out JsonElement performanceId) &&
-                        performanceId.GetInt32() == show.Id)
-                        show.Parts[this].Ended = true;
+                        performanceId.GetInt32() == show.Id && show.Parts?.TryGetValue(this, out Part? endedPart) == true)
+                        endedPart.Ended = true;
                     if (root.TryGetProperty("key", out JsonElement key) && key.ValueKind == JsonValueKind.String &&
                         root.TryGetProperty("id", out JsonElement clipId) && clipId.ValueKind == JsonValueKind.Number &&
                         clipId.TryGetInt32(out int playbackId))
@@ -454,17 +463,6 @@ public sealed partial class VideoDeskPet(
                     if (TryPosition(root, out Vector2 contact))
                         signals.Enqueue(new(name, contact, Stopwatch.GetTimestamp()));
                     break;
-                case "input-open":
-                case "input-close":
-                    signals.Enqueue(new(name, default, Stopwatch.GetTimestamp()));
-                    break;
-                case "input":
-                    if (root.TryGetProperty("text", out var text) && text.ValueKind == JsonValueKind.String)
-                    {
-                        string? value = text.GetString()?.Trim();
-                        if (value is { Length: > 0 and <= 1000 }) signals.Enqueue(new(name, default, 0, value));
-                    }
-                    break;
             }
         }
         catch (JsonException) { }
@@ -483,9 +481,7 @@ public sealed partial class VideoDeskPet(
             return;
         }
         // Mouse capture must outlive passage through the artwork's transparent pixels.
-        List<Rectangle> regions = [hitbox];
-        if (composerOpen) regions.Add(inputbox);
-        await view.SetInputRegionsAsync(wholeInput ? null : regions.ToArray());
+        await view.SetInputRegionsAsync(wholeInput ? null : [hitbox]);
 #endif
     }
 
@@ -512,7 +508,7 @@ public sealed partial class VideoDeskPet(
         int shortReleases = 0;
         string visible = "idle";
         bool mirrored = false;
-        List<(bool IsInput, string Text)> notices = [];
+        List<string> notices = [];
         InteractionCombo combo = new();
         Queue<byte[]?> recycledIcons = new();
 #if WINDOWS
@@ -534,8 +530,9 @@ public sealed partial class VideoDeskPet(
                     lock (gate) pet.SetArea(area);
                 }
 
-                bool regionsChanged = false, released = false, missingController = false, motionEnded = false;
+                bool regionsChanged = false, released = false, motionEnded = false;
                 bool replay = false;
+                bool onStage = false;
                 string? line = null;
                 byte[]? fileIcon = null;
                 void React(string action, string key, Vector2? position = null, string? fileName = null)
@@ -544,7 +541,7 @@ public sealed partial class VideoDeskPet(
                         line = choices[Random.Shared.Next(choices.Length)];
                     if (Configuration.NotifyAiOnInteraction &&
                         combo.Record(action, now, position ?? ScreenCenter(pet.Position), fileName) is string notification)
-                        notices.Add((false, notification));
+                        notices.Add(notification);
                 }
                 void Drag(Vector2 cursor)
                 {
@@ -566,6 +563,10 @@ public sealed partial class VideoDeskPet(
                 int request;
                 string? requested;
                 Rectangle bounds;
+                Size frameSize = dimensions;
+                int framePadding = sidePadding;
+                Part? stagePart = null;
+                Invitation? activeShow = null;
                 lock (gate)
                 {
                     while (signals.TryDequeue(out InputSignal e))
@@ -635,21 +636,10 @@ public sealed partial class VideoDeskPet(
                                     if (shortReleases < 2) break;
                                     shortReleases = 0;
                                 }
-                                if (pet.IsResting == false || composerOpen || moving is not null || playback.Clip == "eat") break;
+                                if (pet.IsResting == false || moving is not null || playback.Clip == "eat") break;
                                 if (data.Animations.ContainsKey(e.Type)) playback.Interrupt(e.Type);
                                 React(e.Type == "poke" ? "戳击" : "抚摸", e.Type, e.Position * dpi);
                                 break;
-                            case "input-open":
-                                missingController = OnInput is null;
-                                composerOpen = missingController == false;
-                                regionsChanged = true;
-                                break;
-                            case "input-close":
-                                composerOpen = false;
-                                inputbox = Rectangle.Empty;
-                                regionsChanged = true;
-                                break;
-                            case "input" when e.Value is not null: notices.Add((true, e.Value)); break;
                         }
                     }
                     if (pet.IsGrabbed)
@@ -670,7 +660,7 @@ public sealed partial class VideoDeskPet(
                         EndMove();
                         playback.Interrupt("eat");
                     }
-                    if (invitation != null || pet.IsResting == false || moving is not null || playback.Clip is not null || composerOpen || isUsing || speaking)
+                    if (invitation != null || pet.IsResting == false || moving is not null || playback.Clip is not null || isUsing || speaking)
                     {
                         idleSince = now;
                         idleMotion = null;
@@ -716,7 +706,13 @@ public sealed partial class VideoDeskPet(
                         swayDirection == 0 ? pet.FacingLeft : swayDirection < 0;
                     requested = playback.Clip ?? idleMotion;
                     request = playback.Revision;
-                    bounds = At(pet.Position, area);
+                    activeShow = invitation;
+                    onStage = activeShow != null && activeShow.Parts?.TryGetValue(this, out stagePart) == true &&
+                        requested == stagePart.Key;
+                    frameSize = onStage ? stageDimensions : dimensions;
+                    Vector2 framePosition = onStage ? stageOrigin : pet.Position;
+                    framePadding = onStage ? Math.Max(0, 112 - frameSize.Width / 2) : sidePadding;
+                    bounds = At(framePosition, area, frameSize, framePadding);
                 }
 
                 var view = window;
@@ -730,15 +726,14 @@ public sealed partial class VideoDeskPet(
                     "shake" when data.Animations.ContainsKey("shake") == false => "grabbed",
                     _ => state,
                 };
-                Invitation? show = invitation;
-                bool performing = show != null && next == show.Parts[this].Key;
+                Invitation? show = activeShow;
+                bool performing = onStage && show != null && stagePart != null && next == stagePart.Key;
                 if (together != performing)
                 {
                     together = performing;
                     regionsChanged = true;
                 }
-                if (performing) faceLeft = show!.Parts[this].Slot.Mirror;
-                if (missingController) line = "请先启用「桌宠控制」";
+                if (performing) faceLeft = stagePart!.Slot.Mirror;
                 Rectangle visibleArea = Rectangle.Intersect(bounds, Rectangle.Truncate(area));
                 (int Left, int Right, bool Below) placement = (visibleArea.Left - bounds.Left,
                     bounds.Right - visibleArea.Right, bounds.Top < area.Top);
@@ -746,19 +741,6 @@ public sealed partial class VideoDeskPet(
                 {
                     caption = placement;
                     await Send(new { type = "placement", caption.Left, caption.Right, caption.Below });
-                }
-                if (composerOpen)
-                {
-                    bool compact = visibleArea.Width < 160;
-                    int height = Math.Min(compact ? 66 : 42, visibleArea.Height);
-                    int top = compact && visibleArea.Top == bounds.Top ? 0 : visibleArea.Bottom - bounds.Top - height;
-                    Rectangle editor = new(visibleArea.Left - bounds.Left, top, visibleArea.Width, height);
-                    if (editor != inputbox)
-                    {
-                        inputbox = editor;
-                        regionsChanged = true;
-                        await Send(new { type = "editor", editor.Left, editor.Top, editor.Width, editor.Height, compact });
-                    }
                 }
 #if WINDOWS
                 // 按住鼠标跨过边界时只刷新穿透区域。拖动另一只桌宠也会命中此处，置顶会抢走它的焦点。
@@ -794,16 +776,20 @@ public sealed partial class VideoDeskPet(
                         "grabbed" or "airborne" or "move" => data.Animations.GetValueOrDefault(visible, data.Animations["idle"]),
                         _ => data.Animations[visible]
                     };
+                    Part? part = performing ? stagePart : null;
                     await Send(new {
                         type = "play", key = visible, id = ++playbackId, video = clip.VideoUri, mirrored,
                         performanceId = together ? show!.Id : (int?)null, startAt = together ? show!.StartAt : 0,
+                        sound = part is null || part.Number == 1,
+                        canvasWidth = part?.Width ?? data.Size.Width, canvasHeight = part?.Height ?? data.Size.Height,
+                        spriteWidth = frameSize.Width, spriteHeight = frameSize.Height, padding = framePadding,
                         fileIcon, iconTrack = fileIcon is null ? null : data.FileIcon
                     });
                 }
                 if (line is not null) await Send(new { type = "reaction", text = line });
                 foreach (var notice in notices)
                 {
-                    try { if (notice.IsInput) OnInput?.Invoke(notice.Text); else OnInteracted?.Invoke(notice.Text); }
+                    try { OnInteracted?.Invoke(notice); }
                     catch (Exception e) { logger.LogWarning(e, "视频桌宠交互回调失败"); }
                 }
             }

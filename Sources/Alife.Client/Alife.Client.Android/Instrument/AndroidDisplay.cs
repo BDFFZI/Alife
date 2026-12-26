@@ -30,6 +30,7 @@ static class AndroidDisplay
     public static void ConfigureMainWebView(global::Android.Webkit.WebView view)
     {
         ConfigureWebView(view);
+        AndroidDataUriDownload.Attach(view, localOnly: false);
         view.OverScrollMode = OverScrollMode.Never;
         if (!WebViewFeature.IsFeatureSupported(WebViewFeature.DocumentStartScript))
             return;
