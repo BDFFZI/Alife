@@ -43,6 +43,9 @@ else
                         字幕出现时角色张嘴。仅模型声明了口型参数时生效。
                     </Text>
                 </FormItem>
+                <FormItem Label="息屏时静音桌宠音效">
+                    <Switch @bind-Value="@Configuration.MuteWhenScreenOff"/>
+                </FormItem>
                 <FormItem Label="渲染精度">
                     <InputNumber TValue="double" @bind-Value="@Configuration.RenderScale"
                                  Min="@(0.25)" Max="@(4)" Step="@(0.1)" Style="width: 100%;"/>

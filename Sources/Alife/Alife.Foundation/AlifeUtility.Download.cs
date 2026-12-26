@@ -57,6 +57,8 @@ public partial class AlifeUtility
         const int maxSegments = 4;
         TimeSpan idleTimeout = TimeSpan.FromSeconds(15);
         cancellationToken.ThrowIfCancellationRequested();
+        // 分段下载关闭未读完的响应流时，Android 仍可能读取网络，整个下载过程都要离开 UI 线程。
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         url = AlifeMirror.TransformUrl(url);
         string directory = Path.GetDirectoryName(Path.GetFullPath(savePath))!;
         Directory.CreateDirectory(directory);

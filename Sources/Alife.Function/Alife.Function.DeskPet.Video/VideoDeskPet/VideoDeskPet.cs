@@ -16,6 +16,7 @@ using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
 using Alife.Function.Speech;
+using Alife.Function.SystemEvent;
 using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.DeskPet;
@@ -26,6 +27,7 @@ public sealed class VideoDeskPetConfig
     public int Height { get; set; } = 192;
     public bool WalkWhenIdle { get; set; } = true;
     public int SoundVolume { get; set; } = 50;
+    public bool MuteWhenScreenOff { get; set; } = true;
     public bool EnableRecycleDrop { get; set; } = true;
     public bool AnimateFunctions { get; set; } = true;
     public bool NotifyAiOnInteraction { get; set; } = true;
@@ -155,6 +157,11 @@ public sealed partial class VideoDeskPet(
                     signals.Enqueue(new("eat", default, Stopwatch.GetTimestamp(), name, Icon: icon)));
 #endif
             await ready.Task.WaitAsync(TimeSpan.FromSeconds(15), token);
+            if (Configuration.MuteWhenScreenOff)
+            {
+                ScreenState.ScreenStateChanged += OnScreenStateChanged;
+                OnScreenStateChanged(ScreenState.IsScreenOn);
+            }
             VideoDeskPetPack.MouthStrip? mouth = pack.Mouth is { Amplitude: > 0 } ? pack.Mouth : null;
             await Send(new {
                 type = "pack", width = canvas.Width, height = canvas.Height, captionHeight = CaptionHeight, sidePadding, spriteHeight = dimensions.Height,
@@ -228,6 +235,7 @@ public sealed partial class VideoDeskPet(
 
     async Task CloseAsync()
     {
+        ScreenState.ScreenStateChanged -= OnScreenStateChanged;
         if (functionCaller is not null)
             functionCaller.HandlerTable.FunctionCompleted -= OnFunctionCompleted;
         if (activeSpeech is not null)
@@ -255,6 +263,9 @@ public sealed partial class VideoDeskPet(
             await view.DisposeAsync();
         }
     }
+
+    void OnScreenStateChanged(bool isOn) =>
+        _ = AlifeUtility.SafeInvokeAsync(() => Send(new { type = "muteEffects", muted = !isOn }));
 
     void OnAudioPlaying(SpeechContext context) => mouthSequence.Enqueue(context.Pcm);
     void OnAudioStopped() => mouthSequence.Enqueue([]);

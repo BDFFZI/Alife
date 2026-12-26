@@ -24,17 +24,19 @@ public partial class ComputerUseService
 {
     public partial async Task Screenshot(int delaySeconds, CancellationToken cancellationToken)
     {
+        RequireImageInput();
         await Task.Delay(Math.Clamp(delaySeconds, 0, 30) * 1000, cancellationToken);
         using SKBitmap screen = await CaptureScreenAsync(cancellationToken);
         Rectangle screenRect = new(0, 0, screen.Width, screen.Height);
         using SKBitmap view = ScreenAnnotation.Render(screen, screenRect, alifeApplication.GetCursorPosition());
         RecordScreenshot(new Size(view.Width, view.Height));
-        AlifeContentQueue.Add(new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
+        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
         ClearPendingReport();
     }
 
     public partial async Task Zoom(int x, int y, int width, int height, CancellationToken cancellationToken)
     {
+        RequireImageInput();
         Rectangle target = ToScreenRect(x, y, width, height);
         using SKBitmap screen = await CaptureScreenAsync(cancellationToken);
         Rectangle region = Rectangle.Intersect(target, new Rectangle(0, 0, screen.Width, screen.Height));
@@ -42,7 +44,7 @@ public partial class ComputerUseService
             throw new InvalidOperationException("要放大的区域太小或不在屏幕里");
         using SKBitmap view = ScreenAnnotation.Render(screen, region, alifeApplication.GetCursorPosition());
         interactor.Poke($"放大图 {view.Width}×{view.Height}，仅用于看清细节；操作坐标仍按最近一张全屏截图。");
-        AlifeContentQueue.Add(new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
+        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
         ClearPendingReport();
     }
 
@@ -291,9 +293,6 @@ public partial class ComputerUseService
     sealed record VisibleWindow(string Id, string Name, Rectangle Rect, bool Visible);
     sealed record InputWindow(string Name, Rectangle Rect, Rectangle TouchableRegion, double Alpha);
 
-    readonly object pendingReportLock = new();
-    bool hasPendingReport;
-
     Task ReportActionAsync(string caption)
     {
         lock (pendingReportLock)
@@ -304,20 +303,14 @@ public partial class ComputerUseService
 
     async Task FlushPendingReportAsync()
     {
-        bool report;
-        lock (pendingReportLock)
-        {
-            report = hasPendingReport;
-            hasPendingReport = false;
-        }
-        if (report == false)
+        if (ShouldCaptureAfterAction() == false)
             return;
 
         using SKBitmap screen = await CaptureAfterActionAsync();
         Rectangle screenRect = new(0, 0, screen.Width, screen.Height);
         using SKBitmap view = ScreenAnnotation.Render(screen, screenRect, alifeApplication.GetCursorPosition());
         RecordScreenshot(new Size(view.Width, view.Height));
-        AlifeContentQueue.Add(new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
+        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
     }
 
     void ClearPendingReport()

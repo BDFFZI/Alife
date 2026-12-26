@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.Speech;
+using Alife.Function.SystemEvent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -176,6 +177,11 @@ public partial class Live2DDeskPet(
             window = provider.GetRequiredService<PetWindow>();
             string wwwRoot = Path.Combine(pluginSystem.PluginContext.GetPluginDirectoryPath("Alife.Function.DeskPet.Live2D"), "Resources", "Live2DDeskPet");
             await window.CreateAsync(wwwRoot);
+            if (Configuration.MuteWhenScreenOff)
+            {
+                ScreenState.ScreenStateChanged += OnScreenStateChanged;
+                OnScreenStateChanged(ScreenState.IsScreenOn);
+            }
             ApplyRenderConfig();
 
             //加载模型
@@ -191,14 +197,18 @@ public partial class Live2DDeskPet(
         }
         catch
         {
+            ScreenState.ScreenStateChanged -= OnScreenStateChanged;
             await provider.DisposeAsync();
             throw;
         }
     }
     protected override async Task OnDestroy()
     {
+        ScreenState.ScreenStateChanged -= OnScreenStateChanged;
         await provider.DisposeAsync();
     }
+
+    void OnScreenStateChanged(bool isOn) => window.SendMessage("muteEffects", new { muted = !isOn });
 
     /// <summary>
     /// 构建桌宠组件依赖注入容器：注册窗口、桥、事件回调与全部 IPetModule。

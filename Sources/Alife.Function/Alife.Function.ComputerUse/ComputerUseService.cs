@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
+using Microsoft.SemanticKernel;
 
 namespace Alife.Function.ComputerUse;
 
@@ -66,6 +67,8 @@ public partial class ComputerUseService(
     [Description("尝试向焦点窗口输入文本（注意如果有多个输入框，注意先让目标输入框聚焦）")]
     public partial Task TypeText(string text, CancellationToken cancellationToken = default);
 
+    const string ImageInputDisabled = "当前语言模型未启用图片输入";
+
     sealed record WindowHit(string Name, Rectangle Rect, double Opacity, bool IsForeground);
 
     static string DescribeClickTarget(WindowHit? hit, string? foregroundName, string? focusAfterName)
@@ -99,6 +102,10 @@ public partial class ComputerUseService(
 
     Size? lastScreenshotSize;
     Size lastScreenshotScreen;
+    readonly object pendingReportLock = new();
+    bool hasPendingReport;
+
+    bool SupportsImageInput => ChatBot.LanguageModel?.SupportsMultimodal(typeof(ImageContent)) == true;
 
     protected override Task OnAwake()
     {
@@ -116,6 +123,27 @@ public partial class ComputerUseService(
         };
         functionCaller.RegisterHandler(xmlHandler, DocumentMode.Implicit, DestroyCancellationToken);
         return Task.CompletedTask;
+    }
+
+    void RequireImageInput()
+    {
+        if (SupportsImageInput == false)
+            throw new InvalidOperationException(ImageInputDisabled);
+    }
+
+    bool ShouldCaptureAfterAction()
+    {
+        lock (pendingReportLock)
+        {
+            if (hasPendingReport == false)
+                return false;
+            hasPendingReport = false;
+        }
+        if (SupportsImageInput)
+            return true;
+
+        interactor.Poke(ImageInputDisabled + "，本轮不返回截图。");
+        return false;
     }
 
     Point ToScreenPoint(int x, int y, string label)

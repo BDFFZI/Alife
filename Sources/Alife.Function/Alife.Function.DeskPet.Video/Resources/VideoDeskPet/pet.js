@@ -6,6 +6,7 @@
     const post = (type, data = {}) => window.alifeWindow?.postMessage({ type, ...data });
     const subtitleRhythm = [1, 2, 3, 2, 1, 2, 2, 1, 2, 3, 3, 2];
     let pack, current, currentAudio, lastVideoTime = 0, press = null;
+    let effectsMuted = false;
     let voiceLevel = 0, subtitleText = "", subtitleStart = 0;
 
     function drawMouth({ image, x, y, amplitude = 1 }) {
@@ -123,7 +124,7 @@
         }
         const video = current = document.createElement("video");
         video.loop = ["idle", "grabbed", "airborne", "shake", "move"].includes(key);
-        const audio = pack.volume > 0 && msg.sound !== false ? currentAudio = new Audio() : null;
+        const audio = !effectsMuted && pack.volume > 0 && msg.sound !== false ? currentAudio = new Audio() : null;
         let audioReady;
         if (audio) {
             audio.loop = video.loop;
@@ -163,7 +164,7 @@
                 await icon.decode();
                 if (current !== video) return;
             }
-            let audioActive = audio !== null && audio.error == null &&
+            let audioActive = audio !== null && !audio.muted && audio.error == null &&
                 audio.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
             if (audio && audioActive == false) {
                 if (currentAudio === audio) currentAudio = null;
@@ -436,6 +437,10 @@
         }
         if (!msg || typeof msg.type !== "string") return;
         if (msg.type === "pack") void initialize(msg);
+        else if (msg.type === "muteEffects") {
+            effectsMuted = msg.muted;
+            if (effectsMuted && currentAudio) currentAudio.muted = true;
+        }
         else if (msg.type === "check") void checkPerformance(msg);
         else if (msg.type === "mouth") voiceLevel = msg.level;
         else if (msg.type === "play") void play(msg);

@@ -5,14 +5,13 @@ using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
-using Alife.Function.Vision;
 using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace Alife.Function.SystemEvent;
 
 [Module(
     "系统事件",
-    "让AI可以获取到各种系统事件的提醒，包括用户在场状态、操作频率、周期唤醒和阶梯式定时唤醒。",
+    "向 AI 推送屏幕状态变化、频繁操作、周期唤醒和阶梯式定时唤醒等事件。",
     defaultCategory: "Alife 官方/基础能力",
     LaunchOrder = 100, //期望在末尾创建，以便获得栈顶事件顺序来发送启动关闭提醒
     EditorUI = typeof(SystemEventServiceUI))]
@@ -20,8 +19,7 @@ public class SystemEventService(
     IAlifeApplication alifeApplication,
     XmlFunctionCaller functionService,
     ILanguageModel languageModel,
-    Interactor<SystemEventService> interactor,
-    VisionService? visionService = null) :
+    Interactor<SystemEventService> interactor) :
     ChatBehaviour,
     IConfigurable<SystemEventServiceConfig>,
     ISystemEventService
@@ -42,8 +40,7 @@ public class SystemEventService(
         ? DateTime.Now.AddSeconds(scheduledNextTime - scheduledDeltaTime)
         : DateTime.MaxValue;
     public int CurrentScheduledCount => currentScheduledCount;
-    public bool IsUserPresent => isUserPresent;
-    public DateTime LastActivityTime => lastActivityTime.ToLocalTime();
+    public bool IsUserPresent { get; private set; }
     public DateTime? NextActiveWakeTime => Configuration.EnableActiveWakeEvent && nextActiveWakeTime != default
         ? nextActiveWakeTime.ToLocalTime()
         : null;
@@ -64,8 +61,8 @@ public class SystemEventService(
     float scheduledDeltaTime;
     float scheduledNextTime;
 
-    bool isUserPresent = true;
-    DateTime lastActivityTime;
+    DateTime? awaySince;
+    bool awayReported;
     DateTime lastCursorSampleTime;
     Point lastCursor;
     DateTime nextActiveWakeTime;
@@ -83,15 +80,16 @@ public class SystemEventService(
         interactor.Prompt(configuration.SystemEventPrompt);
         ChatBot.ChatFinished += OnChatFinished;
 
-        lastCursor = alifeApplication.GetCursorPosition();
-        lastCursorSampleTime = DateTime.UtcNow;
-        lastActivityTime = lastCursorSampleTime;
-        operationWindowStart = lastCursorSampleTime;
+        DateTime now = DateTime.UtcNow;
+        UpdatePresence(now);
+        if (Configuration.EnableLargeOperationEvent)
+        {
+            lastCursor = alifeApplication.GetCursorPosition();
+            lastCursorSampleTime = operationWindowStart = now;
+        }
 
         if (Configuration.EnableLifecycleEvent)
         {
-            OccupationMarker occupationMarker = languageModel.GetThinkingRequester().Rent("程序启动");
-
             string message = ChatBot.ChatHistory.All(content => content.Role != AuthorRole.Assistant)
                 ? """
                                      角色已激活：
@@ -99,7 +97,10 @@ public class SystemEventService(
                                      此外最重要的一件事，就是现在用上你丰富的能力，先向用户华丽的打个招呼吧！
                                      """
                 : $"程序已重启。{Configuration.StartPrompt}";
-            _ = EmitEventAsync(message, chat: true, occupationMarker, isLifecycleEvent: true);
+            _ = AlifeUtility.SafeInvokeAsync(async () => {
+                using OccupationMarker marker = languageModel.GetThinkingRequester().Rent("程序启动");
+                await interactor.ChatAsync(message);
+            });
         }
 
         return Task.CompletedTask;
@@ -110,7 +111,7 @@ public class SystemEventService(
         ChatBot.ChatFinished -= OnChatFinished;
 
         if (Configuration.EnableLifecycleEvent)
-            await EmitEventAsync($"程序关闭中。{Configuration.DestroyPrompt}", chat: true, isLifecycleEvent: true);
+            await interactor.ChatAsync($"程序关闭中。{Configuration.DestroyPrompt}");
     }
 
     protected override Task OnUpdate()
@@ -134,7 +135,7 @@ public class SystemEventService(
                 if (currentScheduledCount >= Configuration.ScheduledWakeIntervalMaxPowerCount)
                     message += "\n自动计划唤醒已达最大间隔时间，请与用户进行任意聊天，从而重新活跃。";
 
-                _ = EmitEventAsync(message);
+                interactor.Poke(message);
                 currentScheduledCount = Math.Min(currentScheduledCount + 1, Configuration.ScheduledWakeIntervalMaxPowerCount);
             }
 
@@ -144,44 +145,50 @@ public class SystemEventService(
         void UpdateUserEvents()
         {
             DateTime now = DateTime.UtcNow;
-
-            bool moved = false;
-            double speed = 0;
-            double distance = 0;
-            int deltaX = 0;
-            int deltaY = 0;
-            if (now - lastCursorSampleTime >= TimeSpan.FromMilliseconds(100))
+            UpdatePresence(now);
+            if (IsUserPresent == false)
             {
-                Point cursor = alifeApplication.GetCursorPosition();
-                deltaX = cursor.X - lastCursor.X;
-                deltaY = cursor.Y - lastCursor.Y;
-                double elapsed = (now - lastCursorSampleTime).TotalSeconds;
-                moved = deltaX != 0 || deltaY != 0;
-                distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
-                speed = distance / elapsed;
-                lastCursor = cursor;
-                lastCursorSampleTime = now;
-                if (moved)
-                    lastActivityTime = now;
-            }
-
-            bool isPresent = (now - lastActivityTime) < TimeSpan.FromSeconds(Configuration.AwayThresholdSeconds);
-            if (isPresent != isUserPresent)
-            {
-                isUserPresent = isPresent;
-                if (Configuration.EnablePresenceEvent)
-                    _ = EmitEventAsync(isPresent ? Configuration.BackPrompt.Trim() : Configuration.AwayPrompt.Trim());
+                nextActiveWakeTime = default;
+                return;
             }
 
             if (Configuration.EnableLargeOperationEvent)
+                UpdateLargeOperation();
+
+            if (Configuration.EnableActiveWakeEvent == false)
+                return;
+
+            if (now < nextActiveWakeTime)
+                return;
+
+            if (nextActiveWakeTime != default)
+                interactor.Poke(Configuration.ActiveWakePrompt.Trim());
+
+            int offset = Configuration.ActiveWakeRandomOffsetSeconds;
+            int interval = Configuration.ActiveWakeIntervalSeconds + Random.Shared.Next(-offset, offset + 1);
+            nextActiveWakeTime = now.AddSeconds(Math.Max(1, interval));
+
+            void UpdateLargeOperation()
             {
+                if (now - lastCursorSampleTime < TimeSpan.FromMilliseconds(100))
+                    return;
+
+                Point cursor = alifeApplication.GetCursorPosition();
+                int deltaX = cursor.X - lastCursor.X;
+                int deltaY = cursor.Y - lastCursor.Y;
+                double elapsed = (now - lastCursorSampleTime).TotalSeconds;
+                double distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
+                double speed = distance / elapsed;
+                lastCursor = cursor;
+                lastCursorSampleTime = now;
+
                 if (now - operationWindowStart >= TimeSpan.FromSeconds(Configuration.LargeOperationWindowSeconds))
                 {
                     operationWindowStart = now;
                     operationReversalCount = 0;
                 }
 
-                if (moved && speed >= Configuration.LargeOperationMinimumSpeed)
+                if (distance > 0 && speed >= Configuration.LargeOperationMinimumSpeed)
                 {
                     if (consecutiveFastSamples >= 1)
                     {
@@ -201,86 +208,32 @@ public class SystemEventService(
                     consecutiveFastSamples = 0;
                 }
 
-                if (isPresent && operationReversalCount >= Configuration.LargeOperationReversalCount && now >= nextOperationNotifyTime)
+                if (operationReversalCount >= Configuration.LargeOperationReversalCount && now >= nextOperationNotifyTime)
                 {
                     operationWindowStart = now;
                     operationReversalCount = 0;
                     nextOperationNotifyTime = now.AddSeconds(Configuration.LargeOperationCooldownSeconds);
-                    _ = EmitEventAsync(Configuration.LargeOperationPrompt.Trim());
+                    interactor.Poke(Configuration.LargeOperationPrompt.Trim());
                 }
-            }
-
-            if (Configuration.EnableActiveWakeEvent == false)
-                return;
-
-            if (isPresent == false)
-            {
-                nextActiveWakeTime = default;
-                return;
-            }
-
-            if (nextActiveWakeTime == default)
-            {
-                nextActiveWakeTime = now.AddSeconds(NextActiveWakeInterval());
-                return;
-            }
-
-            if (now < nextActiveWakeTime)
-                return;
-
-            nextActiveWakeTime = now.AddSeconds(NextActiveWakeInterval());
-            _ = EmitEventAsync(Configuration.ActiveWakePrompt.Trim());
-
-            int NextActiveWakeInterval()
-            {
-                int offset = Configuration.ActiveWakeRandomOffsetSeconds;
-                return Math.Max(1, Configuration.ActiveWakeIntervalSeconds + Random.Shared.Next(-offset, offset + 1));
             }
         }
     }
 
-    async Task EmitEventAsync(string message, bool chat = false, OccupationMarker? occupationMarker = null, bool isLifecycleEvent = false)
+    void UpdatePresence(DateTime now)
     {
-        try
-        {
-            if (DestroyCancellationToken.IsCancellationRequested)
-                return;
+        IsUserPresent = ScreenState.IsScreenOn && ScreenState.IsUnlocked;
+        if (IsUserPresent || Configuration.EnablePresenceEvent == false)
+            awaySince = null;
+        else
+            awaySince ??= now;
 
-            if (isLifecycleEvent == false && Configuration.EnableScreenVision && visionService != null)
-            {
-                try
-                {
-                    await visionService.AnalyseWindowImage(-1, "");
-                }
-                catch (OperationCanceledException) when (DestroyCancellationToken.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception e)
-                {
-                    AlifeLog.LogError(e);
-                }
-            }
+        bool away = awaySince is DateTime start && (awayReported || now - start >= TimeSpan.FromSeconds(Configuration.AwayThresholdSeconds));
+        if (away == awayReported)
+            return;
 
-            if (DestroyCancellationToken.IsCancellationRequested)
-                return;
-
-            if (chat)
-                await interactor.ChatAsync(message);
-            else
-                interactor.Poke(message);
-        }
-        catch (OperationCanceledException) when (DestroyCancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception e)
-        {
-            AlifeLog.LogError(e);
-        }
-        finally
-        {
-            occupationMarker?.Dispose();
-        }
+        awayReported = away;
+        if (Configuration.EnablePresenceEvent)
+            interactor.Poke(away ? Configuration.AwayPrompt.Trim() : Configuration.BackPrompt.Trim());
     }
 
     void OnChatFinished(ChatContext obj)

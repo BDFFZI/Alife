@@ -1,8 +1,8 @@
 {
-  "Version": "5.1.0",
+  "Version": "5.1.1",
   "Dependencies": {
     "Alife.Function.FunctionCaller": "",
     "Alife.Function.Vision": "",
-    "Alife.Function.Language.OpenAI": ""
+    "Alife.Function.Language.OpenAI": ">=5.0.3"
   }
 }

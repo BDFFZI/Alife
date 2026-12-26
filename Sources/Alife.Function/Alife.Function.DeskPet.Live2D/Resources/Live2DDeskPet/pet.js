@@ -125,6 +125,12 @@ function updateVisibility() {
 }
 document.addEventListener('visibilitychange', updateVisibility);
 
+messageBus.on('muteEffects', function(msg) {
+    PIXI.live2d.config.sound = !msg.muted;
+    const audio = model?.internalModel.motionManager.currentAudio;
+    if (msg.muted && audio) audio.muted = true;
+});
+
 messageBus.on('render_config', function(msg) {
     var frameRate = Number(msg.maxFrameRate);
     if (frameRate > 0) maxFrameRate = frameRate;
