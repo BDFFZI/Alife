@@ -16,14 +16,6 @@ namespace Alife.Function.Auditory;
 
 public static partial class AudioRecording
 {
-    internal static partial void SetPlaybackReference(float[] pcm)
-    {
-    }
-
-    internal static partial void ClearPlaybackReference()
-    {
-    }
-
     /// <summary>跨平台录音器的 Windows 实现：AudioGraph 采集麦克风（系统语音处理含 AEC），NAudio 采集扬声器回环。</summary>
     sealed partial class AudioStream
     {
@@ -42,7 +34,7 @@ public static partial class AudioRecording
             cancellationToken.ThrowIfCancellationRequested();
 
             if (isRecording)
-                throw new InvalidOperationException("录音器已在运行，请先调用 Stop()");
+                throw new InvalidOperationException("录音器已在运行");
 
             if (source == RecordingSource.Microphone)
             {
@@ -130,7 +122,7 @@ public static partial class AudioRecording
             }
         }
 
-        internal partial void Stop()
+        private partial Task StopAsync()
         {
             IWaveIn? currentSampler;
             AudioGraph? currentGraph;
@@ -139,7 +131,7 @@ public static partial class AudioRecording
             lock (syncRoot)
             {
                 if (isRecording == false && sampler == null && graph == null)
-                    return;
+                    return Task.CompletedTask;
 
                 currentSampler = sampler;
                 currentGraph = graph;
@@ -171,6 +163,7 @@ public static partial class AudioRecording
             currentOutput?.Dispose();
             currentInput?.Dispose();
             currentGraph?.Dispose();
+            return Task.CompletedTask;
         }
 
         unsafe void OnQuantumStarted(AudioGraph sender, object args)
@@ -222,7 +215,7 @@ public static partial class AudioRecording
         void OnUnrecoverableErrorOccurred(AudioGraph sender, AudioGraphUnrecoverableErrorOccurredEventArgs args)
         {
             AlifeLog.LogError(new InvalidOperationException($"AudioGraph 不可恢复错误：{args.Error}"));
-            _ = Task.Run(Stop);
+            _ = Task.Run(StopAsync);
         }
 
         void OnDataAvailable(object? sender, WaveInEventArgs e)

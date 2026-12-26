@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Foundation;
@@ -27,10 +28,6 @@ public static partial class AudioRecording
     public static Task EnsureMicrophoneAvailableAsync(CancellationToken cancellationToken = default)
         => MicrophoneStream.EnsureAvailableAsync(cancellationToken);
 
-    internal static partial void SetPlaybackReference(float[] pcm);
-
-    internal static partial void ClearPlaybackReference();
-
     sealed partial class AudioStream
     {
         public AudioStream(RecordingSource source)
@@ -47,11 +44,9 @@ public static partial class AudioRecording
             lock (gate)
             {
                 handlers += handler;
-                subscriberCount++;
+                if (++subscriberCount == 1 || pendingApply == null || pendingApply.IsCompleted)
+                    pendingApply = Task.Run(ApplyAsync);
             }
-            Task apply = Task.Run(ApplyAsync);
-            lock (gate)
-                pendingApply = apply;
         }
 
         public void Remove(Action<float[], int>? handler)
@@ -59,7 +54,6 @@ public static partial class AudioRecording
             if (handler == null)
                 return;
 
-            bool stop;
             lock (gate)
             {
                 if (handlers == null)
@@ -70,24 +64,29 @@ public static partial class AudioRecording
                     return;
 
                 handlers = next;
-                stop = --subscriberCount == 0;
-            }
-
-            if (stop)
-            {
-                Task apply = Task.Run(ApplyAsync);
-                lock (gate)
-                    pendingApply = apply;
+                if (--subscriberCount == 0)
+                    pendingApply = Task.Run(ApplyAsync);
             }
         }
 
         public async Task EnsureAvailableAsync(CancellationToken cancellationToken)
         {
-            Task? pending;
+            Task<Exception?>? pending;
             lock (gate)
                 pending = pendingApply;
             if (pending != null)
-                await pending.WaitAsync(cancellationToken);
+            {
+                Exception? error = await pending.WaitAsync(cancellationToken);
+                if (error != null)
+                {
+                    lock (gate)
+                    {
+                        if (pendingApply == pending)
+                            pendingApply = null;
+                    }
+                    ExceptionDispatchInfo.Throw(error);
+                }
+            }
 
             if (IsRecording)
                 return;
@@ -118,14 +117,14 @@ public static partial class AudioRecording
         readonly SemaphoreSlim operationGate = new(1, 1);
         Action<float[], int>? handlers;
         int subscriberCount;
-        Task? pendingApply;
+        Task<Exception?>? pendingApply;
 
         /// <summary>一帧 16kHz 单声道 float 波形。缓冲会被复用，仅处理前 length 个采样。</summary>
         event Action<float[], int>? WaveformReady;
         volatile bool isRecording;
         bool IsRecording => isRecording;
 
-        async Task ApplyAsync()
+        async Task<Exception?> ApplyAsync()
         {
             await operationGate.WaitAsync();
             try
@@ -141,12 +140,14 @@ public static partial class AudioRecording
                 }
                 else if (IsRecording)
                 {
-                    Stop();
+                    await StopAsync();
                 }
+                return null;
             }
             catch (Exception ex)
             {
                 AlifeLog.LogError(ex);
+                return ex;
             }
             finally
             {
@@ -179,7 +180,7 @@ public static partial class AudioRecording
         /// <summary>开始录音。</summary>
         /// <param name="cancellationToken">取消启动（主要供 Android 权限流程使用）。</param>
         private partial Task StartAsync(CancellationToken cancellationToken = default);
-        internal partial void Stop();
+        private partial Task StopAsync();
     }
 
     static readonly AudioStream SystemStream = new(RecordingSource.System);

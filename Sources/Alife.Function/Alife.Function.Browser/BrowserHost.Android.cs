@@ -8,6 +8,9 @@ using Alife.Client;
 using System.Drawing;
 using Alife.Foundation;
 using Alife.Framework;
+using Android.Content;
+using Android.Runtime;
+using Android.Views;
 
 namespace Alife.Function.Browser;
 
@@ -15,17 +18,13 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
 {
     public async Task WaitToLoadedAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        const int toolbarHeight = 56;
-        Size screen = alifeApplication.GetScreenSize();
-        float dpi = alifeApplication.GetDpiScale();
-        int width = (int)(screen.Width / dpi);
-        int siteWidth = Math.Min(480, width);
-        int siteHeight = Math.Min(640, (int)(screen.Height / dpi) - toolbarHeight);
+        screen = alifeApplication.GetScreenSize();
+        (Rectangle toolbar, Rectangle site) = GetWindowBounds();
         siteWindow = await alifeApplication.CreateWindowAsync(new AlifeWindowOptions {
             Title = "Alife Browser",
             UserAgent = BrowserHostFactory.DesktopUserAgent,
             Url = "about:blank",
-            Bounds = new Rectangle((width - siteWidth) / 2, toolbarHeight, siteWidth, siteHeight),
+            Bounds = site,
         });
         await siteWindow.Launch();
         await siteWindow.HideAsync();
@@ -36,7 +35,7 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
         toolbarWindow = await alifeApplication.CreateWindowAsync(new AlifeWindowOptions {
             Title = "Alife Browser Toolbar",
             Url = new Uri(toolbarPath).AbsoluteUri,
-            Bounds = new Rectangle(0, 0, width, toolbarHeight),
+            Bounds = toolbar,
             TopMost = true,
             Resizable = false,
         });
@@ -49,7 +48,6 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
 
     public async Task<NavigateResult> NavigateAsync(string url, CancellationToken cancellationToken)
     {
-        await ShowWindowsAsync();
         await NavigateSiteAsync(url);
         await WaitForDocumentReadyAsync(cancellationToken);
         return new NavigateResult { Success = true, StatusCode = 0 };
@@ -89,6 +87,38 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
             await siteWindow.DisposeAsync();
     }
 
+    Size screen;
+
+    (Rectangle Toolbar, Rectangle Site) GetWindowBounds()
+    {
+        Context context = Android.App.Application.Context;
+        int statusBarHeight;
+        if (OperatingSystem.IsAndroidVersionAtLeast(30)) {
+            IWindowManager manager = context.GetSystemService(Context.WindowService)!.JavaCast<IWindowManager>();
+            statusBarHeight = manager.MaximumWindowMetrics.WindowInsets
+                .GetInsetsIgnoringVisibility(WindowInsets.Type.StatusBars() | WindowInsets.Type.DisplayCutout()).Top;
+        } else {
+            Android.Content.Res.Resources resources = context.Resources!;
+            statusBarHeight = resources.GetDimensionPixelSize(resources.GetIdentifier("status_bar_height", "dimen", "android"));
+        }
+        float dpi = alifeApplication.GetDpiScale();
+        int width = (int)(screen.Width / dpi);
+        Rectangle toolbar = new(0, (int)Math.Ceiling(statusBarHeight / dpi), width, 56);
+        int siteWidth = Math.Min(480, width);
+        int siteHeight = Math.Min(640, (int)(screen.Height / dpi) - toolbar.Bottom);
+        return (toolbar, new Rectangle((width - siteWidth) / 2, toolbar.Bottom, siteWidth, siteHeight));
+    }
+
+    async Task UpdateScreenSizeAsync()
+    {
+        Size current = alifeApplication.GetScreenSize();
+        if (current == screen) return;
+        screen = current;
+        (Rectangle toolbar, Rectangle site) = GetWindowBounds();
+        await toolbarWindow!.SetBoundsAsync(toolbar);
+        await siteWindow!.SetBoundsAsync(site);
+    }
+
     async void OnToolbarMessage(string json)
     {
         try {
@@ -124,6 +154,7 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
                 await HideWindowsAsync();
                 break;
             case "request_url" when windowVisible:
+                await UpdateScreenSizeAsync();
                 await PushHrefAsync();
                 break;
         }
@@ -131,6 +162,7 @@ sealed class AndroidBrowserHost(IAlifeApplication alifeApplication, PluginSystem
 
     async Task ShowWindowsAsync()
     {
+        await UpdateScreenSizeAsync();
         await siteWindow!.ShowAsync();
         await toolbarWindow!.ShowAsync();
         windowVisible = true;

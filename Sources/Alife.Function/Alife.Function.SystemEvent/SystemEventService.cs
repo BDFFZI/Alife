@@ -68,9 +68,7 @@ public class SystemEventService(
     DateTime nextActiveWakeTime;
     DateTime nextOperationNotifyTime;
     DateTime operationWindowStart;
-    DateTime lastMoveTime;
     int operationReversalCount;
-    int consecutiveFastSamples;
     int lastMoveDeltaX;
     int lastMoveDeltaY;
     double lastMoveDistance;
@@ -85,7 +83,7 @@ public class SystemEventService(
         if (Configuration.EnableLargeOperationEvent)
         {
             lastCursor = alifeApplication.GetCursorPosition();
-            lastCursorSampleTime = operationWindowStart = now;
+            lastCursorSampleTime = now;
         }
 
         if (Configuration.EnableLifecycleEvent)
@@ -182,32 +180,28 @@ public class SystemEventService(
                 lastCursor = cursor;
                 lastCursorSampleTime = now;
 
-                if (now - operationWindowStart >= TimeSpan.FromSeconds(Configuration.LargeOperationWindowSeconds))
+                const int MinimumMovePixels = 200;
+                if (elapsed >= 0.5 || distance < MinimumMovePixels || speed < Configuration.LargeOperationMinimumSpeed)
+                {
+                    lastMoveDistance = 0;
+                    operationReversalCount = 0;
+                    return;
+                }
+
+                double dot = lastMoveDeltaX * deltaX + lastMoveDeltaY * deltaY;
+                bool reversed = lastMoveDistance > 0 && dot < ReversalCosine * lastMoveDistance * distance;
+                lastMoveDeltaX = deltaX;
+                lastMoveDeltaY = deltaY;
+                lastMoveDistance = distance;
+
+                if (reversed == false || now - operationWindowStart >= TimeSpan.FromSeconds(Configuration.LargeOperationWindowSeconds))
                 {
                     operationWindowStart = now;
                     operationReversalCount = 0;
+                    return;
                 }
 
-                if (distance > 0 && speed >= Configuration.LargeOperationMinimumSpeed)
-                {
-                    if (consecutiveFastSamples >= 1)
-                    {
-                        double dot = lastMoveDeltaX * deltaX + lastMoveDeltaY * deltaY;
-                        if (now - lastMoveTime < TimeSpan.FromSeconds(0.5) && dot < ReversalCosine * lastMoveDistance * distance)
-                            operationReversalCount++;
-                    }
-
-                    consecutiveFastSamples++;
-                    lastMoveDeltaX = deltaX;
-                    lastMoveDeltaY = deltaY;
-                    lastMoveDistance = distance;
-                    lastMoveTime = now;
-                }
-                else
-                {
-                    consecutiveFastSamples = 0;
-                }
-
+                operationReversalCount++;
                 if (operationReversalCount >= Configuration.LargeOperationReversalCount && now >= nextOperationNotifyTime)
                 {
                     operationWindowStart = now;

@@ -159,7 +159,7 @@ public class BrowserEngine : IAsyncDisposable
                           })();
                           """;
 
-        return await RunWebsiteJsAsync(jsCode, cancellationToken);
+        return await ExecuteScriptAsync(jsCode, cancellationToken);
     }
     public Task<string> GetElementInfoAsync(int id, CancellationToken cancellationToken = default)
     {
@@ -169,7 +169,7 @@ public class BrowserEngine : IAsyncDisposable
                               return el ? el.outerHTML : '[元素不存在]';
                           })();
                           """;
-        return RunWebsiteJsAsync(jsCode, cancellationToken);
+        return ExecuteScriptAsync(jsCode, cancellationToken);
     }
     public async Task<string> RunWebsiteJsAsync(string code, CancellationToken cancellationToken = default)
     {
@@ -221,11 +221,17 @@ public class BrowserEngine : IAsyncDisposable
                        }
                    })();
                    """;
-        JsExecutionResult result = await host.ExecuteScriptAsync(wrapperScript, cancellationToken);
-        return result.Success ? $"[Success] Return:\n{result.Value}" : $"[Error]\n{result.Error}";
+        return await ExecuteScriptAsync(wrapperScript, cancellationToken);
     }
+
+    public ValueTask DisposeAsync() => host.DisposeAsync();
 
     readonly IBrowserHost host;
 
-    public ValueTask DisposeAsync() => host.DisposeAsync();
+    // 内置脚本直接交给 WebView 执行，避免网页的 CSP 禁止 eval 时无法读取内容。
+    async Task<string> ExecuteScriptAsync(string script, CancellationToken cancellationToken)
+    {
+        JsExecutionResult result = await host.ExecuteScriptAsync(script, cancellationToken);
+        return result.Success ? $"[Success] Return:\n{result.Value}" : $"[Error]\n{result.Error}";
+    }
 }

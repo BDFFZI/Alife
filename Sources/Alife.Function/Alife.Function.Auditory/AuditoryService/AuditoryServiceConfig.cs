@@ -14,7 +14,7 @@ public class AuditoryServiceConfig
 
     [DisplayName("AI 不活跃自动关闭（秒）")]
     [Description("AI 连续不活跃达到该时长后自动关闭麦克风识别；0 表示不自动关闭。")]
-    public double MicrophoneIdleTimeoutSeconds { get; set; } = 60;
+    public double MicrophoneIdleTimeoutSeconds { get; set; } = 180;
 
     [DisplayName("推送间隔（秒）")]
     [Description("系统声音识别结果合并推送给 AI 的基础间隔。")]
