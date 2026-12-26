@@ -17,7 +17,7 @@ public static class AlifeContentUtility
     public static XmlFunction BuildXmlFunction(
         string name,
         Func<string, KernelContent> fileToContent,
-        ChatBot chatBot, bool allowPersistent)
+        ChatBot chatBot, Func<bool> allowPersistent)
     {
         return BuildXmlFunction(
             name,
@@ -28,17 +28,24 @@ public static class AlifeContentUtility
             ],
             async (context, _) => {
                 bool persistent = IsPersistentRequested(context);
-                if (persistent && allowPersistent == false)
+                if (persistent && !allowPersistent())
                     throw new Exception("persistent模式未授权，无法使用。");
 
                 string pathOrUrl = context.Parameters["pathOrUrl"];
                 bool isUrl = IsUrl(pathOrUrl);
                 string path = isUrl ? await UrlToPath(pathOrUrl) : pathOrUrl;
-                KernelContent content = fileToContent(path);
-                if (isUrl) //url被转换为了本地临时路径，然后数据又加载到KC中，所以临时文件可以删除
-                    File.Delete(path);
+                KernelContent content;
+                try
+                {
+                    content = fileToContent(path);
+                }
+                finally
+                {
+                    if (isUrl)
+                        File.Delete(path);
+                }
 
-                AlifeContentQueue.Add(content, !persistent);
+                AlifeContentQueue.Add(chatBot, content, !persistent);
             });
 
         static bool IsPersistentRequested(XmlContext context)

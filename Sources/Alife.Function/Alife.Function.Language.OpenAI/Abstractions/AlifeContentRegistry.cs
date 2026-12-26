@@ -33,24 +33,22 @@ public static class AlifeContentRegistry
     /// <summary>把各内容类型暴露的 AI 上传函数汇总注册到一个 XmlHandler。</summary>
     public static XmlHandler? BuildHandler(ChatBot chatBot,
         HashSet<string> enabledContentTypes,
-        HashSet<string> enabledPersistentContentTypes)
+        Func<string, bool> allowPersistent)
     {
         List<XmlFunction> functions = new List<XmlFunction>();
 
         foreach (AlifeContentRegistrar type in Handlers)
         {
-            if (type.SwitchId == null) //不可开关，永远生效
+            if (type.SwitchId is not string switchId) //不可开关，永远生效
             {
-                XmlFunction[] function = type.AttachedFunction(chatBot, true);
+                XmlFunction[] function = type.AttachedFunction(chatBot, () => true);
                 functions.AddRange(function);
             }
             else
             {
-                if (enabledContentTypes.Contains(type.SwitchId) == false)
+                if (enabledContentTypes.Contains(switchId) == false)
                     continue;
-
-                bool allowPersistent = enabledPersistentContentTypes.Contains(type.SwitchId);
-                XmlFunction[] function = type.AttachedFunction(chatBot, allowPersistent);
+                XmlFunction[] function = type.AttachedFunction(chatBot, () => allowPersistent(switchId));
                 functions.AddRange(function);
             }
         }

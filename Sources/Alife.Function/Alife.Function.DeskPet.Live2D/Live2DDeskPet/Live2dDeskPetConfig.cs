@@ -6,6 +6,7 @@ public record Live2DDeskPetConfig
 
     /// <summary>说话口型开关，默认打开。</summary>
     public bool MouthEnabled { get; set; } = true;
+    public bool MuteWhenScreenOff { get; set; } = true;
 
     /// <summary>画布分辨率相对窗口尺寸的倍数。</summary>
 #if ANDROID

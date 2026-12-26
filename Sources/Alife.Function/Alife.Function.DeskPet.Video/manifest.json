@@ -1,8 +1,9 @@
 {
-  "Version": "5.1.0",
+  "Version": "5.1.1",
   "RequiresUI": true,
   "Dependencies": {
     "Alife.Function.DeskPet": ">=5.4.0",
-    "Alife.Function.Speech": ">=5.2.0"
+    "Alife.Function.Speech": ">=5.2.0",
+    "Alife.Function.SystemEvent": ">=5.3.2"
   }
 }

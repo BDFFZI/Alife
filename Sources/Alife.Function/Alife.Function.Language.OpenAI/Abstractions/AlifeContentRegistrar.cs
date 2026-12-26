@@ -34,7 +34,7 @@ public abstract class AlifeContentRegistrar
     public abstract JsonObject SerializeContent(KernelContent content);
 
     /// <summary>提供的额外的函数，用于让 AI 自主上传多模态内容</summary>
-    public virtual XmlFunction[] AttachedFunction(ChatBot chatBot, bool allowPersistent)
+    public virtual XmlFunction[] AttachedFunction(ChatBot chatBot, Func<bool> allowPersistent)
     {
         return [];
     }

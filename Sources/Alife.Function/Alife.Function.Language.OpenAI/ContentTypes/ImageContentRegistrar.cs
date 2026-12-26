@@ -37,9 +37,9 @@ public sealed class ImageContentRegistrar : AlifeContentRegistrar
         }
     }
 
-    public override XmlFunction[] AttachedFunction(ChatBot chatBot, bool allowPersistent)
+    public override XmlFunction[] AttachedFunction(ChatBot chatBot, Func<bool> allowPersistent)
     {
-        return [AlifeContentUtility.BuildXmlFunction("LoadImage", ImageFileToContentAsync, chatBot, true)];
+        return [AlifeContentUtility.BuildXmlFunction("LoadImage", ImageFileToContentAsync, chatBot, allowPersistent)];
     }
 
     static KernelContent ImageFileToContentAsync(string file)

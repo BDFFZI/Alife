@@ -15,6 +15,8 @@ public interface ILanguageModel
     {
         return DefaultThinkingRequester;
     }
+    public bool SupportsMultimodal(Type contentType) => false;
+
     public Task<ChatResult> ChatStreamingAsync(
         ChatHistoryAgentThread chatHistoryAgentThread,
         Action<string>? textReceived = null,

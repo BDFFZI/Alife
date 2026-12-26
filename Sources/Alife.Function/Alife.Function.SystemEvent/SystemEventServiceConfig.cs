@@ -14,9 +14,6 @@ public class SystemEventServiceConfig
         但也注意分清时间和场合，选择合适的活动方式，例如根据用户在看或近期记录主动引入话题、用户在外时使用远程通讯联系。";
         """;
 
-    // 事件附带屏幕识别
-    public bool EnableScreenVision { get; set; } = true;
-
     // 活动开关事件
 
     public bool EnableLifecycleEvent { get; set; } = true;
@@ -36,11 +33,11 @@ public class SystemEventServiceConfig
     // 用户离开返回事件
 
     public bool EnablePresenceEvent { get; set; } = true;
-    public int AwayThresholdSeconds { get; set; } = 120;
+    public int AwayThresholdSeconds { get; set; } = 15;
     public string AwayPrompt { get; set; } =
-        "用户已经一段时间没有操作设备了。请执行【日常行动建议】";
+        "设备已息屏或锁屏。请执行【日常行动建议】";
     public string BackPrompt { get; set; } =
-        "用户重新开始操作设备了。请执行【日常行动建议】";
+        "设备已亮屏且解锁。请执行【日常行动建议】";
 
     // 操作频繁事件
 
@@ -58,5 +55,5 @@ public class SystemEventServiceConfig
     public int ActiveWakeIntervalSeconds { get; set; } = 1200;
     public int ActiveWakeRandomOffsetSeconds { get; set; } = 300;
     public string ActiveWakePrompt { get; set; } =
-        "用户目前在设备前，额外的定时唤醒时间到了。请执行【日常行动建议】";
+        "设备当前亮屏且未锁屏，额外的定时唤醒时间到了。请执行【日常行动建议】";
 }

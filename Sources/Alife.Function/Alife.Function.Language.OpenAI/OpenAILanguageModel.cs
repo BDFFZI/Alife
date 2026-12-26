@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -34,7 +35,29 @@ public class OpenAILanguageModel(
 {
     public event Action<TokenUsageContext>? TokenUsed;
 
-    public OpenAILanguageModelConfig Configuration { get; set; } = null!;
+    sealed record EffectiveConfiguration(OpenAILanguageModelConfig Source, string Endpoint, string ApiKey, string ModelId);
+    EffectiveConfiguration effectiveConfiguration = null!;
+
+    public OpenAILanguageModelConfig Configuration
+    {
+        get => effectiveConfiguration.Source;
+        set => effectiveConfiguration = new(
+            value,
+            ResolveProperty(value.endpoint, "endpoint"),
+            ResolveProperty(value.apiKey, "apiKey"),
+            ResolveProperty(value.modelId, "modelId"));
+    }
+
+    string ResolveProperty(string value, string key) =>
+        string.IsNullOrWhiteSpace(value) ? storageSystem.GetProperty(key, string.Empty) ?? string.Empty : value;
+
+    public bool SupportsMultimodal(Type contentType)
+    {
+        return AlifeContentRegistry.Handlers.Any(handler =>
+            handler.SwitchId != null &&
+            handler.ContentType.IsAssignableFrom(contentType) &&
+            Configuration.enabledContentTypes.Contains(handler.SwitchId));
+    }
 
     public OccupationNotepad GetThinkingRequester()
     {
@@ -86,7 +109,11 @@ public class OpenAILanguageModel(
             if (response.IsSuccessStatusCode == false)
             {
                 string responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
-                throw new HttpRequestException($"语言模型返回 {(int)response.StatusCode} ({response.ReasonPhrase}): {responseBody}");
+                string hint = response.StatusCode == HttpStatusCode.RequestEntityTooLarge
+                    ? "。请减小附件体积或压缩上下文后重试。"
+                    : "";
+                throw new HttpRequestException($"语言模型返回 {(int)response.StatusCode} ({response.ReasonPhrase}): {responseBody}{hint}",
+                    null, response.StatusCode);
             }
 
             await foreach (AlifeSseChunk chunk in AlifeSseParser.ParseAsync(
@@ -157,14 +184,7 @@ public class OpenAILanguageModel(
 
     protected override async Task OnAwake()
     {
-        if (string.IsNullOrEmpty(Configuration.endpoint))
-            Configuration.endpoint = storageSystem.GetProperty("endpoint", string.Empty)!;
-        if (string.IsNullOrEmpty(Configuration.apiKey))
-            Configuration.apiKey = storageSystem.GetProperty("apiKey", string.Empty)!;
-        if (string.IsNullOrEmpty(Configuration.modelId))
-            Configuration.modelId = storageSystem.GetProperty("modelId", string.Empty)!;
-
-        if (string.IsNullOrWhiteSpace(Configuration.apiKey))
+        if (string.IsNullOrWhiteSpace(effectiveConfiguration.ApiKey))
             throw new Exception("语言模型的key为空，请检查你的“OpenAI语言模型”插件配置是否正确。");
 
         //构建专用httpClient
@@ -218,7 +238,7 @@ public class OpenAILanguageModel(
 
             XmlHandler? handler = AlifeContentRegistry.BuildHandler(ChatBot,
                 Configuration.enabledContentTypes,
-                Configuration.enabledPersistentContentTypes
+                switchId => Configuration.enabledPersistentContentTypes.Contains(switchId)
             );
             if (handler != null)
                 functionCaller.RegisterHandler(handler, DocumentMode.Explicit, DestroyCancellationToken);
@@ -242,17 +262,24 @@ public class OpenAILanguageModel(
 
     HttpRequestMessage BuildRequest(ChatHistory history, bool thinking)
     {
+        var settings = effectiveConfiguration;
+        var config = settings.Source;
+        if (string.IsNullOrWhiteSpace(settings.Endpoint) ||
+            string.IsNullOrWhiteSpace(settings.ApiKey) ||
+            string.IsNullOrWhiteSpace(settings.ModelId))
+            throw new InvalidOperationException("OpenAI 语言模型的 Endpoint、API Key 或 Model ID 为空，请检查新手引导或语言模型配置。");
+
         JsonObject payload = new() {
-            ["model"] = Configuration.modelId,
+            ["model"] = settings.ModelId,
             ["messages"] = AlifeChatProtocol.SerializeHistory(history),
             ["stream"] = true,
-            ["temperature"] = Configuration.temperature,
+            ["temperature"] = config.temperature,
         };
 
-        if (thinking && string.IsNullOrEmpty(Configuration.reasoningEffort) == false)
-            payload["reasoning_effort"] = Configuration.reasoningEffort;
+        if (thinking && string.IsNullOrEmpty(config.reasoningEffort) == false)
+            payload["reasoning_effort"] = config.reasoningEffort;
 
-        string extraBody = thinking ? Configuration.extraBody : Configuration.extraBodyNotThinking;
+        string extraBody = thinking ? config.extraBody : config.extraBodyNotThinking;
         if (!string.IsNullOrWhiteSpace(extraBody))
         {
             try
@@ -272,11 +299,11 @@ public class OpenAILanguageModel(
             }
         }
 
-        Uri chatCompletionsUri = AlifeChatProtocol.CreateChatCompletionsUri(Configuration.endpoint);
+        Uri chatCompletionsUri = AlifeChatProtocol.CreateChatCompletionsUri(settings.Endpoint);
         HttpRequestMessage request = new(HttpMethod.Post, chatCompletionsUri) {
             Content = JsonContent.Create(payload)
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Configuration.apiKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
         return request;
     }
 }

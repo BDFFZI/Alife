@@ -8,8 +8,8 @@ using System.Threading.Tasks;
 using Alife.Framework;
 using Alife.Function.AIModelUtility;
 using Alife.Function.FunctionCaller;
+using Alife.Function.Language.OpenAI;
 using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.ChatCompletion;
 using SkiaSharp;
 
 namespace Alife.Function.Vision;
@@ -69,18 +69,7 @@ public class VisionService(
         prompt += Configuration.AppendPrompt;
         if (hwnd == -1)
             prompt += $"（这是一张屏幕截图，当前焦点窗口为{await ScreenCapture.GetForegroundTitleAsync(DestroyCancellationToken) ?? "未知"}）";
-        (string deepVisionResult, ImageContent? image) = await QueryVisionAsync(screenshotPath, prompt, replyCharCount);
-        if (hwnd == -1)
-        {
-            interactor.Poke(CreateMessage($"""
-                                          屏幕分析结果
-                                          深度视觉：{deepVisionResult}
-                                          """, image));
-        }
-        else
-        {
-            await PokeImageAnalysisAsync("窗口分析结果", screenshotPath, deepVisionResult, image);
-        }
+        await AnalyseAsync(hwnd == -1 ? "屏幕分析结果" : "窗口分析结果", screenshotPath, prompt, replyCharCount, hwnd == -1);
     }
 
     /// <summary>
@@ -112,8 +101,7 @@ public class VisionService(
             pathOrUrl = downloaded;
         }
         prompt += Configuration.AppendPrompt;
-        (string deepVisionResult, ImageContent? image) = await QueryVisionAsync(pathOrUrl, prompt, replyLength);
-        await PokeImageAnalysisAsync("图片分析结果", pathOrUrl, deepVisionResult, image);
+        await AnalyseAsync("图片分析结果", pathOrUrl, prompt, replyLength);
     }
 
     public async Task LookImage(string pathOrUrl, string prompt, int replyLength = 64)
@@ -135,39 +123,36 @@ public class VisionService(
         return Task.CompletedTask;
     }
 
-    async Task<(string Result, ImageContent? Image)> QueryVisionAsync(string imagePath, string prompt, int replyCharCount)
+    async Task AnalyseAsync(string title, string imagePath, string prompt, int replyCharCount, bool fullScreen = false)
     {
-        using CancellationTokenSource cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(DestroyCancellationToken);
-        cancellationTokenSource.CancelAfter(TimeSpan.FromSeconds(30));
+        string result;
+        bool sendImage = visionModel == null && ChatBot.LanguageModel?.SupportsMultimodal(typeof(ImageContent)) == true;
         if (visionModel != null)
         {
-            return (
-                await visionModel.QueryAsync(
-                    imagePath,
-                    prompt,
-                    replyCharCount,
-                    cancellationToken: cancellationTokenSource.Token) + "（内容不一定准确仅供参考）",
-                null);
+            using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(DestroyCancellationToken);
+            cancellation.CancelAfter(TimeSpan.FromSeconds(30));
+            result = await visionModel.QueryAsync(imagePath, prompt, replyCharCount, cancellation.Token)
+                     + "（内容不一定准确仅供参考）";
         }
+        else
+        {
+            result = sendImage ? "已通过多模态推送" : "未配置独立视觉模型，当前语言模型也未启用图片输入，无法分析画面。";
+        }
+
+        string text = fullScreen && (visionModel != null || sendImage)
+            ? $"{title}\n深度视觉：{result}"
+            : $"{title}\n文字识别：{await OcrAsync(imagePath)}\n深度视觉：{result}";
+        if (sendImage == false)
+        {
+            interactor.Poke(text);
+            return;
+        }
+
         byte[] data = await File.ReadAllBytesAsync(imagePath, DestroyCancellationToken);
-        return ("已通过多模态推送", new ImageContent(data, ImageMimeDetection.Detect(imagePath, data)));
-    }
-
-    async Task PokeImageAnalysisAsync(string title, string imagePath, string deepVisionResult, ImageContent? image)
-    {
-        interactor.Poke(CreateMessage($"""
-                                      {title}
-                                      文字识别：{await OcrAsync(imagePath)}
-                                      深度视觉：{deepVisionResult}
-                                      """, image));
-    }
-
-    static ChatMessageContent CreateMessage(string text, ImageContent? image)
-    {
-        ChatMessageContent message = new(AuthorRole.User, text);
-        if (image != null)
-            message.Items.Add(image);
-        return message;
+        ImageContent image = new(data, ImageMimeDetection.Detect(imagePath, data));
+        AlifeContentQueue.Add(ChatBot, image, true);
+        AlifeContentQueue.Add(ChatBot, new TextContent(Interactor<VisionService>.GetMessageTag() + text), false);
+        AlifeContentQueue.Flash(ChatBot);
     }
 
     async Task<string> CaptureAsync(long hwnd)

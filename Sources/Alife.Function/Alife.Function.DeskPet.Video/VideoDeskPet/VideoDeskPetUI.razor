@@ -121,6 +121,7 @@
     <div>桌宠高度（px）<InputNumber @bind-Value="@Configuration.Height" Min="88" Max="640" /></div>
     <div>空闲时走动 <Switch @bind-Value="@Configuration.WalkWhenIdle" /></div>
     <div>视频音量（%）<InputNumber @bind-Value="@Configuration.SoundVolume" Min="0" Max="100" /></div>
+    <div>息屏时静音桌宠音效 <Switch @bind-Value="@Configuration.MuteWhenScreenOff" /></div>
     <div>互动通知 AI <Switch @bind-Value="@Configuration.NotifyAiOnInteraction" /></div>
     <small>提起、放下各 1 分，拖拽 2 分，双击戳击、抚摸各 3 分，晃晕、撞晕、摔倒、吃文件各 6 分。满 6 分立即通知并清零。未满 6 分时，停手满 2 秒自动清零。通知包含交互时的屏幕坐标。</small>
     <div>播放角色包中的函数动画 <Switch @bind-Value="@Configuration.AnimateFunctions" /></div>

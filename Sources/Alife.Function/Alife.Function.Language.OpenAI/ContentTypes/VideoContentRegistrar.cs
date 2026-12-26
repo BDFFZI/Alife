@@ -31,9 +31,9 @@ public sealed class VideoContentRegistrar : AlifeContentRegistrar
         };
     }
 
-    public override XmlFunction[] AttachedFunction(ChatBot chatBot, bool allowPersistent)
+    public override XmlFunction[] AttachedFunction(ChatBot chatBot, Func<bool> allowPersistent)
     {
-        return [AlifeContentUtility.BuildXmlFunction("LoadVideo", VideoFileToContentAsync, chatBot, true)];
+        return [AlifeContentUtility.BuildXmlFunction("LoadVideo", VideoFileToContentAsync, chatBot, allowPersistent)];
     }
 
     static VideoUrlContent VideoFileToContentAsync(string file)

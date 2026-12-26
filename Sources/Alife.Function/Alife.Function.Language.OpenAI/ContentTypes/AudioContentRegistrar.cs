@@ -32,9 +32,9 @@ public sealed class AudioContentRegistrar : AlifeContentRegistrar
         };
     }
 
-    public override XmlFunction[] AttachedFunction(ChatBot chatBot, bool allowPersistent)
+    public override XmlFunction[] AttachedFunction(ChatBot chatBot, Func<bool> allowPersistent)
     {
-        return [AlifeContentUtility.BuildXmlFunction("LoadAudio", AudioFileToContentAsync, chatBot, true)];
+        return [AlifeContentUtility.BuildXmlFunction("LoadAudio", AudioFileToContentAsync, chatBot, allowPersistent)];
     }
 
     static KernelContent AudioFileToContentAsync(string file)

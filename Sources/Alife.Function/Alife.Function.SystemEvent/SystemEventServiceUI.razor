@@ -12,15 +12,9 @@
             {
                 <Card Size="CardSize.Small" Style="border-radius: 8px;">
                     <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
-                        <Flex Gap="@("8")" Align="FlexAlign.Center">
-                            <Text Strong>用户状态</Text>
-                            <Tag Color="@(module.IsUserPresent ? "green" : "orange")">@(module.IsUserPresent ? "在场" : "可能离开")</Tag>
-                        </Flex>
-                        <Text Type="TextElementType.Secondary">@PresenceDetail(module)</Text>
+                        <Text Strong>设备状态</Text>
+                        <Tag Color="@(module.IsUserPresent ? "green" : "orange")">@(module.IsUserPresent ? "亮屏且未锁屏" : "息屏或锁屏")</Tag>
                     </Flex>
-                    <div style="margin-top: 12px; font-size: 12px; color: var(--alife-text-secondary); border-top: 1px solid var(--alife-border); padding-top: 8px;">
-                        判断方式：指针活动（Windows 鼠标 / Android 触摸）
-                    </div>
                     <Divider Style="margin: 12px 0;"/>
                     <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
                         <Text Strong>阶梯式定时唤醒</Text>
@@ -53,17 +47,6 @@
                     </Text>
                     <TextArea @bind-Value="@Configuration.SystemEventPrompt" Rows="6"
                               Style="border-radius: 6px;"></TextArea>
-                </Card>
-
-                <Card Size="CardSize.Small" Style="border-radius: 8px;">
-                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
-                        <div>
-                            <Text Strong>事件附带屏幕识别</Text>
-                            <br/>
-                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">启用视觉感知时，除角色启动、重启、关闭等生命周期事件外，每次事件推送前进行一次全屏识别</Text>
-                        </div>
-                        <Switch @bind-Checked="@Configuration.EnableScreenVision"/>
-                    </Flex>
                 </Card>
 
                 <Card Size="CardSize.Small" Style="border-radius: 8px;">
@@ -167,16 +150,16 @@
                         <div>
                             <Text Strong>用户离开 / 回来</Text>
                             <br/>
-                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">用户离开或回到设备时向 AI 推送提示</Text>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">连续息屏或锁屏达到设定时长后提醒离开，之后亮屏且解锁时立即提醒回来。短暂息屏或锁屏不提醒。</Text>
                         </div>
                         <Switch @bind-Checked="@Configuration.EnablePresenceEvent"/>
                     </Flex>
                     <Divider Style="margin: 12px 0;"/>
                     <div>
                         <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px;">
-                            离开判定 (秒)
+                            息屏或锁屏持续时间 (秒)
                         </Text>
-                        <InputNumber @bind-Value="@Configuration.AwayThresholdSeconds" Min="10"
+                        <InputNumber @bind-Value="@Configuration.AwayThresholdSeconds" Min="1"
                                      Style="width: 100%; border-radius: 6px;"/>
                     </div>
                     <Text Type="TextElementType.Secondary" Style="display: block; margin: 12px 0 8px; font-size: 12px;">
@@ -251,7 +234,7 @@
                         <div>
                             <Text Strong>使用中周期唤醒</Text>
                             <br/>
-                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">用户在场时按随机间隔唤醒 AI</Text>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">设备亮屏且未锁屏时按随机间隔唤醒 AI</Text>
                         </div>
                         <Switch @bind-Checked="@Configuration.EnableActiveWakeEvent"/>
                     </Flex>
@@ -322,20 +305,12 @@
         if (Configuration.EnableActiveWakeEvent == false)
             return "已关闭";
         if (module.NextActiveWakeTime is not DateTime nextWakeTime)
-            return "等待用户在场";
+            return "等待亮屏并解锁";
 
         TimeSpan remaining = nextWakeTime - DateTime.Now;
         return remaining <= TimeSpan.Zero
             ? "即将触发"
             : $"{FormatRemaining(remaining)}（{nextWakeTime:HH:mm:ss}）";
-    }
-
-    string PresenceDetail(SystemEventService module)
-    {
-        TimeSpan idle = DateTime.Now - module.LastActivityTime;
-        return module.IsUserPresent
-            ? $"指针最近活动 {FormatRemaining(idle)} 前"
-            : $"指针已 {FormatRemaining(idle)} 未活动";
     }
 
     string FormatRemaining(TimeSpan ts)
