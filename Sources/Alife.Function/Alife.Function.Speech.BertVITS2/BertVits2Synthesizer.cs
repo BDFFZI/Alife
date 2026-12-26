@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
 #if ANDROID
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -28,9 +30,39 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
         IProgress<(string Step, float? Fraction)>? progress, CancellationToken lifetimeToken)
     {
         string directory = Path.Combine(AlifePath.RuntimeFolderPath, ModelName, "onnx");
-        await SpeechModelDownload.EnsureAsync(ModelName, directory, Files, Sha256, logger, progress, lifetimeToken);
+        await DownloadGate.WaitAsync(lifetimeToken);
+        try
+        {
+            string[] missing = Files.Where(name => File.Exists(Path.Combine(directory, name)) == false).ToArray();
+            if (missing.Length > 0) await DownloadAsync(missing);
+        }
+        finally { DownloadGate.Release(); }
         progress?.Report(("正在加载 Bert-VITS2", null));
         return await RunInferenceAsync(() => new BertVits2Synthesizer(directory, lifetimeToken), lifetimeToken);
+
+        async Task DownloadAsync(string[] missing)
+        {
+            string staging = Path.Combine(directory, ".download-" + Guid.NewGuid().ToString("N"));
+            string package = Path.Combine(staging, "model.zip");
+            try
+            {
+                progress?.Report(("正在连接 Bert-VITS2 模型下载源", null));
+                await AlifeUtility.DownloadFileAsync(ModelUrl, package,
+                    AlifeUtility.CreateDownloadReporter(ModelName, progress, message => logger.LogInformation("{Message}", message)),
+                    TimeSpan.FromMinutes(30), lifetimeToken);
+                progress?.Report(("正在解压 Bert-VITS2 模型", null));
+                using ZipArchive archive = ZipFile.OpenRead(package);
+                foreach (string name in missing)
+                {
+                    ZipArchiveEntry entry = archive.GetEntry($"{ModelName}/onnx/{name}")
+                        ?? throw new InvalidDataException($"Bert-VITS2 模型包缺少 {name}");
+                    await entry.ExtractToFileAsync(Path.Combine(staging, name), lifetimeToken);
+                }
+                lifetimeToken.ThrowIfCancellationRequested();
+                foreach (string name in missing) File.Move(Path.Combine(staging, name), Path.Combine(directory, name));
+            }
+            finally { if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
+        }
     }
 
     public async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text,
@@ -100,8 +132,14 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
     const int ContextFrames = 13;
     const int SamplesPerFrame = 512;
     const string ModelName = "Bert-VITS2";
-    const string Sha256 = "18AD102CEFB78FDF102F4035DB5074C8429652D521B537B8958EE37DDE5A6B1A";
-    static readonly string[] Files = ["text22-int8.onnx", "features20.onnx", "decoder.onnx", "pronunciation.txt"];
+    const string ModelUrl = "https://github.com/BDFFZI/Alife.OfficialPluginStorage/releases/download/Bert-VITS2-ONNX/Bert-VITS2-ONNX-dual.zip";
+#if ANDROID
+    const string DecoderFile = "decoder-fp16.onnx";
+#else
+    const string DecoderFile = "decoder.onnx";
+#endif
+    static readonly string[] Files = ["text22-int8.onnx", "features20.onnx", DecoderFile, "pronunciation.txt"];
+    static readonly SemaphoreSlim DownloadGate = new(1, 1);
 
 #if ANDROID
     const int InferenceThreads = 4;
