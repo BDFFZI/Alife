@@ -31,26 +31,26 @@ public class SystemEventServiceConfig
     public int ScheduledWakeIntervalMultiplier { get; set; } = 4;
     public int ScheduledWakeIntervalMaxPowerCount { get; set; } = 5;
     public string ScheduledWakePrompt { get; set; } =
-        "触发唤醒(来自自动计划唤醒)，请按照【日常行动建议】行动";
+        "自动计划唤醒时间到了。请执行【日常行动建议】";
 
     // 用户离开返回事件
 
     public bool EnablePresenceEvent { get; set; } = true;
     public int AwayThresholdSeconds { get; set; } = 120;
     public string AwayPrompt { get; set; } =
-        "触发唤醒(因为用户可能离开了)";
+        "用户已经一段时间没有操作设备了。请执行【日常行动建议】";
     public string BackPrompt { get; set; } =
-        "触发唤醒(因为用户可能回来了)";
+        "用户重新开始操作设备了。请执行【日常行动建议】";
 
     // 操作频繁事件
 
     public bool EnableLargeOperationEvent { get; set; } = true;
     public int LargeOperationWindowSeconds { get; set; } = 3;
-    public int LargeOperationMinimumSpeed { get; set; } = 500;
-    public int LargeOperationReversalCount { get; set; } = 4;
+    public int LargeOperationMinimumSpeed { get; set; } = 300;
+    public int LargeOperationReversalCount { get; set; } = 3;
     public int LargeOperationCooldownSeconds { get; set; } = 120;
     public string LargeOperationPrompt { get; set; } =
-        "触发唤醒(因为检测到用户正在大幅操作鼠标)";
+        "用户正在快速且方向复杂地移动指针。请执行【日常行动建议】";
 
     // 用户使用期间周期唤醒事件
 
@@ -58,5 +58,5 @@ public class SystemEventServiceConfig
     public int ActiveWakeIntervalSeconds { get; set; } = 1200;
     public int ActiveWakeRandomOffsetSeconds { get; set; } = 300;
     public string ActiveWakePrompt { get; set; } =
-        "触发唤醒(来自用户在设备前时的自动唤醒)，请按照【日常行动建议】行动";
+        "用户目前在设备前，额外的定时唤醒时间到了。请执行【日常行动建议】";
 }

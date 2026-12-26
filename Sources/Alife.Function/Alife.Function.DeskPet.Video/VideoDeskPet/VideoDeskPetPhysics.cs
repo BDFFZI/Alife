@@ -229,7 +229,7 @@ internal sealed class VideoDeskPetPhysics
         return Math.Clamp(edge - (target - edge) * EdgeBounce, min, max);
     }
 
-    Vector2 ClampPosition(Vector2 point)
+    public Vector2 ClampPosition(Vector2 point)
     {
         float minX = area.Left - body.Left, minY = area.Top - body.Top;
         return new(Math.Clamp(point.X, minX, Math.Max(minX, area.Right - body.Right)),

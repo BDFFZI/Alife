@@ -1,8 +1,8 @@
 {
-  "Version": "5.1.1",
+  "Version": "5.2.0",
   "RequiresUI": true,
   "Dependencies": {
-    "Alife.Function.UIUtility": ">=5.0.0",
+    "Alife.Function.UIUtility": ">=5.1.0",
     "Alife.Function.Auditory": ">=5.2.0",
     "Alife.Function.FunctionCaller": ""
   }

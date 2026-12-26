@@ -14,6 +14,8 @@
 @using Microsoft.SemanticKernel
 @using Microsoft.SemanticKernel.ChatCompletion
 @implements IDisposable
+@using Microsoft.JSInterop
+@inject IJSRuntime JsRuntime
 
 @if (ChatActivity is { } activity)
 {
@@ -54,7 +56,7 @@
                         }
                         <span class="history-index">#@entry.Index</span>
                         <button class="history-action" type="button" title="编辑原文" aria-label="编辑原文"
-                                disabled="@activity.ChatBot.IsChatHistoryOccupied" @onclick="() => StartEditMessage(item)">
+                                disabled="@activity.ChatBot.IsChatHistoryOccupied" @onclick="() => StartEditMessage(item, entry.Display)">
                             <Icon Type="@IconType.Outline.Edit"/>
                         </button>
                         <Popconfirm Title="确定要删除这条消息吗？" OnConfirm="@(() => DeleteMessage(item))"
@@ -72,13 +74,9 @@
                                 [nameof(MessageDocumentView.Query)] = query,
                             })"/>
                         }
-                        else if (entry.Message is { } message)
-                        {
-                            <div class="history-text"><ChatTextUI Message="@message" ChatActivity="@activity"/></div>
-                        }
                         else
                         {
-                            <div class="history-text">@item.Content</div>
+                            <div class="history-text"><MessageContentUI Content="@entry.Display" ChatActivity="@activity" FormatText="@entry.IsDialogue"/></div>
                         }
                     </div>
                     @if (collapsible)
@@ -102,6 +100,10 @@
            CancelText="@("取消")"
            Width="@("min(900px, 90vw)")"
            Centered="true">
+        @if (editNote != null)
+        {
+            <div style="margin-bottom: 10px; color: var(--alife-text-secondary); font-size: 13px;">@editNote</div>
+        }
         <InputTextArea @bind-Value="editingContent" Rows="16" Style="width: 100%;"/>
     </Modal>
 }
@@ -195,38 +197,59 @@ else
 @code {
     static readonly string[] Categories = ["全部", "对话", "提示", "记忆"];
 
-    sealed class Entry(ChatMessageContent item, int index, MessageRendererAttribute? renderer)
+    sealed class Entry(ChatMessageContent item, ChatMessageContent display, int index, MessageRendererAttribute? renderer)
     {
         public ChatMessageContent Item => item;
+        public ChatMessageContent Display => display;
         public int Index => index;
-        public IMessageDocument? Document { get; } = item.Role == AuthorRole.System || IsMemory(item)
-            ? renderer?.ReadDocument(item.Content ?? "") : null;
-        public string Role { get; } = IsMemory(item) ? "记忆"
-            : item.Role == AuthorRole.User ? "用户"
-            : item.Role == AuthorRole.Assistant ? "助手"
-            : "系统";
-        public bool IsDialogue { get; } = IsMemory(item) == false && (item.Role == AuthorRole.User || item.Role == AuthorRole.Assistant);
-        public bool Long { get; } = item.Content is { } text && (text.Length > 420 || text.AsSpan().Count('\n') >= 12);
+        public IMessageDocument? Document { get; } = IsDocumentMessage(display)
+            ? renderer?.ReadDocument(MessageContentRendering.ReadPlainText(display)) : null;
+        public string Role { get; } = RoleName(display);
+        public bool IsDialogue { get; } = IsMemory(display) == false &&
+            (display.Role == AuthorRole.User || display.Role == AuthorRole.Assistant);
+        public bool Long { get; } = IsLongText(MessageContentRendering.ReadPlainText(display));
 
-        // 只把对话正文交给对话视图，提示词和工具结果中的 XML 示例应按原文展示。
-        public ChatMessage? Message => IsDialogue
-            ? message ??= new ChatMessage { IsUser = item.Role == AuthorRole.User, Content = item.Content ?? "" }
-            : null;
-
-        public bool Matches(string filter, string query) =>
-            (filter switch {
+        public bool Matches(string filter, string query)
+        {
+            bool match = filter switch {
                 "对话" => IsDialogue,
-                "提示" => item.Role == AuthorRole.System,
-                "记忆" => IsMemory(item),
+                "提示" => display.Role == AuthorRole.System,
+                "记忆" => IsMemory(display),
                 _ => true,
-            }) &&
-            (query.Length == 0 || item.Content?.Contains(query, StringComparison.OrdinalIgnoreCase) == true ||
-                Document?.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true);
+            };
+            if (match == false || query.Length == 0)
+                return match;
+            if (Document?.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
+                return true;
+            return MessageContentRendering.ReadSearchText(display).Contains(query, StringComparison.OrdinalIgnoreCase);
+        }
 
         static bool IsMemory(ChatMessageContent content) =>
-            content.Content?.StartsWith("[记忆存档", StringComparison.Ordinal) == true;
+            MessageContentRendering.ReadPlainText(content).StartsWith("[记忆存档", StringComparison.Ordinal);
 
-        ChatMessage? message;
+        static bool IsDocumentMessage(ChatMessageContent content)
+        {
+            if (content.Role != AuthorRole.System && IsMemory(content) == false)
+                return false;
+            int textItems = 0;
+            foreach (KernelContent kernelContent in content.Items)
+            {
+                if (kernelContent is not TextContent)
+                    return false;
+                textItems++;
+            }
+            return textItems == 1 || (textItems == 0 && string.IsNullOrEmpty(content.Content) == false);
+        }
+
+        static string RoleName(ChatMessageContent content)
+        {
+            if (IsMemory(content))
+                return "记忆";
+            return MessageContentRendering.ReadRoleLabel(content);
+        }
+
+        static bool IsLongText(string text) =>
+            text.Length > 420 || text.AsSpan().Count('\n') >= 12;
     }
 
     string filter = "全部";
@@ -236,14 +259,22 @@ else
     List<Entry> entries = [];
     TaskCompletionSource<string?>? edit;
     string editingContent = "";
+    string? editNote;
     ChatActivity? subscribedActivity;
+    readonly ChatHistorySnapshotBoundary snapshotBoundary = new();
 
     ChatActivity Subscribed => subscribedActivity!;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await JsRuntime.InvokeVoidAsync("eval", MessageFilePreview.Script);
+    }
 
     protected override void OnInitialized() => MessageDisplay.Changed += OnViewsChanged;
 
     void OnViewsChanged() => InvokeAsync(() => {
-        entries = entries.Select(entry => new Entry(entry.Item, entry.Index, MessageDisplay.Renderer)).ToList();
+        entries = entries.Select(entry => new Entry(entry.Item, entry.Display, entry.Index, MessageDisplay.Renderer)).ToList();
         StateHasChanged();
     });
 
@@ -265,7 +296,9 @@ else
 
         Subscribed.ChatBot.ChatHistoryEditing += OnChatHistoryEditing;
         Subscribed.ChatBot.ChatHistoryEdited += OnChatHistoryEdited;
-        OnChatHistoryEdited();
+        snapshotBoundary.CaptureIfIdle(
+            () => Subscribed.ChatBot.IsChatHistoryOccupied,
+            () => entries = CaptureEntries(Subscribed.ChatBot.ChatHistory));
     }
     public void Dispose()
     {
@@ -286,19 +319,40 @@ else
 
     void OnChatHistoryEditing()
     {
+        snapshotBoundary.OnEditing();
         InvokeAsync(StateHasChanged);
     }
     void OnChatHistoryEdited()
     {
-        if (Subscribed.ChatBot.IsChatHistoryOccupied)
+        ChatActivity? activity = subscribedActivity;
+        if (activity == null)
             return;
 
-        IReadOnlyList<ChatMessageContent> history = Subscribed.ChatBot.ChatHistory;
-        InvokeAsync(() => {
-            entries = history.Select((item, index) => new Entry(item, index + 1, MessageDisplay.Renderer)).ToList();
-            expanded.RemoveWhere(item => history.Contains(item) == false);
-            StateHasChanged();
-        });
+        bool updated = false;
+        snapshotBoundary.CaptureIfIdle(
+            () => activity.ChatBot.IsChatHistoryOccupied,
+            () => {
+                List<Entry> snapshot = CaptureEntries(activity.ChatBot.ChatHistory);
+                updated = true;
+                InvokeAsync(() => {
+                    entries = snapshot;
+                    expanded.RemoveWhere(item => entries.Any(entry => ReferenceEquals(entry.Item, item)) == false);
+                    StateHasChanged();
+                });
+            });
+        if (updated == false)
+            InvokeAsync(StateHasChanged);
+    }
+
+    static List<Entry> CaptureEntries(IReadOnlyList<ChatMessageContent> history)
+    {
+        List<Entry> snapshot = new(history.Count);
+        for (int index = 0; index < history.Count; index++)
+        {
+            ChatMessageContent item = history[index];
+            snapshot.Add(new Entry(item, ChatMessageContentSnapshot.Copy(item), index + 1, MessageDisplay.Renderer));
+        }
+        return snapshot;
     }
 
     void Toggle(ChatMessageContent item)
@@ -313,9 +367,12 @@ else
             thread.ChatHistory.Remove(content);
         }, "删除上下文");
     }
-    Task StartEditMessage(ChatMessageContent content)
+    Task StartEditMessage(ChatMessageContent content, ChatMessageContent display)
     {
-        editingContent = content.Content ?? "";
+        editingContent = display.Content ?? "";
+        editNote = display.Items.Count == 1 && display.Items[0] is TextContent
+            ? null
+            : "该消息包含多个内容项；保存仅修改首个文本项（没有文本项时在末尾追加），其余内容项保持不变。";
         TaskCompletionSource<string?> result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         edit = result;
         return Subscribed.ChatBot.EditChatHistoryAsync(async _ => {
@@ -328,5 +385,6 @@ else
         // 窗口关闭或插件卸载时同样结束编辑，释放角色的上下文锁。
         edit?.TrySetResult(text);
         edit = null;
+        editNote = null;
     }
 }

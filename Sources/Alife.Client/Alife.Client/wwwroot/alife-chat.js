@@ -75,13 +75,20 @@ const streams = new Map();
         };
         area.addEventListener("scroll", () => {
             const top = area.scrollTop;
-            if (Math.abs(top - stream.lastScrollTop) < 1) return;
+            const previousTop = stream.lastScrollTop;
+            if (Math.abs(top - previousTop) < 1) return;
             stream.lastScrollTop = top;
             if (stream.programmaticTop !== null && Math.abs(top - stream.programmaticTop) < 1) {
                 stream.programmaticTop = null;
                 return;
             }
             stream.programmaticTop = null;
+            if (top < previousTop) {
+                // 懒排版收缩导致的最大滚动位置夹紧也会让 scrollTop 变小，仍在底部时不算用户离开。
+                if (area.scrollHeight - area.scrollTop - area.clientHeight >= 1)
+                    setPinned(stream, false);
+                return;
+            }
             setPinned(stream, isNearBottom(area));
         }, { passive: true, signal: controller.signal });
         stream.observer.observe(area, { childList: true, subtree: true, characterData: true });

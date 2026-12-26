@@ -1,7 +1,7 @@
 (() => {
     "use strict";
     const get = id => document.getElementById(id);
-    const canvas = get("sprite"), hit = get("grab"), subtitle = get("subtitle"), compose = get("compose"), input = get("message");
+    const canvas = get("sprite"), hit = get("grab"), subtitle = get("subtitle");
     const ctx = canvas.getContext("2d", { alpha: true });
     const post = (type, data = {}) => window.alifeWindow?.postMessage({ type, ...data });
     const subtitleRhythm = [1, 2, 3, 2, 1, 2, 2, 1, 2, 3, 3, 2];
@@ -39,7 +39,7 @@
         audio.load();
     }
 
-    function prepare(video, url, width) {
+    function prepare(video, url, width, height) {
         video.muted = true;
         video.playsInline = true;
         video.preload = "auto";
@@ -53,10 +53,22 @@
                 else reject(new Error("无法解码桌宠视频"));
             }
             video.onerror = () => finish(false);
-            video.onloadeddata = () => finish(video.videoHeight === pack.height && video.videoWidth === width &&
+            video.onloadeddata = () => finish(
+                (width == null || (video.videoWidth === width && video.videoHeight === height)) &&
+                video.videoWidth >= 16 && video.videoHeight >= 16 &&
+                video.videoWidth <= 1024 && video.videoHeight <= 1024 &&
                 video.duration > 0 && video.duration <= 15);
             video.src = url;
         });
+    }
+
+    function fitCanvas(msg) {
+        if (msg.spriteWidth && msg.spriteHeight) {
+            document.body.style.setProperty("--sprite-height", msg.spriteHeight + "px");
+            const stage = get("stage");
+            stage.style.width = msg.spriteWidth + "px";
+            if (msg.padding != null) stage.style.left = msg.padding + "px";
+        }
     }
 
     function checkAlpha(video) {
@@ -73,12 +85,20 @@
         if (transparent < 4 || opaque < 4) throw new Error("首帧需要透明背景和可见角色");
     }
 
-    function draw(video, msg, icon) {
+    function draw(video, msg, icon, fitted = false) {
         if (current !== video) return;
         if (video.loop && currentAudio && currentAudio.loop && video.currentTime < lastVideoTime - .2)
             currentAudio.currentTime = video.currentTime;
         lastVideoTime = video.currentTime;
         if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            if (fitted == false) {
+                const width = msg.canvasWidth ?? pack.width, height = msg.canvasHeight ?? pack.height;
+                if (canvas.width !== width || canvas.height !== height) {
+                    canvas.width = width;
+                    canvas.height = height;
+                }
+                fitted = true;
+            }
             const { width: w, height: h } = canvas;
             ctx.setTransform(msg.mirrored ? -1 : 1, 0, 0, 1, msg.mirrored ? w : 0, 0);
             ctx.clearRect(0, 0, w, h);
@@ -91,18 +111,19 @@
                 ctx.drawImage(icon, msg.mirrored ? w - x - width : x, y, width, height);
             }
         }
-        if (!video.ended) requestAnimationFrame(() => draw(video, msg, icon));
+        if (!video.ended) requestAnimationFrame(() => draw(video, msg, icon, fitted));
     }
 
     async function play(msg) {
         const { key, id } = msg;
+        fitCanvas(msg);
         if (current) {
             release(current, currentAudio);
             currentAudio = null;
         }
         const video = current = document.createElement("video");
         video.loop = ["idle", "grabbed", "airborne", "shake", "move"].includes(key);
-        const audio = pack.volume > 0 ? currentAudio = new Audio() : null;
+        const audio = pack.volume > 0 && msg.sound !== false ? currentAudio = new Audio() : null;
         let audioReady;
         if (audio) {
             audio.loop = video.loop;
@@ -123,7 +144,7 @@
         const state = document.documentElement.dataset;
         if (key === "eat") hit.blur();
         try {
-            await prepare(video, msg.video, pack.width);
+            await prepare(video, msg.video, msg.canvasWidth ?? pack.width, msg.canvasHeight ?? pack.height);
             if (audio) await audioReady;
             if (msg.performanceId) {
                 const delay = msg.startAt - Date.now();
@@ -213,10 +234,10 @@
     async function checkPerformance(msg) {
         const video = document.createElement("video");
         try {
-            await prepare(video, msg.video, pack.width);
-            post("compatible", { id: msg.id, duration: video.duration });
+            await prepare(video, msg.video);
+            post("compatible", { id: msg.id, duration: video.duration, width: video.videoWidth, height: video.videoHeight });
         } catch {
-            post("compatible", { id: msg.id, duration: 0 });
+            post("compatible", { id: msg.id, duration: 0, width: 0, height: 0 });
         } finally {
             release(video);
         }
@@ -242,20 +263,10 @@
                     throw new Error("嘴型图需要四格等宽，且单格不能超出画布");
                 data.mouth.image = image;
             }
-            await play({ key: "idle", video: data.idle, id: 0 });
+            await play({ key: "idle", video: data.idle, id: 0, canvasWidth: data.width, canvasHeight: data.height,
+                spriteWidth: data.spriteWidth, spriteHeight: data.spriteHeight, padding: data.sidePadding });
             post("loaded");
         } catch { post("load-error"); }
-    }
-
-    function openInput() {
-        if (compose.hidden) post("input-open");
-        else input.focus();
-    }
-    function closeInput() {
-        if (compose.hidden) return;
-        compose.hidden = true;
-        input.blur();
-        post("input-close");
     }
 
     // Capture the pointer on the HTML hit area; host motion is controlled by native coordinates and does not depend on clip frames.
@@ -266,12 +277,11 @@
     }
     hit.addEventListener("pointerleave", leave);
     hit.addEventListener("dblclick", event => {
-        if (event.button === 0 && !event.altKey && compose.hidden) post("poke", point(event));
+        if (event.button === 0) post("poke", point(event));
     });
     hit.addEventListener("pointerdown", event => {
         leave();
         if (!pack || event.button !== 0 || press !== null) return;
-        if (event.altKey) { openInput(); return; }
         event.preventDefault();
         press = event.pointerId;
         hit.setPointerCapture(press);
@@ -279,7 +289,7 @@
     });
     hit.addEventListener("pointermove", event => {
         if (event.pointerId === press) { post("pointer", point(event)); return; }
-        if (!pack || event.buttons || event.pointerType !== "mouse" || !compose.hidden) return;
+        if (!pack || event.buttons || event.pointerType !== "mouse") return;
         const now = performance.now();
         if (now - lastStroke > 450) leave();
         lastStroke = now;
@@ -311,18 +321,6 @@
         post("cancel");
         if (hit.hasPointerCapture(id)) hit.releasePointerCapture(id);
     });
-    hit.addEventListener("contextmenu", event => { event.preventDefault(); openInput(); });
-    hit.addEventListener("keydown", event => { if (event.key === "Enter") openInput(); });
-    get("close").addEventListener("click", closeInput);
-    compose.addEventListener("submit", event => {
-        event.preventDefault();
-        const text = input.value.trim();
-        if (!text) return;
-        post("input", { text });
-        input.value = "";
-        closeInput();
-    });
-    compose.addEventListener("keydown", event => { if (event.key === "Escape" && !event.isComposing) closeInput(); });
 
     // Handle file drops here so WebView2 cannot navigate away from the pet.
     window.addEventListener("dragover", event => {
@@ -379,7 +377,7 @@
             }
             return;
         }
-        if (reaction && (!working.hidden || speaking || !compose.hidden || thought.classList.contains("visible"))) return;
+        if (reaction && (!working.hidden || speaking || thought.classList.contains("visible"))) return;
         if (reaction && subtitle.classList.contains("visible") && lines.textContent === text) return;
 
         clearTimeout(hideTimer);
@@ -453,15 +451,6 @@
         }
         else if (msg.type === "subtitle") showSubtitle(msg.text);
         else if (msg.type === "reaction") showSubtitle(msg.text, true);
-        else if (msg.type === "editor") {
-            compose.classList.toggle("compact", msg.compact);
-            Object.assign(compose.style, { left: msg.left + "px", top: msg.top + "px",
-                width: msg.width + "px", height: msg.height + "px" });
-            if (compose.hidden) {
-                compose.hidden = false;
-                input.focus();
-            }
-        }
     });
     post("ready");
 })();

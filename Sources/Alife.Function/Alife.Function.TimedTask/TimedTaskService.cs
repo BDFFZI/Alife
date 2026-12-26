@@ -28,7 +28,7 @@ public class TimedTaskService(
     [Description("本轮结束后立即继续行动")]
     public async Task Continue()
     {
-        interactor.Poke("Continue");
+        interactor.Poke("已触发Continue");
     }
 
     [XmlFunction(FunctionMode.OneShot)]

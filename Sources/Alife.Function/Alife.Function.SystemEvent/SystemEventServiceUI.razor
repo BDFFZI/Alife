@@ -49,7 +49,7 @@
             <Flex Direction="FlexDirection.Vertical" Gap="@("16")">
                 <Card Size="CardSize.Small" Title="系统事件提示词" Style="border-radius: 8px;">
                     <Text Type="TextElementType.Secondary" Style="display: block; margin-bottom: 8px; font-size: 12px;">
-                        启动时注入，供所有唤醒事件参考
+                        启动时注入，供各事件提示词参考
                     </Text>
                     <TextArea @bind-Value="@Configuration.SystemEventPrompt" Rows="6"
                               Style="border-radius: 6px;"></TextArea>
@@ -60,7 +60,7 @@
                         <div>
                             <Text Strong>事件附带屏幕识别</Text>
                             <br/>
-                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">启用视觉感知时，每次事件推送前进行一次全屏识别</Text>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">启用视觉感知时，除角色启动、重启、关闭等生命周期事件外，每次事件推送前进行一次全屏识别</Text>
                         </div>
                         <Switch @bind-Checked="@Configuration.EnableScreenVision"/>
                     </Flex>

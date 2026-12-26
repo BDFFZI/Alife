@@ -37,6 +37,9 @@
 
     protected override void OnInitialized()
     {
+        if (AlifeConfig.GetBool("WelcomeCompleted") == false)
+            return;
+
         charactersToActivate = CharacterSystem.GetAllCharacters()
             .Where(c => c.AutoActivate && ChatActivitySystem.GetChatActivity(c) == null)
             .ToList();

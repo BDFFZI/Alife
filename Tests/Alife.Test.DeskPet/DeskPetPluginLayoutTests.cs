@@ -1,5 +1,7 @@
 using Alife.Framework;
 using Alife.Function.DeskPet;
+using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace Alife.Test.DeskPet;
 
@@ -38,5 +40,23 @@ public sealed class DeskPetPluginLayoutTests
             Assert.That(ModuleSystem.GetModuleId(typeof(VideoDeskPet)), Is.EqualTo(Control + ".VideoDeskPet"));
         });
     }
+
+    [Test]
+    public void VideoPetPageHasNoTextComposerResources()
+    {
+        string directory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "..",
+            "Sources", "Alife.Function", "Alife.Function.DeskPet.Video", "Resources", "VideoDeskPet"));
+        string html = File.ReadAllText(Path.Combine(directory, "index.html"));
+        string script = File.ReadAllText(Path.Combine(directory, "pet.js"));
+        string style = File.ReadAllText(Path.Combine(directory, "pet.css"));
+        Assert.Multiple(() => {
+            Assert.That(html, Does.Not.Contain("compose").And.Not.Contain("右键可输入文字").And.Not.Contain("id=\"message\""));
+            Assert.That(script, Does.Not.Contain("compose").And.Not.Contain("input-open").And.Not.Contain("input-close"));
+            Assert.That(script, Does.Not.Contain("post(\"input\""));
+            Assert.That(style, Does.Not.Contain("compose"));
+        });
+    }
+
+    static string SourcePath([CallerFilePath] string path = "") => path;
 }
 

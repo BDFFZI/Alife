@@ -65,7 +65,12 @@
     {
         try
         {
-            await ChatListening.ToggleAsync(activity, microphone);
+            ChatListening next = await ChatListening.ToggleAsync(activity, microphone);
+            if (activity == ChatActivity)
+            {
+                state = next;
+                StateHasChanged();
+            }
         }
         catch (Exception exception)
         {

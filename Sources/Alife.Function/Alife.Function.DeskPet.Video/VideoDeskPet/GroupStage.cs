@@ -8,21 +8,27 @@ using System.Numerics;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Function.FunctionCaller;
+using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.DeskPet;
 
 public sealed partial class VideoDeskPet
 {
-    sealed record Performance(string Name, VideoDeskPet[] Cast, int[] Slots)
+    sealed record Performance(string Name, VideoDeskPet[] Cast)
     {
         public string Option => Name + "（" + string.Join("、", Cast.Select(actor => actor.Character.Name)) + "）";
     }
 
-    sealed class Part(string key, VideoDeskPetPack.Slot slot)
+    sealed record Compatibility(double Duration, int Width, int Height);
+
+    sealed class Part(int number, string key, VideoDeskPetPack.Slot slot)
     {
+        public readonly int Number = number;
         public readonly string Key = key;
         public readonly VideoDeskPetPack.Slot Slot = slot;
-        public readonly TaskCompletionSource<double> Duration = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource<Compatibility> Check = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Width;
+        public int Height;
         public volatile bool Ended;
     }
 
@@ -30,12 +36,10 @@ public sealed partial class VideoDeskPet
     {
         public readonly int Id = Interlocked.Increment(ref nextId);
         public readonly Performance Show = show;
-        public readonly Dictionary<VideoDeskPet, Part> Parts = show.Cast.Select((actor, i) =>
-            (actor, number: show.Slots[i])).ToDictionary(item => item.actor, item =>
-                new Part($"/{show.Name}/{item.number}", item.actor.pack!.Performances[show.Name].Slots[item.number]));
         public readonly HashSet<VideoDeskPet> Waiting = new(show.Cast.Where(actor => actor != host));
         public readonly TaskCompletionSource<string?> Decision = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource<string> Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile Dictionary<VideoDeskPet, Part>? Parts;
         public long StartAt;
     }
 
@@ -69,10 +73,7 @@ public sealed partial class VideoDeskPet
                 if (index == cast.Length)
                 {
                     VideoDeskPet[] members = cast.OrderBy(actor => actor.Character.Name, StringComparer.Ordinal).ToArray();
-                    Vector2[] centers = members.Select(actor => actor.Feet()).ToArray();
-                    float scale = members.Average(actor => (float)actor.dimensions.Height / actor.pack!.Size.Height);
-                    int[]? slots = AssignSlots(members.Select(actor => actor.pack!.Performances[name]).ToArray(), centers, scale);
-                    if (slots != null) yield return new(name, members, slots);
+                    yield return new(name, members);
                     yield break;
                 }
                 for (int i = start; i <= others.Length - (cast.Length - index); i++)
@@ -80,53 +81,6 @@ public sealed partial class VideoDeskPet
                     cast[index] = others[i];
                     foreach (Performance show in Choose(index + 1, i + 1)) yield return show;
                 }
-            }
-        }
-    }
-
-    Vector2 Feet()
-    {
-        lock (gate) return physics!.Position + new Vector2(dimensions.Width / 2f, dimensions.Height);
-    }
-
-    internal static int[]? AssignSlots(VideoDeskPetPack.Performance[] scripts, Vector2[] centers, float scale)
-    {
-        int count = scripts.Length;
-        Dictionary<int, Vector2> offsets = new();
-        foreach (VideoDeskPetPack.Performance script in scripts)
-        {
-            if (script.Count != count) return null;
-            foreach ((int number, VideoDeskPetPack.Slot slot) in script.Slots)
-            {
-                Vector2 offset = new(slot.X, slot.Y);
-                if (offsets.TryAdd(number, offset) == false && offsets[number] != offset) return null;
-            }
-        }
-        if (offsets.Count != count) return null;
-        Vector2 origin = (centers.Aggregate(Vector2.Add) - offsets.Values.Aggregate(Vector2.Add) * scale) / count;
-        int[] chosen = new int[count];
-        bool[] used = new bool[count + 1];
-        int[]? best = null;
-        float shortest = float.PositiveInfinity;
-        Search(0, 0);
-        return best;
-
-        void Search(int index, float distance)
-        {
-            if (distance >= shortest) return;
-            if (index == count)
-            {
-                shortest = distance;
-                best = [.. chosen];
-                return;
-            }
-            foreach (int number in scripts[index].Slots.Keys)
-            {
-                if (used[number]) continue;
-                chosen[index] = number;
-                used[number] = true;
-                Search(index + 1, distance + Vector2.Distance(centers[index], origin + offsets[number] * scale));
-                used[number] = false;
             }
         }
     }
@@ -141,52 +95,73 @@ public sealed partial class VideoDeskPet
     }
 
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("用 ListPerformances 返回的完整选项发出一次邀请。系统自动通知搭档、走位、播放并回传最终结果，无需私聊确认。")]
-    async Task InvitePerformance(string option, CancellationToken cancellationToken)
+    [Description("用 ListPerformances 返回的完整选项只发出一次邀请并立即返回；后台等待答复、走位和播放，完成后另行通知结果，无需私聊确认。")]
+    Task InvitePerformance(string option)
     {
-        string result = await RequestPerformance(option, cancellationToken);
-        interactor.Poke(result);
+        string? error = StartPerformance(option, out Invitation? request);
+        interactor.Poke(error ?? $"已向{Partners(request!)}发出合演「{request!.Show.Name}」邀请，等待答复；合演结束后会另行通知结果。");
+        return Task.CompletedTask;
     }
 
     [XmlFunction(FunctionMode.OneShot)]
-    [Description("仅收到合演邀请时，按自己的意愿答复该编号，accept 为 true 同意或 false 拒绝。")]
-    async Task ReplyPerformance(int id, bool accept)
+    [Description("仅收到合演邀请时，按自己的意愿答复该编号并立即返回，accept 为 true 同意或 false 拒绝；最终结果由后台合演流程另行通知。")]
+    Task ReplyPerformance(int id, bool accept)
     {
-        Task<string> result;
         lock (StageGate)
         {
             if (invitation is not { } request || request.Id != id || request.Waiting.Remove(this) == false)
-                return;
+                return Task.CompletedTask;
             if (accept == false)
-            {
                 request.Decision.TrySetResult($"{Character.Name} 婉拒了合演，未播放。");
-                return;
-            }
-            if (request.Waiting.Count == 0) request.Decision.TrySetResult(null);
-            result = request.Finished.Task;
+            else if (request.Waiting.Count == 0)
+                request.Decision.TrySetResult(null);
         }
-        interactor.Poke(await result);
+        return Task.CompletedTask;
     }
 
-    internal async Task<string> RequestPerformance(string option, CancellationToken cancellationToken = default)
+    internal async Task<string> RequestPerformance(string option)
     {
-        Invitation request;
+        string? error = StartPerformance(option, out Invitation? request);
+        return error ?? await request!.Finished.Task;
+    }
+
+    string? StartPerformance(string option, out Invitation? request)
+    {
         lock (StageGate)
         {
             Performance[] matches = Performances().Where(show => show.Option == option.Trim()).ToArray();
-            if (matches.Length != 1) return "搭档或合演不匹配，请重新查询。";
+            if (matches.Length != 1)
+            {
+                request = null;
+                return "搭档或合演不匹配，请重新查询。";
+            }
             Performance show = matches[0];
             if (show.Cast.Any(actor => actor.invitation != null || actor.Available() == false))
+            {
+                request = null;
                 return "有角色正在互动或合演，请稍后再邀请。";
+            }
             request = new(show, this);
             foreach (VideoDeskPet actor in show.Cast) actor.invitation = request;
         }
+        _ = RunPerformance(request);
+        return null;
+    }
 
+    async Task RunPerformance(Invitation request)
+    {
         string result = "合演异常中断。";
         try
         {
-            result = await Perform(request, cancellationToken);
-            return result;
+            result = await Perform(request);
+        }
+        catch (OperationCanceledException)
+        {
+            result = "合演已取消。";
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "合演执行失败");
         }
         finally
         {
@@ -196,31 +171,115 @@ public sealed partial class VideoDeskPet
                 {
                     lock (actor.gate)
                     {
-                        if (actor.playback.Clip == request.Parts[actor].Key)
-                            actor.playback.Finish(actor.playback.Revision, request.Parts[actor].Key, false);
+                        if (request.Parts?.TryGetValue(actor, out Part? part) == true && actor.playback.Clip == part.Key)
+                            actor.playback.Finish(actor.playback.Revision, part.Key, false);
                         actor.EndMove();
                         actor.invitation = null;
                     }
                 }
-                request.Finished.SetResult(result);
+                request.Finished.TrySetResult(result);
+            }
+        }
+        foreach (VideoDeskPet actor in request.Show.Cast)
+        {
+            try { actor.NotifyPerformance(result); }
+            catch (Exception e) { logger.LogWarning(e, "合演结果通知失败"); }
+        }
+    }
+
+    void NotifyPerformance(string message) => interactor.Poke(message);
+
+    string Partners(Invitation request) =>
+        string.Join("、", request.Show.Cast.Where(actor => actor != this).Select(actor => actor.Character.Name));
+
+    string? AssignParts(Invitation request)
+    {
+        Performance show = request.Show;
+        VideoDeskPet[] cast = show.Cast;
+        VideoDeskPetPack.Performance first = cast[0].pack!.Performances[show.Name];
+        foreach (VideoDeskPet actor in cast.Skip(1))
+        {
+            VideoDeskPetPack.Performance script = actor.pack!.Performances[show.Name];
+            for (int number = 1; number <= cast.Length; number++)
+            {
+                VideoDeskPetPack.Slot expected = first.Slots[number];
+                VideoDeskPetPack.Slot actual = script.Slots[number];
+                if (actual.X != expected.X || actual.Y != expected.Y)
+                    return "角色包的合演站位坐标不一致，合演已取消。";
+            }
+        }
+
+        float scale = cast.Min(actor => (float)actor.dimensions.Height / actor.pack!.Size.Height);
+        Vector2[] feet = new Vector2[cast.Length];
+        for (int index = 0; index < cast.Length; index++)
+        {
+            VideoDeskPet actor = cast[index];
+            lock (actor.gate)
+                feet[index] = actor.physics!.Position + new Vector2(actor.dimensions.Width / 2f, actor.dimensions.Height);
+        }
+        Vector2[] anchors = new Vector2[cast.Length];
+        for (int number = 1; number <= cast.Length; number++)
+            anchors[number - 1] = new(first.Slots[number].X, first.Slots[number].Y);
+        int[] assignment = AssignSlots(feet, anchors, scale);
+        Dictionary<VideoDeskPet, Part> parts = new(cast.Length);
+        for (int index = 0; index < cast.Length; index++)
+        {
+            VideoDeskPet actor = cast[index];
+            int number = assignment[index];
+            parts[actor] = new Part(number, $"/{show.Name}/{number}", actor.pack!.Performances[show.Name].Slots[number]);
+        }
+        request.Parts = parts;
+        return null;
+    }
+
+    internal static int[] AssignSlots(Vector2[] feet, Vector2[] anchors, float scale)
+    {
+        int count = feet.Length;
+        Vector2 sumFeet = Vector2.Zero, sumAnchors = Vector2.Zero;
+        for (int index = 0; index < count; index++)
+        {
+            sumFeet += feet[index];
+            sumAnchors += anchors[index];
+        }
+        Vector2 origin = (sumFeet - sumAnchors * scale) / count;
+        int[] current = new int[count];
+        int[] best = new int[count];
+        bool[] used = new bool[count + 1];
+        float shortest = float.PositiveInfinity;
+        Search(0, 0);
+        return best;
+
+        void Search(int index, float distance)
+        {
+            if (distance >= shortest) return;
+            if (index == count)
+            {
+                shortest = distance;
+                best = [.. current];
+                return;
+            }
+            for (int number = 1; number <= count; number++)
+            {
+                if (used[number]) continue;
+                Vector2 target = origin + anchors[number - 1] * scale;
+                float next = distance + Vector2.Distance(feet[index], target);
+                if (next >= shortest) continue;
+                current[index] = number;
+                used[number] = true;
+                Search(index + 1, next);
+                used[number] = false;
             }
         }
     }
 
-    async Task<string> Perform(Invitation request, CancellationToken cancellationToken)
+    async Task<string> Perform(Invitation request)
     {
         Performance performance = request.Show;
         using CancellationTokenSource session = CancellationTokenSource.CreateLinkedTokenSource(
-            [cancellationToken, .. performance.Cast.Select(actor => actor.DestroyCancellationToken)]);
+            performance.Cast.Select(actor => actor.DestroyCancellationToken).ToArray());
         CancellationToken token = session.Token;
         try
         {
-            foreach ((VideoDeskPet actor, Part part) in request.Parts)
-                await actor.Send(new { type = "check", request.Id, video = actor.pack!.Animations[part.Key].VideoUri });
-            double[] durations = await Task.WhenAll(request.Parts.Values.Select(part => part.Duration.Task))
-                .WaitAsync(TimeSpan.FromSeconds(7), token);
-            if (durations.Min() <= 0) return "合演视频不可用，请检查尺寸、时长和编码。";
-            if (durations.Max() - durations.Min() > .05) return "各站位视频时长不一致，合演已取消。";
             foreach (VideoDeskPet actor in performance.Cast)
             {
                 if (actor == this) continue;
@@ -230,26 +289,45 @@ public sealed partial class VideoDeskPet
             if (refusal != null) return refusal;
             if (performance.Cast.Any(actor => actor.Available() == false)) return "角色正在互动，合演已取消。";
 
-            Vector2[]? targets = PlanPositions(request);
-            if (targets is null) return "当前桌面没有足够的合演空间。";
-            Task[] walks = performance.Cast.Select((actor, slot) => actor.WalkTo(targets[slot])).ToArray();
+            string? assignmentError = AssignParts(request);
+            if (assignmentError != null) return assignmentError;
+            Dictionary<VideoDeskPet, Part> parts = request.Parts!;
+            foreach ((VideoDeskPet actor, Part part) in parts)
+                await actor.Send(new { type = "check", request.Id, video = actor.pack!.Animations[part.Key].VideoUri });
+            Compatibility[] checks = await Task.WhenAll(parts.Values.Select(part => part.Check.Task))
+                .WaitAsync(TimeSpan.FromSeconds(7), token);
+            if (checks.Any(check => check.Duration <= 0 || check.Width is < 16 or > 1024 || check.Height is < 16 or > 1024))
+                return "合演视频不可用，请检查尺寸、时长和编码。";
+            if (checks.Any(check => check.Width != checks[0].Width || check.Height != checks[0].Height))
+                return "各站位视频尺寸不一致，合演已取消。";
+            if (checks.Max(check => check.Duration) - checks.Min(check => check.Duration) > .05)
+                return "各站位视频时长不一致，合演已取消。";
+            int width = checks[0].Width, height = checks[0].Height;
+            if (parts.Values.Any(part => part.Slot.X > width || part.Slot.Y > height))
+                return "合演站位坐标超出视频画布，合演已取消。";
+
+            StagePlan? stage = PlanStage(request, width, height);
+            if (stage is null) return "当前桌面没有足够的合演空间。";
+            Task[] walks = performance.Cast.Select((actor, index) => actor.WalkTo(stage.Targets[index])).ToArray();
             await Task.WhenAll(walks).WaitAsync(token);
-            for (int i = 0; i < targets.Length; i++)
-                if (performance.Cast[i].Available(targets[i]) == false) return "有角色未到位，合演已取消。";
+            for (int i = 0; i < stage.Targets.Length; i++)
+                if (performance.Cast[i].Available(stage.Targets[i]) == false) return "有角色未到位，合演已取消。";
 
             request.StartAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 200;
             List<Task> playing = [];
-            foreach ((VideoDeskPet actor, Part part) in request.Parts)
+            foreach ((VideoDeskPet actor, Part part) in parts)
             {
                 lock (actor.gate)
                 {
                     if (actor.Available() == false) return "角色正在互动，合演已取消。";
+                    actor.stageOrigin = stage.Origin;
+                    actor.stageDimensions = stage.Size;
                     playing.Add(actor.playback.PlayMotion(part.Key));
                 }
             }
             await Task.WhenAll(playing).WaitAsync(TimeSpan.FromSeconds(20), token);
-            return request.Parts.Values.All(part => part.Ended)
-                ? $"合演成功「{performance.Option}」。全员已同意并到位，桌面动画已完整播放（{durations.Max():F1} 秒）。无需再等候、重复邀请或私聊确认。"
+            return parts.Values.All(part => part.Ended)
+                ? $"合演成功「{performance.Option}」。全员已同意并到位，桌面动画已完整播放（{checks.Max(check => check.Duration):F1} 秒）。无需再等候、重复邀请或私聊确认。"
                 : $"合演「{performance.Option}」中途被打断，未播完。";
         }
         catch (TimeoutException) { return "合演等待超时，已取消。"; }
@@ -261,32 +339,44 @@ public sealed partial class VideoDeskPet
 
     bool Available(Vector2? target = null)
     {
-        lock (gate) return loop is { IsCompleted: false } && physics!.IsResting && composerOpen == false &&
+        lock (gate) return loop is { IsCompleted: false } && physics!.IsResting &&
             moving is null && playback.Clip is null && (target == null || Vector2.DistanceSquared(physics.Position, target.Value) < 1);
     }
 
-    Vector2[]? PlanPositions(Invitation request)
+    sealed record StagePlan(Vector2 Origin, Size Size, Vector2[] Targets);
+
+    StagePlan? PlanStage(Invitation request, int sourceWidth, int sourceHeight)
     {
         VideoDeskPet[] cast = request.Show.Cast;
-        float scale = cast.Average(actor => (float)actor.dimensions.Height / actor.pack!.Size.Height);
-        Vector2 lower = new(float.NegativeInfinity), upper = new(float.PositiveInfinity);
-        Vector2 origin = Vector2.Zero;
-        Vector2[] targets = new Vector2[cast.Length];
-        for (int i = 0; i < cast.Length; i++)
+        Dictionary<VideoDeskPet, Part> parts = request.Parts!;
+        float scale = cast.Min(actor => (float)actor.dimensions.Height / actor.pack!.Size.Height);
+        Size size = new(Math.Max(1, (int)Math.Round(sourceWidth * scale)), Math.Max(1, (int)Math.Round(sourceHeight * scale)));
+        RectangleF area = GetArea();
+        if (size.Width > area.Width || size.Height > area.Height) return null;
+        float sx = (float)size.Width / sourceWidth, sy = (float)size.Height / sourceHeight;
+
+        Vector2 sumFeet = Vector2.Zero, sumSlots = Vector2.Zero;
+        for (int index = 0; index < cast.Length; index++)
         {
-            VideoDeskPet actor = cast[i];
-            VideoDeskPetPack.Slot slot = request.Parts[actor].Slot;
-            Vector2 offset = new Vector2(slot.X, slot.Y) * scale;
-            origin += actor.Feet() - offset;
-            targets[i] = offset - new Vector2(actor.dimensions.Width / 2f, actor.dimensions.Height);
-            RectangleF area = actor.GetArea();
-            lower = Vector2.Max(lower, new Vector2(area.Left, area.Top) - targets[i]);
-            upper = Vector2.Min(upper, new Vector2(area.Right - actor.dimensions.Width, area.Bottom - actor.dimensions.Height) - targets[i]);
+            VideoDeskPet actor = cast[index];
+            lock (actor.gate)
+                sumFeet += actor.physics!.Position + new Vector2(actor.dimensions.Width / 2f, actor.dimensions.Height);
+            VideoDeskPetPack.Slot slot = parts[actor].Slot;
+            sumSlots += new Vector2(slot.X * sx, slot.Y * sy);
         }
-        if (lower.X > upper.X || lower.Y > upper.Y) return null;
-        origin = Vector2.Clamp(origin / cast.Length, lower, upper);
-        for (int i = 0; i < targets.Length; i++) targets[i] += origin;
-        return targets;
+        Vector2 origin = Vector2.Clamp((sumFeet - sumSlots) / cast.Length,
+            new Vector2(area.Left, area.Top), new Vector2(area.Right - size.Width, area.Bottom - size.Height));
+
+        Vector2[] targets = new Vector2[cast.Length];
+        for (int index = 0; index < cast.Length; index++)
+        {
+            VideoDeskPet actor = cast[index];
+            VideoDeskPetPack.Slot slot = parts[actor].Slot;
+            Vector2 target = origin + new Vector2(slot.X * sx, slot.Y * sy) -
+                new Vector2(actor.dimensions.Width / 2f, actor.dimensions.Height);
+            targets[index] = actor.physics!.ClampPosition(target);
+        }
+        return new(origin, size, targets);
     }
 
     Task WalkTo(Vector2 target)

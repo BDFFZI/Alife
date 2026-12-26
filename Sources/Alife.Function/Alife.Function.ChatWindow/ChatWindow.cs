@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.ChatWindow;
 
-public sealed class CharacterChatWindow(
+public sealed class ChatWindow(
     Character character,
     ClientDataStore clientDataStore,
     ChatActivity activity,
@@ -30,7 +30,7 @@ public sealed class CharacterChatWindow(
         try
         {
             if (disposed)
-                throw new ObjectDisposedException(nameof(CharacterChatWindow));
+                throw new ObjectDisposedException(nameof(ChatWindow));
 
             if (messageSubscribed == false)
             {
@@ -73,6 +73,7 @@ public sealed class CharacterChatWindow(
                 messageSubscribed = false;
             }
 
+            richEntries.Clear();
             await DisposeWindowAsync();
         }
         finally
@@ -86,7 +87,14 @@ public sealed class CharacterChatWindow(
         if (isReady == false)
             return;
 
-        ChatListening state = ChatListening.Read(activity);
+        ApplyAuditoryState(ChatListening.Read(activity));
+    }
+
+    void ApplyAuditoryState(ChatListening state)
+    {
+        if (isReady == false)
+            return;
+
         if (state == lastAuditoryState)
             return;
 
@@ -121,7 +129,7 @@ public sealed class CharacterChatWindow(
         bounds.X = Math.Clamp(bounds.X, 0, Math.Max(0, screenWidth - bounds.Width));
         bounds.Y = Math.Clamp(bounds.Y, 0, Math.Max(0, screenHeight - bounds.Height));
 
-        string pluginId = pluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(CharacterChatWindow))
+        string pluginId = pluginSystem.PluginContext.GetTypeAttachedPlugin(typeof(ChatWindow))
             ?? throw new InvalidOperationException("无法确定角色对话窗口所属插件");
         string indexPath = Path.Combine(pluginSystem.PluginContext.GetPluginDirectoryPath(pluginId), "Resources", "CharacterChat", "index.html");
         if (File.Exists(indexPath) == false)
@@ -142,6 +150,7 @@ public sealed class CharacterChatWindow(
         readySource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         lastStateJson = "";
         sentPreviewIds.Clear();
+        lastAuditoryState = default;
         isReady = false;
 
         try
@@ -152,6 +161,7 @@ public sealed class CharacterChatWindow(
             if (ready != readySource.Task)
                 logger.LogWarning("角色对话窗口未在超时前完成初始化，继续显示。");
 
+            await created.ExecuteScriptAsync(MessageFilePreview.Script);
             stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await PushStateAsync();
             stateLoopCancellation = new CancellationTokenSource();
@@ -179,6 +189,7 @@ public sealed class CharacterChatWindow(
             case "ready":
                 isReady = true;
                 OnAvatarChanged();
+                RefreshAuditoryState();
                 stateChanged.TrySetResult();
                 readySource?.TrySetResult(true);
                 break;
@@ -197,13 +208,22 @@ public sealed class CharacterChatWindow(
                 ChatFiles.Remove(characterName, removeId);
                 break;
             case "open_attachment" when TryGetString(root, "id", out string? openId):
-                _ = RunGuardedAsync(() => ChatFiles.OpenAsync(alifeApplication, statistics, characterName, openId));
+                _ = RunGuardedAsync(() => OpenAttachmentAsync(openId, false));
+                break;
+            case "reveal_attachment" when TryGetString(root, "id", out string? revealId):
+                _ = RunGuardedAsync(() => OpenAttachmentAsync(revealId, true));
                 break;
             case "toggle_microphone":
-                _ = RunGuardedAsync(() => ChatListening.ToggleAsync(activity, microphone: true));
+                _ = RunGuardedAsync(async () => {
+                    ChatListening state = await ChatListening.ToggleAsync(activity, microphone: true);
+                    ApplyAuditoryState(state);
+                });
                 break;
             case "toggle_system_audio":
-                _ = RunGuardedAsync(() => ChatListening.ToggleAsync(activity, microphone: false));
+                _ = RunGuardedAsync(async () => {
+                    ChatListening state = await ChatListening.ToggleAsync(activity, microphone: false);
+                    ApplyAuditoryState(state);
+                });
                 break;
             case "toggle_history" when root.TryGetProperty("expanded", out JsonElement expandedProperty):
                 _ = RunGuardedAsync(() => SetHistoryExpandedAsync(expandedProperty.GetBoolean()));
@@ -240,6 +260,15 @@ public sealed class CharacterChatWindow(
         }
 
         await PostAsync(new { type = "sent" });
+    }
+
+    async Task OpenAttachmentAsync(string id, bool reveal)
+    {
+        ChatAttachment attachment = ChatFiles.Find(statistics, characterName, id);
+        if (reveal || attachment.IsFolder)
+            await ChatFiles.RevealAsync(alifeApplication, attachment);
+        else
+            await PostAsync(new { type = "preview", id, file = await ChatFiles.PreviewAsync(attachment) });
     }
 
     async Task SelectAttachmentAsync(bool folder)
@@ -286,7 +315,8 @@ public sealed class CharacterChatWindow(
         List<string> previewIds = [];
         void CollectPreview(ChatAttachment attachment)
         {
-            if (attachment.PreviewDataUri == null || sentPreviewIds.Contains(attachment.Id) || previewIds.Contains(attachment.Id))
+            if (attachment.IsImage == false || attachment.PreviewDataUri == null ||
+                sentPreviewIds.Contains(attachment.Id) || previewIds.Contains(attachment.Id))
                 return;
             previewIds.Add(attachment.Id);
             previews.Add(new { id = attachment.Id, dataUri = attachment.PreviewDataUri });
@@ -296,11 +326,13 @@ public sealed class CharacterChatWindow(
             fileName = attachment.FileName,
             size = attachment.Size,
             isFolder = attachment.IsFolder,
+            isImage = attachment.IsImage,
         };
 
         ChatMessage[] history;
         lock (messages)
             history = [.. messages];
+        List<object> richUpdates = [];
         object[] snapshot = history
             .Select(message => {
                 string? reasoning = null;
@@ -315,10 +347,30 @@ public sealed class CharacterChatWindow(
                 foreach (ChatAttachment attachment in files)
                     CollectPreview(attachment);
 
+                string? rich = MessageContentRendering.RenderForMessage(message, message.DisplayContents, activity);
+                int? richId = null;
+                if (rich != null)
+                {
+                    if (richEntries.TryGetValue(message, out RichEntry? entry) == false)
+                    {
+                        entry = new RichEntry { Id = ++nextRichId };
+                        richEntries.Add(message, entry);
+                    }
+                    richId = entry.Id;
+                    if (entry.Html != rich)
+                    {
+                        entry.Html = rich;
+                        richUpdates.Add(new { id = entry.Id, html = rich });
+                    }
+                }
+                else
+                    richEntries.Remove(message);
+
                 return (object)new {
                     sender = message.IsUser ? "我" : characterName,
                     content = message.Content,
-                    formatted = MessageDisplay.Format(message, activity)?.Value,
+                    formatted = richId == null ? MessageDisplay.Format(message, activity)?.Value : null,
+                    richId,
                     reasoning,
                     fromUser = message.IsUser,
                     inputting = message.IsInputting,
@@ -326,6 +378,15 @@ public sealed class CharacterChatWindow(
                 };
             })
             .ToArray();
+        {
+            HashSet<ChatMessage> currentMessages = [.. history];
+            List<ChatMessage> stale = [];
+            foreach (ChatMessage key in richEntries.Keys)
+                if (currentMessages.Contains(key) == false)
+                    stale.Add(key);
+            foreach (ChatMessage key in stale)
+                richEntries.Remove(key);
+        }
         foreach (ChatAttachment attachment in pendingAttachments)
             CollectPreview(attachment);
         object[] pendingSnapshot = pendingAttachments.Select(CreateAttachmentState).ToArray();
@@ -336,6 +397,7 @@ public sealed class CharacterChatWindow(
             messages = snapshot,
             pendingAttachments = pendingSnapshot,
             previews = previews.ToArray(),
+            richUpdates = richUpdates.ToArray(),
             maxAttachmentBytes = ChatFiles.MaxBytes,
         });
         if (json == lastStateJson)
@@ -507,9 +569,17 @@ public sealed class CharacterChatWindow(
     string characterName => character.Name;
     string lastStateJson = "";
     readonly HashSet<string> sentPreviewIds = new();
+    readonly Dictionary<ChatMessage, RichEntry> richEntries = new();
+    int nextRichId;
     bool dragging;
     bool isReady;
     bool messageSubscribed;
     bool disposed;
     volatile TaskCompletionSource stateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    sealed class RichEntry
+    {
+        public int Id { get; init; }
+        public string? Html { get; set; }
+    }
 }

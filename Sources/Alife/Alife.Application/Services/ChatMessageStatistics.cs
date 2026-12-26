@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using Alife.Foundation;
+using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 using ChatMessageContent = Microsoft.SemanticKernel.ChatMessageContent;
 
@@ -41,6 +42,11 @@ public class ChatMessage
     public bool IsInputting { get; set; }
     public bool IsReasoning { get; set; }
 
+    /// <summary>本轮实际进入模型上下文的原始消息，用于界面还原多模态内容与角色顺序。</summary>
+    public ChatMessageContent[]? SourceContents { get; set; }
+    /// <summary>界面使用的不可变内容列表快照，避免与历史中的原地增删并发。</summary>
+    public ChatMessageContent[]? DisplayContents { get; set; }
+
     public void AppendContent(string text)
     {
         lock (textLock)
@@ -63,6 +69,47 @@ public class ChatMessage
     readonly StringBuilder reasoningBuilder = new();
     string? content;
     string? reasoning;
+}
+
+public static class ChatMessageContentSnapshot
+{
+    public static ChatMessageContent Copy(ChatMessageContent content)
+    {
+        ChatMessageContent snapshot = new(content.Role, new ChatMessageContentItemCollection(),
+            content.ModelId, content.InnerContent, content.Encoding, content.Metadata);
+        foreach (KernelContent item in content.Items)
+            snapshot.Items.Add(item);
+        return snapshot;
+    }
+
+    public static ChatMessageContent[] CopyAll(IReadOnlyList<ChatMessageContent> contents)
+    {
+        ChatMessageContent[] snapshots = new ChatMessageContent[contents.Count];
+        for (int index = 0; index < contents.Count; index++)
+            snapshots[index] = Copy(contents[index]);
+        return snapshots;
+    }
+}
+
+public sealed class ChatHistorySnapshotBoundary
+{
+    public void OnEditing()
+    {
+        lock (sync)
+        {
+        }
+    }
+
+    public void CaptureIfIdle(Func<bool> isEditing, Action capture)
+    {
+        lock (sync)
+        {
+            if (isEditing() == false)
+                capture();
+        }
+    }
+
+    readonly object sync = new();
 }
 
 /// <summary>
@@ -169,11 +216,14 @@ public sealed class ChatMessageStatistics
             OutgoingRegistration? registration;
             lock (outgoingLock)
                 outgoingRegistrations.TryGetValue(content, out registration);
-            if (registration == null)
-                return;
 
-            lock (messages)
-                events.PendingOutgoing = registration.Message;
+            lock (messages) {
+                events.PendingOutgoing = registration?.Message;
+                events.PendingUserContent = content;
+                events.PendingUserDisplay = null;
+                events.PendingReply = null;
+                events.PendingReplyContents.Clear();
+            }
         };
         events.ChatSent = message => {
             string? thinkingReason = null;
@@ -187,18 +237,60 @@ public sealed class ChatMessageStatistics
 
             lock (messages)
             {
-                messages.Add(events.PendingOutgoing ?? new ChatMessage { Content = message, IsUser = true });
+                ChatMessage userMessage = events.PendingOutgoing ?? new ChatMessage { Content = message, IsUser = true };
+                if (events.PendingUserContent != null)
+                    userMessage.SourceContents = [events.PendingUserContent];
+                if (events.PendingUserDisplay != null)
+                    userMessage.DisplayContents = [events.PendingUserDisplay];
                 events.PendingOutgoing = null;
+                events.PendingUserContent = null;
+                events.PendingUserDisplay = null;
+                messages.Add(userMessage);
 
-                messages.Add(new ChatMessage {
+                ChatMessage replyMessage = new() {
                     IsUser = false,
                     IsInputting = true,
                     ThinkingReason = thinkingReason,
-                });
+                };
+                messages.Add(replyMessage);
+                events.PendingReply = replyMessage;
+                events.PendingReplyContents.Clear();
                 TrimMessages(name);
             }
 
             MessageChanged?.Invoke(name);
+        };
+        events.ChatHistoryAdd = content => {
+            lock (messages)
+            {
+                if (ReferenceEquals(content, events.PendingUserContent))
+                {
+                    events.PendingUserDisplay = ChatMessageContentSnapshot.Copy(content);
+                    return;
+                }
+                if (events.PendingReply == null)
+                    return;
+                events.PendingReplyContents.Add(content);
+                events.PendingReply.SourceContents = [.. events.PendingReplyContents];
+                events.PendingReply.DisplayContents = ChatMessageContentSnapshot.CopyAll(events.PendingReplyContents);
+            }
+        };
+        events.ChatHistoryEditing = () => events.SnapshotBoundary.OnEditing();
+        events.ChatHistoryEdited = () => {
+            bool updated = false;
+            events.SnapshotBoundary.CaptureIfIdle(
+                () => activity.ChatBot.IsChatHistoryOccupied,
+                () => {
+                    lock (messages)
+                    {
+                        foreach (ChatMessage message in messages)
+                            if (message.SourceContents is { } sources)
+                                message.DisplayContents = ChatMessageContentSnapshot.CopyAll(sources);
+                    }
+                    updated = true;
+                });
+            if (updated)
+                MessageChanged?.Invoke(name);
         };
         events.ChatReceived = obj => {
             lock (messages)
@@ -227,17 +319,22 @@ public sealed class ChatMessageStatistics
             MessageChanged?.Invoke(name);
         };
         events.ChatOver = () => {
+            bool updated = false;
             lock (messages)
             {
                 ChatMessage? aiMessage = messages.FindLast(m => m is { IsUser: false, IsInputting: true });
-                if (aiMessage == null)
-                    return;
-
-                aiMessage.IsReasoning = false;
-                aiMessage.IsInputting = false;
+                if (aiMessage != null)
+                {
+                    aiMessage.IsReasoning = false;
+                    aiMessage.IsInputting = false;
+                    updated = true;
+                }
+                events.PendingReply = null;
+                events.PendingReplyContents.Clear();
             }
 
-            MessageChanged?.Invoke(name);
+            if (updated)
+                MessageChanged?.Invoke(name);
         };
         events.ChatExceptionThrow = exception => {
             if (exception is OperationCanceledException)
@@ -250,6 +347,9 @@ public sealed class ChatMessageStatistics
         chatbotMap[name] = activity.ChatBot; // 幂等：直接赋值覆盖，避免重复激活时抛异常
         activity.ChatBot.ChatContentSend += events.ChatContentSend;
         activity.ChatBot.ChatSent += events.ChatSent;
+        activity.ChatBot.ChatHistoryAdd += events.ChatHistoryAdd;
+        activity.ChatBot.ChatHistoryEditing += events.ChatHistoryEditing;
+        activity.ChatBot.ChatHistoryEdited += events.ChatHistoryEdited;
         activity.ChatBot.ChatReceived += events.ChatReceived;
         activity.ChatBot.ReasoningReceived += events.ReasoningReceived;
         activity.ChatBot.ChatOver += events.ChatOver;
@@ -262,6 +362,9 @@ public sealed class ChatMessageStatistics
 
         bot.ChatContentSend -= events.ChatContentSend;
         bot.ChatSent -= events.ChatSent;
+        bot.ChatHistoryAdd -= events.ChatHistoryAdd;
+        bot.ChatHistoryEditing -= events.ChatHistoryEditing;
+        bot.ChatHistoryEdited -= events.ChatHistoryEdited;
         bot.ChatReceived -= events.ChatReceived;
         bot.ReasoningReceived -= events.ReasoningReceived;
         bot.ChatOver -= events.ChatOver;
@@ -321,11 +424,19 @@ public sealed class ChatMessageStatistics
     {
         public Action<ChatMessageContent> ChatContentSend { get; set; } = null!;
         public Action<string> ChatSent { get; set; } = null!;
+        public Action<ChatMessageContent> ChatHistoryAdd { get; set; } = null!;
+        public Action ChatHistoryEditing { get; set; } = null!;
+        public Action ChatHistoryEdited { get; set; } = null!;
         public Action<string> ChatReceived { get; set; } = null!;
         public Action<string> ReasoningReceived { get; set; } = null!;
         public Action ChatOver { get; set; } = null!;
         public Action<Exception> ChatExceptionThrow { get; set; } = null!;
         public ChatMessage? PendingOutgoing { get; set; }
+        public ChatMessageContent? PendingUserContent { get; set; }
+        public ChatMessageContent? PendingUserDisplay { get; set; }
+        public ChatMessage? PendingReply { get; set; }
+        public List<ChatMessageContent> PendingReplyContents { get; } = [];
+        public ChatHistorySnapshotBoundary SnapshotBoundary { get; } = new();
     }
     sealed record OutgoingRegistration(ChatMessage Message, BotEvents Events, List<ChatMessage> Messages);
 }

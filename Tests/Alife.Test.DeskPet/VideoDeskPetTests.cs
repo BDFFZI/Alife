@@ -7,11 +7,24 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Numerics;
 using System.Text.Json.Nodes;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Alife.Foundation;
+using Alife.Framework;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Alife.Test.DeskPet;
 
 public class VideoDeskPetTests
 {
+    [OneTimeSetUp]
+    public void InitializeStorage()
+    {
+        ServiceCollection services = new();
+        services.AddAlifeFoundation<PetWindowTests.TestFoundation>();
+        services.BuildServiceProvider().InitAlifeFoundation();
+    }
+
     [Test]
     public void CatalogReadsChineseNamesAndRejectsConflictingOrUnsafeFolders()
     {
@@ -914,6 +927,131 @@ public class VideoDeskPetTests
         });
     }
 
+    [Test]
+    public void PerformanceManifestRegistersSlotClipsAndRequiresMove()
+    {
+        WithPack(root => {
+            string folder = Path.Combine(root, "fixture");
+            foreach (string file in new[] { "移动.webm", "左.webm", "右.webm" })
+                File.Copy(Path.Combine(folder, "待机.webm"), Path.Combine(folder, file));
+            string manifest = Path.Combine(folder, "manifest.json");
+            File.WriteAllText(manifest, """
+                {
+                  "Interactions": { "move": "移动.webm" },
+                  "Performances": {
+                    "抱抱": {
+                      "Count": 2,
+                      "Slots": {
+                        "1": { "File": "左.webm", "X": 130, "Y": 224, "Mirror": false },
+                        "2": { "File": "右.webm", "X": 350, "Y": 221, "Mirror": true }
+                      }
+                    }
+                  }
+                }
+                """);
+            VideoDeskPetPack pack = VideoDeskPetPack.Load(root, "fixture");
+            Assert.That(pack.Animations.Keys, Does.Contain("/抱抱/1").And.Contain("/抱抱/2"));
+            Assert.That(pack.Performances["抱抱"].Slots[2].File, Is.EqualTo("右.webm"));
+            Assert.That(pack.Performances["抱抱"].Slots[2].X, Is.EqualTo(350));
+            Assert.That(pack.Performances["抱抱"].Slots[2].Y, Is.EqualTo(221));
+            Assert.That(pack.Performances["抱抱"].Slots[2].Mirror, Is.True);
+            File.WriteAllText(manifest, """
+                {"Performances":{"抱抱":{"Count":2,"Slots":{"1":{"File":"左.webm","X":0,"Y":0},"2":{"File":"右.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(manifest, """
+                {"Interactions":{"move":"移动.webm"},"Performances":{"抱抱":{"Count":1,"Slots":{"1":{"File":"左.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(manifest, """
+                {"Interactions":{"move":"移动.webm"},"Performances":{"抱抱":{"Count":2,"Slots":{"1":{"File":"左.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(manifest, """
+                {"Interactions":{"move":"移动.webm"},"Performances":{"抱抱":{"Count":2,"Slots":{"1":{"File":"左.webm","Y":0},"2":{"File":"右.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.Throws<JsonException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(manifest, """
+                {"Interactions":{"move":"移动.webm"},"Performances":{"抱抱":{"Count":2,"Slots":{"1":{"File":"左.webm","X":-1,"Y":0},"2":{"File":"左.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(manifest, """
+                {"Interactions":{"move":"移动.webm"},"Performances":{"抱抱":{"Count":5,"Slots":{"1":{"File":"左.webm","X":0,"Y":0},"2":{"File":"左.webm","X":0,"Y":0},"3":{"File":"左.webm","X":0,"Y":0},"4":{"File":"左.webm","X":0,"Y":0},"5":{"File":"左.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(manifest, """
+                {"Interactions":{"move":"移动.webm"},"Performances":{"抱抱":{"Count":2,"Slots":{"1":{"File":"左.webm","X":0,"Y":0},"2":{"File":"左.webm","X":0,"Y":0}}}}}
+                """);
+            Assert.That(VideoDeskPetPack.Load(root, "fixture").Animations.Keys, Does.Contain("/抱抱/2"));
+        });
+    }
+
+    [Test]
+    public void PerformanceOptionsIncludeExactCastWithoutOverrunning()
+    {
+        FieldInfo actorsField = typeof(VideoDeskPet).GetField("Actors", BindingFlags.Static | BindingFlags.NonPublic)!;
+        object stageGate = typeof(VideoDeskPet).GetField("StageGate", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        HashSet<VideoDeskPet> actors = (HashSet<VideoDeskPet>)actorsField.GetValue(null)!;
+        VideoDeskPet host = PerformanceActor("真央", 2);
+        VideoDeskPet partner = PerformanceActor("拉菲", 2);
+        lock (stageGate)
+        {
+            actors.Add(host);
+            actors.Add(partner);
+        }
+        try
+        {
+            Assert.That(host.PerformanceOptions(), Is.EqualTo(new[] { "抱抱（拉菲、真央）" }));
+        }
+        finally
+        {
+            lock (stageGate)
+            {
+                actors.Remove(host);
+                actors.Remove(partner);
+            }
+        }
+
+        VideoDeskPet third = PerformanceActor("第三人", 3);
+        host = PerformanceActor("真央", 3);
+        partner = PerformanceActor("拉菲", 3);
+        lock (stageGate)
+        {
+            actors.Add(host);
+            actors.Add(partner);
+            actors.Add(third);
+        }
+        try
+        {
+            Assert.That(host.PerformanceOptions(), Is.EqualTo(new[] { "抱抱（拉菲、真央、第三人）" }));
+        }
+        finally
+        {
+            lock (stageGate)
+            {
+                actors.Remove(host);
+                actors.Remove(partner);
+                actors.Remove(third);
+            }
+        }
+    }
+
+    [Test]
+    public void PerformanceSlotsUseMinimumTotalTwoDimensionalDistance()
+    {
+        Vector2[] twoSlots = [new(130, 224), new(350, 221)];
+        Assert.That(VideoDeskPet.AssignSlots([new(250, 470), new(450, 470)], twoSlots, .8f), Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(VideoDeskPet.AssignSlots([new(450, 470), new(250, 470)], twoSlots, .8f), Is.EqualTo(new[] { 2, 1 }));
+
+        Vector2[] threeSlots = [new(100, 200), new(240, 80), new(380, 210)];
+        Vector2[] threeFeet = [new(604, 468), new(380, 460), new(492, 364)];
+        Assert.That(VideoDeskPet.AssignSlots(threeFeet, threeSlots, .8f), Is.EqualTo(new[] { 3, 1, 2 }));
+
+        Vector2[] fourSlots = [new(100, 80), new(100, 200), new(380, 200), new(380, 80)];
+        Vector2[] fourFeet = [new(554, 364), new(330, 460), new(554, 460), new(330, 364)];
+        Assert.That(VideoDeskPet.AssignSlots(fourFeet, fourSlots, .8f), Is.EqualTo(new[] { 4, 2, 3, 1 }));
+    }
+
     [TestCase("图集.png")]
     [TestCase("../test.webm")]
     [TestCase("C:target.webm")]
@@ -938,6 +1076,20 @@ public class VideoDeskPetTests
             File.WriteAllText(manifest, """{"Canvas":{"Width":0,"Height":16}}""");
             Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
         });
+    }
+
+    static VideoDeskPet PerformanceActor(string name, int count)
+    {
+        VideoDeskPet actor = (VideoDeskPet)RuntimeHelpers.GetUninitializedObject(typeof(VideoDeskPet));
+        typeof(ChatBehaviour).GetField("<Character>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(actor, new Character { Name = name });
+        VideoDeskPetPack pack = new();
+        pack.Performances["抱抱"] = new VideoDeskPetPack.Performance(count,
+            Enumerable.Range(1, count).ToDictionary(index => index, index => new VideoDeskPetPack.Slot {
+                File = $"slot{index}.webm", X = index * 100, Y = 200
+            }));
+        typeof(VideoDeskPet).GetField("pack", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(actor, pack);
+        return actor;
     }
 }
 

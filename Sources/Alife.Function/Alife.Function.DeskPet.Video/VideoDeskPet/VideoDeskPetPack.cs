@@ -47,7 +47,13 @@ public sealed class VideoDeskPetPack
     internal CanvasSize Size => Canvas ?? DefaultSize;
 
     public sealed record Performance(int Count, Dictionary<int, Slot> Slots);
-    public sealed record Slot(string File, int X, int Y = 0, bool Mirror = false);
+    public sealed record Slot
+    {
+        public required string File { get; init; }
+        public required int X { get; init; }
+        public required int Y { get; init; }
+        public bool Mirror { get; init; }
+    }
     public sealed record CanvasSize(int Width = 240, int Height = 240);
     public sealed record MouthStrip
     {
@@ -149,12 +155,14 @@ public sealed class VideoDeskPetPack
 
         foreach ((string name, Performance show) in Performances)
         {
-            Check(IsClipName(name) && show is { Count: >= 2, Slots.Count: > 0 }, $"合演名称、人数或站位无效：{name}");
+            Check(IsClipName(name) && show is { Count: >= 2 and <= 4, Slots.Count: > 0 } && show.Slots.Count == show.Count,
+                $"合演名称、人数或站位无效：{name}");
             Check(Interactions.ContainsKey("move"), "合演需要配置移动视频。");
-            foreach ((int number, Slot slot) in show.Slots)
+            for (int number = 1; number <= show.Count; number++)
             {
-                Check(number >= 1 && number <= show.Count && slot is not null, $"合演「{name}」站位编号无效：{number}");
-                Animations.Add($"/{name}/{number}", videos.TryGetValue(slot.File, out Clip? clip) ? clip : LoadClip(slot.File));
+                Check(show.Slots.TryGetValue(number, out Slot? slot) && slot is not null, $"合演「{name}」站位编号无效：{number}");
+                Check(slot!.X is >= 0 and <= 1024 && slot.Y is >= 0 and <= 1024, $"合演「{name}」站位坐标无效：{number}");
+                Animations.Add($"/{name}/{number}", videos.TryGetValue(slot!.File, out Clip? clip) ? clip : LoadClip(slot.File));
             }
         }
 

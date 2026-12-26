@@ -18,7 +18,7 @@
         @foreach (ChatAttachment attachment in pendingAttachments)
         {
             <div @key="attachment.Id" class="chat-pending-item" title="@attachment.FileName">
-                @if (attachment.PreviewDataUri != null)
+                @if (attachment.IsImage && attachment.PreviewDataUri != null)
                 {
                     <img class="chat-pending-thumb" src="@attachment.PreviewDataUri" alt=""/>
                 }

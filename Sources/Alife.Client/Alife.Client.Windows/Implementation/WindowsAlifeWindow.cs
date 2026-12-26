@@ -142,8 +142,16 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         if (options.Transparent && IsHandleCreated && ClientSize != new Size(width, height))
         {
             // 透明无边框窗口移动和缩放一次完成，避免把旧尺寸的 WebView 画面复制到新客户区。
-            if (SetWindowPos(Handle, 0, x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS) == false)
-                throw new System.ComponentModel.Win32Exception();
+            webView?.Hide();
+            try
+            {
+                if (SetWindowPos(Handle, 0, x, y, width, height, SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOCOPYBITS) == false)
+                    throw new System.ComponentModel.Win32Exception();
+            }
+            finally
+            {
+                webView?.Show();
+            }
         }
         else
         {
