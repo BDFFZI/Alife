@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+#if ANDROID
+using System.Numerics;
+using System.Runtime.InteropServices;
+#endif
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,7 +30,7 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
         string directory = Path.Combine(AlifePath.RuntimeFolderPath, ModelName, "onnx");
         await SpeechModelDownload.EnsureAsync(ModelName, directory, Files, Sha256, logger, progress, lifetimeToken);
         progress?.Report(("正在加载 Bert-VITS2", null));
-        return await Task.Run(() => new BertVits2Synthesizer(directory, lifetimeToken), lifetimeToken);
+        return await RunInferenceAsync(() => new BertVits2Synthesizer(directory, lifetimeToken), lifetimeToken);
     }
 
     public async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text,
@@ -74,7 +78,7 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
 
             async Task<T> RunAsync<T>(Func<T> run)
             {
-                try { return await Task.Run(run, token); }
+                try { return await RunInferenceAsync(run, token); }
                 catch (OnnxRuntimeException) when (token.IsCancellationRequested)
                 {
                     throw new OperationCanceledException(token);
@@ -93,11 +97,66 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
 
     const int Channels = 192;
     const int ChunkFrames = 80;
-    const int ContextFrames = 16;
+    const int ContextFrames = 13;
     const int SamplesPerFrame = 512;
     const string ModelName = "Bert-VITS2";
     const string Sha256 = "18AD102CEFB78FDF102F4035DB5074C8429652D521B537B8958EE37DDE5A6B1A";
     static readonly string[] Files = ["text22-int8.onnx", "features20.onnx", "decoder.onnx", "pronunciation.txt"];
+
+#if ANDROID
+    const int InferenceThreads = 4;
+    static readonly ulong PerformanceCores = GetPerformanceCores();
+
+    [DllImport("libc", EntryPoint = "sched_getaffinity")]
+    static extern int GetAffinity(int thread, nuint size, out ulong mask);
+
+    [DllImport("libc", EntryPoint = "sched_setaffinity", SetLastError = true)]
+    static extern int SetAffinity(int thread, nuint size, in ulong mask);
+
+    static ulong GetPerformanceCores()
+    {
+        if (GetAffinity(0, sizeof(ulong), out ulong allowed) != 0 || BitOperations.PopCount(allowed) <= InferenceThreads)
+            return 0;
+        try
+        {
+            int[] capacities = new int[BitOperations.Log2(allowed) + 1];
+            int maximum = 0;
+            for (int i = 0; i < capacities.Length; i++)
+            {
+                if ((allowed & (1UL << i)) == 0) continue;
+                string path = $"/sys/devices/system/cpu/cpu{i}/cpu_capacity";
+                if (int.TryParse(File.ReadAllText(path), out capacities[i]) == false) return 0;
+                maximum = Math.Max(maximum, capacities[i]);
+            }
+            int minimumCapacity = (maximum * 3 + 3) / 4;
+            ulong selected = 0;
+            for (int i = 0; i < capacities.Length; i++)
+                if (capacities[i] >= minimumCapacity) selected |= 1UL << i;
+            return BitOperations.PopCount(selected) >= InferenceThreads && selected != allowed ? selected : 0;
+        }
+        catch (IOException) { return 0; }
+        catch (UnauthorizedAccessException) { return 0; }
+    }
+#endif
+
+    static Task<T> RunInferenceAsync<T>(Func<T> run, CancellationToken token)
+    {
+#if ANDROID
+        return Task.Run(() => {
+            if (PerformanceCores == 0 || GetAffinity(0, sizeof(ulong), out ulong original) != 0 ||
+                (original & PerformanceCores) != PerformanceCores || SetAffinity(0, sizeof(ulong), PerformanceCores) != 0)
+                return run();
+            try { return run(); }
+            finally
+            {
+                if (SetAffinity(0, sizeof(ulong), original) != 0)
+                    AlifeLog.LogWarning($"Bert-VITS2 无法恢复推理线程的 CPU 亲和性，错误码：{Marshal.GetLastPInvokeError()}");
+            }
+        }, token);
+#else
+        return Task.Run(run, token);
+#endif
+    }
 
     readonly CancellationToken lifetimeToken;
     readonly SemaphoreSlim gate = new(1, 1);
@@ -113,8 +172,13 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
         {
             pronunciation = new ChinesePronunciation(Path.Combine(directory, Files[3]));
             using SessionOptions options = new() {
+#if ANDROID
+                IntraOpNumThreads = Math.Min(InferenceThreads, Environment.ProcessorCount),
+                EnableCpuMemArena = true
+#else
                 IntraOpNumThreads = Math.Min(8, Environment.ProcessorCount),
                 EnableCpuMemArena = false
+#endif
             };
             encoder = Load(Files[0]);
             features = Load(Files[1]);

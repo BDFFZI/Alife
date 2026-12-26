@@ -414,13 +414,11 @@ public partial class AuditoryService(
         if (speechService != null)
         {
             speechService.AudioStarted -= OnAudioStarted;
-            speechService.AudioPlaying -= OnAudioPlaying;
             speechService.AudioStopped -= OnAudioStopped;
         }
 
         speechService = service;
         speechService.AudioStarted += OnAudioStarted;
-        speechService.AudioPlaying += OnAudioPlaying;
         speechService.AudioStopped += OnAudioStopped;
     }
 
@@ -431,21 +429,13 @@ public partial class AuditoryService(
             return;
 
         speechService.AudioStarted -= OnAudioStarted;
-        speechService.AudioPlaying -= OnAudioPlaying;
         speechService.AudioStopped -= OnAudioStopped;
         speechService = null;
-        AudioRecording.ClearPlaybackReference();
     }
 
     void OnAudioStarted() => isSpeaking = true;
 
-    void OnAudioPlaying(SpeechContext context) => AudioRecording.SetPlaybackReference(context.Pcm);
-
-    void OnAudioStopped()
-    {
-        isSpeaking = false;
-        AudioRecording.ClearPlaybackReference();
-    }
+    void OnAudioStopped() => isSpeaking = false;
 
     void OnRecognized(string text)
     {

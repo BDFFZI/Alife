@@ -17,7 +17,7 @@ public class SystemEventServiceConfig
     // 活动开关事件
 
     public bool EnableLifecycleEvent { get; set; } = true;
-    public string StartPrompt { get; set; } = "(部分系统状态，如功能开关、定时器等已全部重置)";
+    public string StartPrompt { get; set; } = "(功能状态，定时器，插件环境等已全部重置)";
     public string DestroyPrompt { get; set; } = "(系统已逐步关闭，不要执行强功能指令，仅可尝试道别操作)";
 
     // 计划唤醒事件
