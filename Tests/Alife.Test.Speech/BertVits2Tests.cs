@@ -51,6 +51,61 @@ public class BertVits2Tests
     }
 
     [Test]
+    public async Task AnotherSpeakerCanStreamAndCancelWhileFirstIsPaused()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        model.Configuration.SpeakerId = 15;
+        await using IAsyncEnumerator<ReadOnlyMemory<float>> first =
+            model.GenerateSpeechAsync("听，窗外是不是有一只小猫在叫？", timeout.Token).GetAsyncEnumerator();
+        Assert.That(await first.MoveNextAsync(), Is.True);
+        float[] saved = first.Current.ToArray();
+
+        using CancellationTokenSource otherLifetime = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+        await using (BertVits2Synthesizer other = await BertVits2Synthesizer.LoadAsync(NullLogger.Instance, null, otherLifetime.Token))
+        {
+            other.SpeakerId = 6;
+            await using IAsyncEnumerator<ReadOnlyMemory<float>> second =
+                other.GenerateSpeechAsync("听见了，声音是从窗台传来的。").GetAsyncEnumerator();
+            Assert.That(await second.MoveNextAsync(), Is.True);
+            Assert.That(second.Current.ToArray(), Is.Not.EqualTo(saved));
+            Assert.That(first.Current.ToArray(), Is.EqualTo(saved));
+            otherLifetime.Cancel();
+            Assert.CatchAsync<OperationCanceledException>(async () => await second.MoveNextAsync());
+        }
+
+        Assert.That(await first.MoveNextAsync(), Is.True);
+    }
+
+    [Test]
+    public async Task CancellingQueuedSpeakerDoesNotBlockNextSpeaker()
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
+        await using BertVits2Synthesizer second = await Load();
+        await using BertVits2Synthesizer third = await Load();
+        await using BertVits2Synthesizer fourth = await Load();
+        const string text = "今天的天气真不错，我们一起出去走走吧。";
+        await using IAsyncEnumerator<ReadOnlyMemory<float>> firstStream = model.GenerateSpeechAsync(text, timeout.Token).GetAsyncEnumerator();
+        await using IAsyncEnumerator<ReadOnlyMemory<float>> secondStream = second.GenerateSpeechAsync(text).GetAsyncEnumerator();
+        await using (IAsyncEnumerator<ReadOnlyMemory<float>> thirdStream = third.GenerateSpeechAsync(text).GetAsyncEnumerator())
+        {
+            bool[] started = await Task.WhenAll(firstStream.MoveNextAsync().AsTask(), secondStream.MoveNextAsync().AsTask(),
+                thirdStream.MoveNextAsync().AsTask());
+            Assert.That(started, Is.All.True);
+            using CancellationTokenSource cancel = new();
+            await using IAsyncEnumerator<ReadOnlyMemory<float>> queued = fourth.GenerateSpeechAsync(text, cancel.Token).GetAsyncEnumerator();
+            Task<bool> waiting = queued.MoveNextAsync().AsTask();
+            bool wasQueued = waiting.IsCompleted == false;
+            cancel.Cancel();
+            Assert.CatchAsync<OperationCanceledException>(async () => await waiting);
+            Assert.That(wasQueued, Is.True);
+        }
+        await using IAsyncEnumerator<ReadOnlyMemory<float>> next = fourth.GenerateSpeechAsync(text).GetAsyncEnumerator();
+        Assert.That(await next.MoveNextAsync(), Is.True);
+
+        Task<BertVits2Synthesizer> Load() => BertVits2Synthesizer.LoadAsync(NullLogger.Instance, null, timeout.Token);
+    }
+
+    [Test]
     public async Task CancelsBetweenChunks()
     {
         using CancellationTokenSource cancellation = new();

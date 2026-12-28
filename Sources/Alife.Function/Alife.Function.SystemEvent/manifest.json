@@ -1,7 +1,7 @@
 {
-  "Version": "5.3.3",
+  "Version": "5.3.4",
   "Dependencies": {
     "Alife.Function.FunctionCaller": "",
-    "Alife.Function.Vision": ">=5.1.2"
+    "Alife.Function.Vision": ">=5.1.3"
   }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,20 +17,17 @@ public sealed class RapidOcrModel(IAlifeApplication alifeApplication) : ChatBeha
 {
     public async Task<string> RecognizeAsync(byte[] image, CancellationToken cancellationToken = default)
     {
-        using SKBitmap decoded = SKBitmap.Decode(image)
-            ?? throw new InvalidDataException("OCR 图片解码失败");
-        using SKBitmap bitmap = decoded.ColorType is SKColorType.Bgra8888 or SKColorType.Gray8
-            ? decoded.Copy()
-            : decoded.Copy(SKColorType.Bgra8888);
-        await ocrGate.WaitAsync(cancellationToken);
+        await OcrGate.WaitAsync(cancellationToken);
         try
         {
-            return rapidOcr.Detect(bitmap, RapidOcrOptions.Default, cancellationToken).StrRes.Trim();
+            ObjectDisposedException.ThrowIf(rapidOcr == null, this);
+            using SKBitmap decoded = SKBitmap.Decode(image)
+                ?? throw new InvalidDataException("OCR 图片解码失败");
+            using SKBitmap? converted = decoded.ColorType is SKColorType.Bgra8888 or SKColorType.Gray8
+                ? null : decoded.Copy(SKColorType.Bgra8888);
+            return rapidOcr.Detect(converted ?? decoded, RapidOcrOptions.Default, cancellationToken).StrRes.Trim();
         }
-        finally
-        {
-            ocrGate.Release();
-        }
+        finally { OcrGate.Release(); }
     }
 
     const string ModelId = "RapidAI/RapidOCR";
@@ -38,10 +36,39 @@ public sealed class RapidOcrModel(IAlifeApplication alifeApplication) : ChatBeha
     const string RecModelFile = "onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile.onnx";
     const string KeysFile = "paddle/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile/ppocrv5_dict.txt";
 
-    readonly SemaphoreSlim ocrGate = new(1, 1);
-    RapidOcr rapidOcr = null!;
+    static readonly SemaphoreSlim OcrGate = new(1, 1);
+    static RapidOcr? shared;
+    static int users;
+    RapidOcr? rapidOcr;
 
     protected override async Task OnAwake()
+    {
+        await OcrGate.WaitAsync(DestroyCancellationToken);
+        try
+        {
+            rapidOcr = shared ??= await LoadAsync();
+            users++;
+        }
+        finally { OcrGate.Release(); }
+    }
+
+    protected override async Task OnDestroy()
+    {
+        await OcrGate.WaitAsync();
+        try
+        {
+            if (rapidOcr == null) return;
+            if (--users == 0)
+            {
+                shared = null;
+                rapidOcr.Dispose();
+            }
+            rapidOcr = null;
+        }
+        finally { OcrGate.Release(); }
+    }
+
+    async Task<RapidOcr> LoadAsync()
     {
         string detPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, DetModelFile, Progress, DestroyCancellationToken);
         string clsPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, ClsModelFile, Progress, DestroyCancellationToken);
@@ -59,13 +86,6 @@ public sealed class RapidOcrModel(IAlifeApplication alifeApplication) : ChatBeha
             instance.Dispose();
             throw;
         }
-        rapidOcr = instance;
-    }
-
-    protected override Task OnDestroy()
-    {
-        rapidOcr.Dispose();
-        ocrGate.Dispose();
-        return Task.CompletedTask;
+        return instance;
     }
 }
