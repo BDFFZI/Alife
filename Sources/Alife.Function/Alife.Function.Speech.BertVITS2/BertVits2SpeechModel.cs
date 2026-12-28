@@ -13,19 +13,16 @@ public class BertVits2SpeechModel(ILogger<BertVits2SpeechModel> logger) :
     ChatBehaviour, ISpeechModel, IConfigurable<BertVits2SpeechModelConfig>
 {
     public static IReadOnlyList<string> Speakers => BertVits2Synthesizer.Speakers;
-    public int SampleRate => synthesizer.SampleRate;
+    public int SampleRate => Synthesizer.SampleRate;
     public BertVits2SpeechModelConfig Configuration { get; set; } = null!;
 
     public IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text, CancellationToken cancellationToken = default)
-    {
-        synthesizer.SpeakerId = Configuration.SpeakerId;
-        return synthesizer.GenerateSpeechAsync(text, cancellationToken);
-    }
+        => Synthesizer.GenerateSpeechAsync(text, Configuration.SpeakerId, cancellationToken);
 
-    BertVits2Synthesizer synthesizer = null!;
+    internal BertVits2Synthesizer Synthesizer { get; private set; } = null!;
 
     protected override async Task OnAwake() =>
-        synthesizer = await BertVits2Synthesizer.LoadAsync(logger, Progress, DestroyCancellationToken);
+        Synthesizer = await BertVits2Synthesizer.LoadAsync(logger, Progress, DestroyCancellationToken);
 
-    protected override Task OnDestroy() => synthesizer.DisposeAsync().AsTask();
+    protected override Task OnDestroy() => Synthesizer.DisposeAsync().AsTask();
 }

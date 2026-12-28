@@ -109,11 +109,12 @@ public class ChatBot : IAsyncDisposable
             cancellationToken = chatBreakSource.Token;
         }
 
+        List<KernelContent>? temporaryAttachments = null;
         await chatSemaphore.WaitAsync(cancellationToken);
         try
         {
             lock (pokeQueueLock)
-                FlashPoke(message);
+                temporaryAttachments = FlashPoke(message);
 
             using (ResourceOccupiedReason.Rent("准备对话"))
             {
@@ -271,7 +272,19 @@ public class ChatBot : IAsyncDisposable
         }
         finally
         {
-            chatSemaphore.Release();
+            try
+            {
+                if (temporaryAttachments != null)
+                    await EditChatHistoryAsync(_ => {
+                        foreach (KernelContent item in temporaryAttachments)
+                            message.Items.Remove(item);
+                        return Task.CompletedTask;
+                    }, "移除临时附件");
+            }
+            finally
+            {
+                chatSemaphore.Release();
+            }
         }
 
         void ChaseChatHistory(ChatHistoryAgentThread agentThread)
@@ -313,21 +326,20 @@ public class ChatBot : IAsyncDisposable
     {
         lock (pokeQueueLock)
         {
-            if (pokeQueue.OfType<TextContent>().Any(text => text.Text == message))
+            if (HasPokeText(message))
                 return; //去除重复消息
-            EnqueuePoke(new TextContent(message));
+            EnqueuePoke(new TextContent(message), false);
         }
     }
-    public void Poke(ChatMessageContent message)
+    public void Poke(ChatMessageContent message, bool temporary = true)
     {
         lock (pokeQueueLock)
         {
-            if (message.Items.All(item => item is TextContent) &&
-                pokeQueue.OfType<TextContent>().Any(text => text.Text == message.Content))
+            if (message.Items.All(item => item is TextContent) && HasPokeText(message.Content))
                 return; //去除重复消息
 
             foreach (KernelContent item in message.Items)
-                EnqueuePoke(item);
+                EnqueuePoke(item, temporary);
         }
     }
 
@@ -338,7 +350,7 @@ public class ChatBot : IAsyncDisposable
     List<ChatMessageContent> chatHistorySnapshot = new();
     int lastContentIndex;
     //对话
-    readonly Queue<KernelContent> pokeQueue = new();
+    readonly Queue<(KernelContent Content, bool Temporary)> pokeQueue = new();
     readonly Lock pokeQueueLock = new();
     readonly SemaphoreSlim chatSemaphore = new(1, 1);
     CancellationTokenSource chatBreakSource = new();
@@ -359,32 +371,44 @@ public class ChatBot : IAsyncDisposable
         cancelTimerSource.Dispose();
     }
 
-    void EnqueuePoke(KernelContent content)
+    bool HasPokeText(string? message) =>
+        pokeQueue.Any(entry => entry.Content is TextContent text && text.Text == message);
+
+    void EnqueuePoke(KernelContent content, bool temporary)
     {
         if (pokeQueue.Count > 11)
             pokeQueue.Dequeue(); //消息过多，丢失早期消息
 
-        pokeQueue.Enqueue(content);
+        pokeQueue.Enqueue((content, temporary));
         lastPokeTime = DateTime.Now; //重新计时，防止后续还有Poke
     }
-    void FlashPoke(ChatMessageContent message)
+    List<KernelContent>? FlashPoke(ChatMessageContent message)
     {
         if (pokeQueue.Count == 0)
-            return;
+            return null;
 
+        List<KernelContent>? temporaryAttachments = null;
         StringBuilder pokeTextBuilder = new();
         while (pokeQueue.Count > 0)
         {
-            KernelContent item = pokeQueue.Dequeue();
+            (KernelContent item, bool temporary) = pokeQueue.Dequeue();
             if (item is TextContent textContent)
             {
                 if (string.IsNullOrEmpty(textContent.Text))
                     continue;
                 pokeTextBuilder.AppendLine(textContent.Text);
             }
+            else if (languageModel?.SupportsMultimodal(item.GetType()) != true)
+            {
+                pokeTextBuilder.AppendLine(item is ImageContent
+                    ? "当前语言模型不支持图片输入。"
+                    : "当前语言模型不支持此附件类型。");
+            }
             else
             {
                 message.Items.Add(item);
+                if (temporary)
+                    (temporaryAttachments ??= new()).Add(item);
             }
         }
 
@@ -407,6 +431,7 @@ public class ChatBot : IAsyncDisposable
         message.Content = string.IsNullOrEmpty(message.Content)
             ? pokeText
             : $"{message.Content}\n\n{pokeText}";
+        return temporaryAttachments;
     }
     async void StartPokePusher(float debounceTime, CancellationToken cancellationToken = default)
     {

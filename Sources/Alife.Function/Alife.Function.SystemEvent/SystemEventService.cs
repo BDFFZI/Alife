@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
+using Alife.Function.Vision;
+using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace Alife.Function.SystemEvent;
@@ -19,7 +21,8 @@ public class SystemEventService(
     IAlifeApplication alifeApplication,
     XmlFunctionCaller functionService,
     ILanguageModel languageModel,
-    Interactor<SystemEventService> interactor) :
+    Interactor<SystemEventService> interactor,
+    VisionService? visionService = null) :
     ChatBehaviour,
     IConfigurable<SystemEventServiceConfig>,
     ISystemEventService
@@ -133,7 +136,7 @@ public class SystemEventService(
                 if (currentScheduledCount >= Configuration.ScheduledWakeIntervalMaxPowerCount)
                     message += "\n自动计划唤醒已达最大间隔时间，请与用户进行任意聊天，从而重新活跃。";
 
-                interactor.Poke(message);
+                _ = PushEventAsync(message);
                 currentScheduledCount = Math.Min(currentScheduledCount + 1, Configuration.ScheduledWakeIntervalMaxPowerCount);
             }
 
@@ -160,7 +163,7 @@ public class SystemEventService(
                 return;
 
             if (nextActiveWakeTime != default)
-                interactor.Poke(Configuration.ActiveWakePrompt.Trim());
+                _ = PushEventAsync(Configuration.ActiveWakePrompt.Trim());
 
             int offset = Configuration.ActiveWakeRandomOffsetSeconds;
             int interval = Configuration.ActiveWakeIntervalSeconds + Random.Shared.Next(-offset, offset + 1);
@@ -207,7 +210,7 @@ public class SystemEventService(
                     operationWindowStart = now;
                     operationReversalCount = 0;
                     nextOperationNotifyTime = now.AddSeconds(Configuration.LargeOperationCooldownSeconds);
-                    interactor.Poke(Configuration.LargeOperationPrompt.Trim());
+                    _ = PushEventAsync(Configuration.LargeOperationPrompt.Trim());
                 }
             }
         }
@@ -227,7 +230,37 @@ public class SystemEventService(
 
         awayReported = away;
         if (Configuration.EnablePresenceEvent)
-            interactor.Poke(away ? Configuration.AwayPrompt.Trim() : Configuration.BackPrompt.Trim());
+            _ = PushEventAsync(away ? Configuration.AwayPrompt.Trim() : Configuration.BackPrompt.Trim());
+    }
+
+    async Task PushEventAsync(string message)
+    {
+        ChatMessageContent? screen = null;
+        if (ScreenState.IsScreenOn == false)
+            message += "\n注意：设备已息屏，用户可能在外。";
+        else if (Configuration.EnableScreenVision && visionService != null)
+        {
+            try
+            {
+                (screen, bool hasScreenContent) = await visionService.AnalyseWindowImageAsync(-1, message);
+                if (hasScreenContent)
+                    message += "\n当前屏幕内容已自动推送";
+                screen.Content = string.IsNullOrWhiteSpace(screen.Content) ? message : $"{message}\n{screen.Content}";
+            }
+            catch (OperationCanceledException) when (DestroyCancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception e)
+            {
+                AlifeLog.LogError(e);
+            }
+        }
+
+        if (DestroyCancellationToken.IsCancellationRequested)
+            return;
+
+        interactor.Poke(screen ?? new ChatMessageContent(AuthorRole.User, message));
     }
 
     void OnChatFinished(ChatContext obj)

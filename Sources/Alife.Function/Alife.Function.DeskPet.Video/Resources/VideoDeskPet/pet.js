@@ -112,7 +112,10 @@
                 ctx.drawImage(icon, msg.mirrored ? w - x - width : x, y, width, height);
             }
         }
-        if (!video.ended) requestAnimationFrame(() => draw(video, msg, icon, fitted));
+        if (video.ended) return;
+        const next = () => draw(video, msg, icon, fitted);
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(next);
+        else requestAnimationFrame(next);
     }
 
     async function play(msg) {

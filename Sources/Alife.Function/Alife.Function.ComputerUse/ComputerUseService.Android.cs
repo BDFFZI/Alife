@@ -7,14 +7,9 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Client.Android;
-using Alife.Foundation;
-using Alife.Function.Language.OpenAI;
-using Alife.Function.Vision;
 using Android.Content;
 using Android.Runtime;
 using Android.Views;
-using Microsoft.SemanticKernel;
-using SkiaSharp;
 using Point = System.Drawing.Point;
 using Rectangle = System.Drawing.Rectangle;
 
@@ -22,32 +17,6 @@ namespace Alife.Function.ComputerUse;
 
 public partial class ComputerUseService
 {
-    public partial async Task Screenshot(int delaySeconds, CancellationToken cancellationToken)
-    {
-        RequireImageInput();
-        await Task.Delay(Math.Clamp(delaySeconds, 0, 30) * 1000, cancellationToken);
-        using SKBitmap screen = await CaptureScreenAsync(cancellationToken);
-        Rectangle screenRect = new(0, 0, screen.Width, screen.Height);
-        using SKBitmap view = ScreenAnnotation.Render(screen, screenRect, alifeApplication.GetCursorPosition());
-        RecordScreenshot(new Size(view.Width, view.Height));
-        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
-        ClearPendingReport();
-    }
-
-    public partial async Task Zoom(int x, int y, int width, int height, CancellationToken cancellationToken)
-    {
-        RequireImageInput();
-        Rectangle target = ToScreenRect(x, y, width, height);
-        using SKBitmap screen = await CaptureScreenAsync(cancellationToken);
-        Rectangle region = Rectangle.Intersect(target, new Rectangle(0, 0, screen.Width, screen.Height));
-        if (region.Width < 6 || region.Height < 6)
-            throw new InvalidOperationException("要放大的区域太小或不在屏幕里");
-        using SKBitmap view = ScreenAnnotation.Render(screen, region, alifeApplication.GetCursorPosition());
-        interactor.Poke($"放大图 {view.Width}×{view.Height}，仅用于看清细节；操作坐标仍按最近一张全屏截图。");
-        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
-        ClearPendingReport();
-    }
-
     public partial async Task MouseClick(
         int x, int y, MouseButton button, int holdMilliseconds, int clickCount, CancellationToken cancellationToken)
     {
@@ -83,7 +52,7 @@ public partial class ComputerUseService
             ? $"已完成 {clickCount} 次长按（右键）。"
             : $"已完成 {clickCount} 次点击。") +
             DescribeClickTarget(windowHit, focusBeforeName, focusAfterName);
-        await ReportActionAsync(caption);
+        ReportAction(caption);
     }
 
     public partial async Task MouseMove(
@@ -100,13 +69,13 @@ public partial class ComputerUseService
         Point end = ToScreenPoint(toX, toY, "移动终点");
         if (holdButton == MouseButton.None)
         {
-            await ReportActionAsync("Android 触摸屏没有悬停指针，已忽略本次移动。");
+            ReportAction("Android 触摸屏没有悬停指针，已忽略本次移动。");
             return;
         }
 
         string? focusBeforeName = await GetFocusNameAsync(cancellationToken);
         await ExecuteAsync($"input swipe {start.X} {start.Y} {end.X} {end.Y} {Math.Max(1, duration)}", cancellationToken);
-        await ReportActionAsync("已完成拖拽。" + DescribeFocusChange(focusBeforeName, await GetFocusNameAsync(cancellationToken)));
+        ReportAction("已完成拖拽。" + DescribeFocusChange(focusBeforeName, await GetFocusNameAsync(cancellationToken)));
     }
 
     public partial async Task MouseScroll(
@@ -132,7 +101,7 @@ public partial class ComputerUseService
                 await ExecuteAsync($"input swipe {point.X} {point.Y} {endX} {point.Y} 250", cancellationToken);
         }
 
-        await ReportActionAsync($"已滚动：纵向 {vertical} 格，横向 {horizontal} 格。");
+        ReportAction($"已滚动：纵向 {vertical} 格，横向 {horizontal} 格。");
     }
 
     public partial async Task PressKey(string keys, int holdMilliseconds, CancellationToken cancellationToken)
@@ -164,7 +133,7 @@ public partial class ComputerUseService
 
         string caption = (hold == 0 ? $"已按下 {keys}。" : $"已按住 {keys} {hold} 毫秒后松开。") +
                          DescribeFocusChange(focusBeforeName, await GetFocusNameAsync(cancellationToken));
-        await ReportActionAsync(caption);
+        ReportAction(caption);
     }
 
     public partial async Task TypeText(string text, CancellationToken cancellationToken)
@@ -176,7 +145,7 @@ public partial class ComputerUseService
             await TypeAsciiAsync(text, cancellationToken);
         else
             await TypeUnicodeAsync(text, cancellationToken);
-        await ReportActionAsync($"已向当前焦点输入 {text.Length} 个字符。");
+        ReportAction($"已向当前焦点输入 {text.Length} 个字符。");
     }
 
     public partial async Task ListWindows()
@@ -253,7 +222,7 @@ public partial class ComputerUseService
         Rectangle visibleRegion = Rectangle.Intersect(focused?.Rect ?? target.Rect, screenRect);
         if (visibleRegion.Width < 6 || visibleRegion.Height < 6)
             visibleRegion = screenRect;
-        await ReportActionAsync(
+        ReportAction(
             $"已切到窗口“{target.Name}”。\n窗口 Rect：左上 ({visibleRegion.X},{visibleRegion.Y})，尺寸 {visibleRegion.Width}×{visibleRegion.Height}");
 
         bool IsTarget(VisibleWindow? window)
@@ -268,20 +237,6 @@ public partial class ComputerUseService
         }
     }
 
-    protected override Task OnStart()
-    {
-        functionCaller.ChatCalledAsync += FlushPendingReportAsync;
-        return Task.CompletedTask;
-    }
-
-    protected override Task OnDestroy()
-    {
-        functionCaller.ChatCalledAsync -= FlushPendingReportAsync;
-        ClearPendingReport();
-        return Task.CompletedTask;
-    }
-
-    const int SettleMilliseconds = 700;
     const int TextChunkLength = 200;
 
     static readonly Regex WindowHeaderPattern = new(@"Window\{([0-9a-f]+) u\d+ (.+)\}:", RegexOptions.Compiled);
@@ -292,32 +247,6 @@ public partial class ComputerUseService
         RegexOptions.Compiled);
     sealed record VisibleWindow(string Id, string Name, Rectangle Rect, bool Visible);
     sealed record InputWindow(string Name, Rectangle Rect, Rectangle TouchableRegion, double Alpha);
-
-    Task ReportActionAsync(string caption)
-    {
-        lock (pendingReportLock)
-            hasPendingReport = true;
-        interactor.Poke(caption);
-        return Task.CompletedTask;
-    }
-
-    async Task FlushPendingReportAsync()
-    {
-        if (ShouldCaptureAfterAction() == false)
-            return;
-
-        using SKBitmap screen = await CaptureAfterActionAsync();
-        Rectangle screenRect = new(0, 0, screen.Width, screen.Height);
-        using SKBitmap view = ScreenAnnotation.Render(screen, screenRect, alifeApplication.GetCursorPosition());
-        RecordScreenshot(new Size(view.Width, view.Height));
-        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
-    }
-
-    void ClearPendingReport()
-    {
-        lock (pendingReportLock)
-            hasPendingReport = false;
-    }
 
     async Task<List<VisibleWindow>> GetWindowsAsync(CancellationToken cancellationToken)
     {
@@ -513,27 +442,11 @@ public partial class ComputerUseService
         return windowName.Contains('/') && windowName.Contains(' ') == false ? windowName : null;
     }
 
-    static Task<SKBitmap> CaptureScreenAsync(CancellationToken cancellationToken)
-        => ScreenCapture.CaptureScreenAsync(cancellationToken);
-
-    static async Task<SKBitmap> CaptureAfterActionAsync()
-    {
-        await Task.Delay(SettleMilliseconds);
-        return await CaptureScreenAsync(CancellationToken.None);
-    }
-
     static async Task ExecuteAsync(string command, CancellationToken cancellationToken)
     {
         AndroidAlifePlatform.ShellResult result = await AndroidAlifePlatform.ExecuteShellAsync(command, cancellationToken);
         if (result.ExitCode != 0)
             throw new InvalidOperationException($"Android Shell 命令失败（退出码 {result.ExitCode}）：{result.Output.Trim()}");
-    }
-
-    static byte[] EncodeJpeg(SKBitmap bitmap)
-    {
-        using SKImage image = SKImage.FromBitmap(bitmap);
-        using SKData data = image.Encode(SKEncodedImageFormat.Jpeg, 85);
-        return data.ToArray();
     }
 
     static bool IsAscii(string text)

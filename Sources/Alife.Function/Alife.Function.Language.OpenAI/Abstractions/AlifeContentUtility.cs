@@ -9,6 +9,7 @@ using Alife.Foundation;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace Alife.Function.Language.OpenAI;
 
@@ -24,11 +25,11 @@ public static class AlifeContentUtility
             null,
             [
                 ("pathOrUrl", "", "String"),
-                ("persistent", "将内容常驻上下文以持续分析", "bool"),
+                ("persistent", "默认仅供下一轮分析，获授权后可设为 true 保留在上下文中", "bool"),
             ],
-            async (context, _) => {
+            async (context, cancellationToken) => {
                 bool persistent = IsPersistentRequested(context);
-                if (persistent && !allowPersistent())
+                if (persistent && allowPersistent() == false)
                     throw new Exception("persistent模式未授权，无法使用。");
 
                 string pathOrUrl = context.Parameters["pathOrUrl"];
@@ -45,7 +46,13 @@ public static class AlifeContentUtility
                         File.Delete(path);
                 }
 
-                AlifeContentQueue.Add(chatBot, content, !persistent);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (chatBot.LanguageModel?.SupportsMultimodal(content.GetType()) != true)
+                    throw new InvalidOperationException($"当前角色的语言模型未启用对应的多模态输入（{content.GetType().Name}），请检查语言模型配置。");
+
+                ChatMessageContent message = new(AuthorRole.User, persistent ? "[多模态内容]" : "[多模态内容(临时)]");
+                message.Items.Add(content);
+                chatBot.Poke(message, temporary: !persistent);
             });
 
         static bool IsPersistentRequested(XmlContext context)

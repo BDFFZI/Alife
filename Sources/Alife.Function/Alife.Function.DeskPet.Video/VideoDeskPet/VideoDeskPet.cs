@@ -765,13 +765,11 @@ public sealed partial class VideoDeskPet(
                     }
                 }
 #endif
-                if (regionsChanged)
-                {
-                    // A 16 ms timer can land on alternate Windows clock ticks. Sample the hand every tick.
-                    if (OperatingSystem.IsWindows())
-                        timer.Period = TimeSpan.FromMilliseconds(wholeInput ? 8 : 16);
-                    await UpdateInputRegions(together);
-                }
+                // 静止时由视频帧驱动绘制。移动和合演保持原节拍，Windows 抓取时加密采样。
+                TimeSpan period = TimeSpan.FromMilliseconds(wholeInput && OperatingSystem.IsWindows() ? 8 :
+                    state == "idle" && activeShow == null ? 40 : 16);
+                if (timer.Period != period) timer.Period = period;
+                if (regionsChanged) await UpdateInputRegions(together);
                 if (bounds != lastSentBounds)
                 {
                     await view.SetBoundsAsync(bounds);

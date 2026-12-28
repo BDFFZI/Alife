@@ -6,7 +6,6 @@
 @using System.Threading.Tasks
 @using Alife.Foundation
 @using Alife.Framework
-@using Alife.Function.Speech
 @using AntDesign
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
@@ -16,13 +15,15 @@
 @attribute [CharacterCreationOption("预设角色", "star")]
 @implements IAsyncDisposable
 @inject ConfigurationSystem Configurations
+@inject Alife.Client.IAlifeClient Client
+@inject ModuleSystem Modules
 @inject PluginContext Plugins
-@inject ILoggerFactory LoggerFactory
+@inject ILogger<CharacterPresetPickerUI> Logger
 @inject IJSRuntime JsRuntime
 
 <Modal Title="预设角色" WrapClassName="character-preset-modal" Visible="true" Centered="true" Width="@("min(94vw, 560px)")"
        OkText="@("创建")" CancelText="@("取消")" ConfirmLoading="@Saving"
-       OkButtonProps="@(new ButtonProps { Disabled = selected == null || loadingPack || loadingVoice || string.IsNullOrWhiteSpace(name) })"
+       OkButtonProps="@(new ButtonProps { Disabled = selected == null || loadingPack || string.IsNullOrWhiteSpace(name) })"
        OnOk="SubmitAsync" OnCancel="CancelAsync">
     <div class="preset-picker">
         <div class="character-presets" role="group" aria-label="选择角色预设">
@@ -105,7 +106,7 @@
         else
         {
             <AntDesign.Text Type="@TextElementType.Secondary">
-                选中角色后会准备桌宠和声线。首次下载语音模型约 424 MB，所有预设共用。
+                选中角色后会准备桌宠和声线。首次下载语音模型，所有预设共用。
             </AntDesign.Text>
         }
     </div>
@@ -129,9 +130,6 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-}
-
-.character-presets button, .preset-listen {
     gap: 9px;
     cursor: pointer;
     background: var(--alife-bg-container);
@@ -276,8 +274,21 @@
     padding-right: 6px;
 }
 
-@@media (max-width: 480px) {
-    .character-presets { gap: 6px; grid-auto-rows: 78px; max-height: 162px; }
+@@media (min-width: 600px) {
+    .character-presets button {
+        justify-content: flex-start;
+        padding-left: 8px;
+        gap: 6px;
+    }
+}
+
+@@media (max-width: 599px) {
+    .character-presets {
+        grid-template-columns: repeat(auto-fit, minmax(max(68px, 22%), 1fr));
+        gap: 6px;
+        grid-auto-rows: 78px;
+        max-height: 246px;
+    }
     .character-presets button span[title] { max-width: 100%; }
     .character-presets button { flex-direction: column; gap: 4px; font-size: 13px; padding: 8px 2px; }
     .preset-intro { padding-right: 10px; }
@@ -322,10 +333,6 @@
         disposed = true;
         selection.Cancel();
         selection.Dispose();
-        if (voicePreview != null)
-        {
-            voicePreview.ProgressChanged -= OnVoiceProgress;
-        }
         string? oldAnimation = animation;
         bool hadVideo = attachedVideo != null;
         bool hadAudio = boundAudio != null;
@@ -405,7 +412,6 @@
     DotNetObjectReference<CharacterPresetPickerUI>? mediaReceiver;
     PresetVoicePreview? voicePreview;
     CancellationTokenSource selection = new();
-    SemaphoreSlim voiceGate = new(1, 1);
     long selectionVersion;
     long attachedVideoVersion;
     long boundAudioVersion;
@@ -440,8 +446,7 @@
             avatars.Add(preset, (image, "data:image/png;base64," + Convert.ToBase64String(image)));
         }
         mediaReceiver = DotNetObjectReference.Create(this);
-        voicePreview = new PresetVoicePreview(LoggerFactory);
-        voicePreview.ProgressChanged += OnVoiceProgress;
+        voicePreview = new PresetVoicePreview(Logger, new Progress<(string Step, float? Fraction)>(OnVoiceProgress));
     }
 
     protected override Task OnAfterRenderAsync(bool firstRender)
@@ -462,7 +467,7 @@
     Task SubmitAsync()
     {
         CharacterPreset preset = selected!;
-        return CreateAsync(new(name, character => preset.Apply(character, Configurations), avatars[preset].Image));
+        return CreateAsync(new(name, character => preset.Apply(character, Configurations, Client, Modules, Plugins), avatars[preset].Image));
     }
 
     async Task SelectAsync(CharacterPreset preset)
@@ -559,20 +564,11 @@
 
     async Task LoadVoiceAsync(long version, CharacterPreset preset, CancellationToken token)
     {
-        bool enteredGate = false;
         try
         {
-            await voiceGate.WaitAsync(token);
-            enteredGate = true;
-            if (token.IsCancellationRequested || version != selectionVersion) return;
-            string? sample = await voicePreview!.SynthesizeAsync(preset, token);
+            string sample = await voicePreview!.SynthesizeAsync(preset, token);
             if (token.IsCancellationRequested == false && version == selectionVersion)
             {
-                if (sample == null)
-                {
-                    voiceError = "声线暂不可用，可先创建角色。";
-                    return;
-                }
                 playing = false;
                 audioNeedsGesture = false;
                 boundAudio = null;
@@ -588,7 +584,6 @@
         }
         finally
         {
-            if (enteredGate) voiceGate.Release();
             if (token.IsCancellationRequested == false && version == selectionVersion)
             {
                 loadingVoice = false;

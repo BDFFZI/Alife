@@ -7,7 +7,6 @@ using Microsoft.SemanticKernel;
 
 namespace Alife.Function.Language.OpenAI;
 
-/// <summary>视频内容：协议序列化为 <c>video_url</c>。AI 通过 <c>LoadVideo</c> 查看，用 temp 参数选择临时/保留。</summary>
 public sealed class VideoUrlContent(string url) : KernelContent
 {
     /// <summary>data URI（网络地址在上传前已下载固化为 base64）。</summary>

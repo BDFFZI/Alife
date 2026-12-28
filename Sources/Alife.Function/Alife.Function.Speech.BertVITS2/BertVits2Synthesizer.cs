@@ -30,15 +30,20 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
         IProgress<(string Step, float? Fraction)>? progress, CancellationToken lifetimeToken)
     {
         string directory = Path.Combine(AlifePath.RuntimeFolderPath, ModelName, "onnx");
-        await DownloadGate.WaitAsync(lifetimeToken);
+        await ModelGate.WaitAsync(lifetimeToken);
         try
         {
-            string[] missing = Files.Where(name => File.Exists(Path.Combine(directory, name)) == false).ToArray();
-            if (missing.Length > 0) await DownloadAsync(missing);
+            if (shared == null)
+            {
+                string[] missing = Files.Where(name => File.Exists(Path.Combine(directory, name)) == false).ToArray();
+                if (missing.Length > 0) await DownloadAsync(missing);
+                progress?.Report(("正在加载 Bert-VITS2", null));
+                shared = await RunInferenceAsync(() => new Model(directory, lifetimeToken), lifetimeToken);
+            }
+            users++;
+            return new BertVits2Synthesizer(shared, lifetimeToken);
         }
-        finally { DownloadGate.Release(); }
-        progress?.Report(("正在加载 Bert-VITS2", null));
-        return await RunInferenceAsync(() => new BertVits2Synthesizer(directory, lifetimeToken), lifetimeToken);
+        finally { ModelGate.Release(); }
 
         async Task DownloadAsync(string[] missing)
         {
@@ -65,24 +70,30 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
         }
     }
 
-    public async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text, CancellationToken cancellationToken = default)
+        => GenerateSpeechAsync(text, SpeakerId, cancellationToken);
+
+    internal async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text, int speaker,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text)) yield break;
-        int speaker = SpeakerId;
         if ((uint)speaker >= Speakers.Count) throw new ArgumentOutOfRangeException(nameof(SpeakerId));
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
         CancellationToken token = lifetime.Token;
-        await gate.WaitAsync(token);
+        await streamGate.WaitAsync(token);
+        bool admitted = false;
         try
         {
+            ObjectDisposedException.ThrowIf(model == null, this);
+            await SynthesisSlots.WaitAsync(token);
+            admitted = true;
             using RunOptions options = new();
             using CancellationTokenRegistration registration = token.Register(() => options.Terminate = true);
             float[] block = new float[Channels * (ChunkFrames + 2 * ContextFrames)];
             float[] output = new float[ChunkFrames * SamplesPerFrame];
-            foreach (string sentence in pronunciation.Split(text))
+            foreach (string sentence in model.Pronunciation.Split(text))
             {
-                using IDisposableReadOnlyCollection<OrtValue> acoustic = await RunAsync(() => Encode(sentence, speaker, options));
+                using IDisposableReadOnlyCollection<OrtValue> acoustic = await RunAsync(() => model.Encode(sentence, speaker, options));
                 OrtValue latent = acoustic[0];
                 int frames = checked((int)latent.GetTensorTypeAndShape().Shape[2]);
                 for (int offset = 0; offset < frames; offset += ChunkFrames)
@@ -98,7 +109,7 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
                         for (int channel = 0; channel < Channels; channel++)
                             source.Slice(channel * frames + start, width).CopyTo(block.AsSpan(channel * width));
                         using OrtValue input = OrtValue.CreateTensorValueFromMemory(block, [1, Channels, width]);
-                        using IDisposableReadOnlyCollection<OrtValue> decoded = decoder.Run(options,
+                        using IDisposableReadOnlyCollection<OrtValue> decoded = model.Decoder.Run(options,
                             ["latent", "speaker"], [input, acoustic[1]], ["audio"]);
                         decoded[0].GetTensorDataAsSpan<float>().Slice(skip, length).CopyTo(output);
                         return length;
@@ -117,14 +128,32 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
                 }
             }
         }
-        finally { gate.Release(); }
+        finally
+        {
+            if (admitted) SynthesisSlots.Release();
+            streamGate.Release();
+        }
     }
 
     public async ValueTask DisposeAsync()
     {
-        await gate.WaitAsync();
-        try { Release(); }
-        finally { gate.Release(); }
+        await streamGate.WaitAsync();
+        try
+        {
+            if (model == null) return;
+            await ModelGate.WaitAsync();
+            try
+            {
+                if (--users == 0)
+                {
+                    shared = null;
+                    model.Dispose();
+                }
+                model = null;
+            }
+            finally { ModelGate.Release(); }
+        }
+        finally { streamGate.Release(); }
     }
 
     const int Channels = 192;
@@ -139,7 +168,11 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
     const string DecoderFile = "decoder.onnx";
 #endif
     static readonly string[] Files = ["text22-int8.onnx", "features20.onnx", DecoderFile, "pronunciation.txt"];
-    static readonly SemaphoreSlim DownloadGate = new(1, 1);
+    static readonly SemaphoreSlim ModelGate = new(1, 1);
+    // 限制同时生成的语音流，避免过多角色争用 CPU 使每一路播放都断续。
+    static readonly SemaphoreSlim SynthesisSlots = new(3, 3);
+    static Model? shared;
+    static int users;
 
 #if ANDROID
     const int InferenceThreads = 4;
@@ -197,72 +230,83 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
     }
 
     readonly CancellationToken lifetimeToken;
-    readonly SemaphoreSlim gate = new(1, 1);
-    readonly ChinesePronunciation pronunciation;
-    readonly InferenceSession encoder;
-    readonly InferenceSession features;
-    readonly InferenceSession decoder;
+    readonly SemaphoreSlim streamGate = new(1, 1);
+    Model? model;
 
-    BertVits2Synthesizer(string directory, CancellationToken token)
+    BertVits2Synthesizer(Model model, CancellationToken lifetimeToken)
     {
-        lifetimeToken = token;
-        try
+        this.model = model;
+        this.lifetimeToken = lifetimeToken;
+    }
+
+    sealed class Model : IDisposable
+    {
+        public ChinesePronunciation Pronunciation { get; }
+        public InferenceSession Decoder { get; }
+
+        public Model(string directory, CancellationToken token)
         {
-            pronunciation = new ChinesePronunciation(Path.Combine(directory, Files[3]));
-            using SessionOptions options = new() {
+            try
+            {
+                Pronunciation = new ChinesePronunciation(Path.Combine(directory, Files[3]));
+                using SessionOptions options = new() {
 #if ANDROID
-                IntraOpNumThreads = Math.Min(InferenceThreads, Environment.ProcessorCount),
-                EnableCpuMemArena = true
+                    IntraOpNumThreads = Math.Min(InferenceThreads, Environment.ProcessorCount),
+                    EnableCpuMemArena = true
 #else
-                IntraOpNumThreads = Math.Min(8, Environment.ProcessorCount),
-                EnableCpuMemArena = false
+                    IntraOpNumThreads = Math.Min(8, Environment.ProcessorCount),
+                    EnableCpuMemArena = false
 #endif
-            };
-            encoder = Load(Files[0]);
-            features = Load(Files[1]);
-            decoder = Load(Files[2]);
+                };
+                encoder = Load(Files[0]);
+                features = Load(Files[1]);
+                Decoder = Load(Files[2]);
 
-            InferenceSession Load(string file)
+                InferenceSession Load(string file)
+                {
+                    token.ThrowIfCancellationRequested();
+                    return new InferenceSession(Path.Combine(directory, file), options);
+                }
+            }
+            catch
             {
-                token.ThrowIfCancellationRequested();
-                return new InferenceSession(Path.Combine(directory, file), options);
+                Dispose();
+                throw;
             }
         }
-        catch
+
+        public void Dispose()
         {
-            Release();
-            throw;
+            Decoder?.Dispose();
+            features?.Dispose();
+            encoder?.Dispose();
         }
-    }
 
-    void Release()
-    {
-        decoder?.Dispose();
-        features?.Dispose();
-        encoder?.Dispose();
-    }
-
-    IDisposableReadOnlyCollection<OrtValue> Encode(string sentence, int speaker, RunOptions options)
-    {
-        (long[] tokens, long[] phones, long[] tones, int[] counts) = pronunciation.Encode(sentence);
-        using OrtValue ids = OrtValue.CreateTensorValueFromMemory(tokens, [1, tokens.Length]);
-        using IDisposableReadOnlyCollection<OrtValue> hidden = encoder.Run(options, ["input_ids"], [ids], ["features"]);
-        ReadOnlySpan<float> states = hidden[0].GetTensorDataAsSpan<float>();
-        int length = phones.Length;
-        float[] expanded = new float[1024 * length];
-        for (int channel = 0; channel < 1024; channel++)
+        public IDisposableReadOnlyCollection<OrtValue> Encode(string sentence, int speaker, RunOptions options)
         {
-            int position = channel * length;
-            for (int i = 0; i < counts.Length; i++)
+            (long[] tokens, long[] phones, long[] tones, int[] counts) = Pronunciation.Encode(sentence);
+            using OrtValue ids = OrtValue.CreateTensorValueFromMemory(tokens, [1, tokens.Length]);
+            using IDisposableReadOnlyCollection<OrtValue> hidden = encoder.Run(options, ["input_ids"], [ids], ["features"]);
+            ReadOnlySpan<float> states = hidden[0].GetTensorDataAsSpan<float>();
+            int length = phones.Length;
+            float[] expanded = new float[1024 * length];
+            for (int channel = 0; channel < 1024; channel++)
             {
-                expanded.AsSpan(position, counts[i]).Fill(states[i * 1024 + channel]);
-                position += counts[i];
+                int position = channel * length;
+                for (int i = 0; i < counts.Length; i++)
+                {
+                    expanded.AsSpan(position, counts[i]).Fill(states[i * 1024 + channel]);
+                    position += counts[i];
+                }
             }
+            using OrtValue x = OrtValue.CreateTensorValueFromMemory(phones, [1, length]);
+            using OrtValue tone = OrtValue.CreateTensorValueFromMemory(tones, [1, length]);
+            using OrtValue voice = OrtValue.CreateTensorValueFromMemory(new long[] { speaker }, [1]);
+            using OrtValue bert = OrtValue.CreateTensorValueFromMemory(expanded, [1, 1024, length]);
+            return features.Run(options, ["x", "tone", "speaker", "bert"], [x, tone, voice, bert], ["latent", "g"]);
         }
-        using OrtValue x = OrtValue.CreateTensorValueFromMemory(phones, [1, length]);
-        using OrtValue tone = OrtValue.CreateTensorValueFromMemory(tones, [1, length]);
-        using OrtValue voice = OrtValue.CreateTensorValueFromMemory(new long[] { speaker }, [1]);
-        using OrtValue bert = OrtValue.CreateTensorValueFromMemory(expanded, [1, 1024, length]);
-        return features.Run(options, ["x", "tone", "speaker", "bert"], [x, tone, voice, bert], ["latent", "g"]);
+
+        readonly InferenceSession encoder;
+        readonly InferenceSession features;
     }
 }

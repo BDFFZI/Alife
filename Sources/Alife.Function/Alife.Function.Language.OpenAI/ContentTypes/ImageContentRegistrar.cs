@@ -8,7 +8,6 @@ using Microsoft.SemanticKernel;
 
 namespace Alife.Function.Language.OpenAI;
 
-/// <summary>图片内容：协议序列化为 <c>image_url</c>。AI 通过 <c>LoadImage</c> 查看，用 temp 参数选择临时/保留。</summary>
 public sealed class ImageContentRegistrar : AlifeContentRegistrar
 {
     public override string DisplayName => "图片输入";

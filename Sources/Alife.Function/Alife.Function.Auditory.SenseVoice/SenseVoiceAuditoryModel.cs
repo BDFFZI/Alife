@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using SherpaOnnx;
@@ -29,7 +31,8 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
 
     public SenseVoiceAuditoryModelConfig Configuration { get; set; } = null!;
 
-    public IAudioRecognizer CreateAudioRecognizer() => new SenseVoiceAudioRecognizer(recognizer, vadConfig);
+    public IAudioRecognizer CreateAudioRecognizer() => new SenseVoiceAudioRecognizer(
+        recognizer ?? throw new InvalidOperationException("SenseVoice 模型尚未加载或已释放。"), vadConfig);
     public void DestroyAudioRecognizer(IAudioRecognizer audioRecognizer)
     {
         ((SenseVoiceAudioRecognizer)audioRecognizer).Dispose();
@@ -37,7 +40,9 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
 
     const string SenseVoiceId = "pengzhendong/sherpa-onnx-sense-voice-zh-en-ja-ko-yue";
     const string VadId = "pengzhendong/silero-vad";
-    OfflineRecognizer recognizer = null!;
+    static readonly Dictionary<(string Language, bool Normalize), (OfflineRecognizer Recognizer, int Users)> Models = new();
+    (string Language, bool Normalize) modelKey;
+    OfflineRecognizer? recognizer;
     VadModelConfig vadConfig = new();
 
     protected override async Task OnAwake()
@@ -48,26 +53,47 @@ public class SenseVoiceAuditoryModel(IAlifeApplication alifeApplication) :
         string senseVoicePath = Path.GetDirectoryName(modelFile)!;
         string vadModelPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, VadId, "silero_vad.onnx", Progress, DestroyCancellationToken);
 
-        OfflineRecognizerConfig config = new();
-        config.ModelConfig.SenseVoice.Model = Path.Combine(senseVoicePath, "model.int8.onnx");
-        config.ModelConfig.SenseVoice.Language = Configuration.Language;
-        config.ModelConfig.SenseVoice.UseInverseTextNormalization = Configuration.UseInverseTextNormalization ? 1 : 0;
-        config.ModelConfig.Tokens = Path.Combine(senseVoicePath, "tokens.txt");
-        config.ModelConfig.NumThreads = 1;
-        config.ModelConfig.Debug = 0;
-        Progress?.Report(("正在加载 SenseVoice 语音识别模型", null));
-        recognizer = new OfflineRecognizer(config);
-
         vadConfig = new VadModelConfig();
         vadConfig.SileroVad.Model = vadModelPath;
         vadConfig.SileroVad.Threshold = Configuration.VadThreshold;
         vadConfig.SileroVad.MinSilenceDuration = Configuration.VadMinSilenceDuration;
         vadConfig.SileroVad.MinSpeechDuration = Configuration.VadMinSpeechDuration;
         vadConfig.SampleRate = 16000;
+
+        modelKey = (Configuration.Language, Configuration.UseInverseTextNormalization);
+        lock (Models)
+        {
+            if (Models.TryGetValue(modelKey, out (OfflineRecognizer Recognizer, int Users) entry) == false)
+            {
+                OfflineRecognizerConfig config = new();
+                config.ModelConfig.SenseVoice.Model = modelFile;
+                config.ModelConfig.SenseVoice.Language = modelKey.Language;
+                config.ModelConfig.SenseVoice.UseInverseTextNormalization = modelKey.Normalize ? 1 : 0;
+                config.ModelConfig.Tokens = Path.Combine(senseVoicePath, "tokens.txt");
+                config.ModelConfig.NumThreads = 1;
+                config.ModelConfig.Debug = 0;
+                Progress?.Report(("正在加载 SenseVoice 语音识别模型", null));
+                entry = (new OfflineRecognizer(config), 0);
+            }
+            recognizer = entry.Recognizer;
+            Models[modelKey] = (recognizer, entry.Users + 1);
+        }
     }
+
     protected override Task OnDestroy()
     {
-        recognizer.Dispose();
+        lock (Models)
+        {
+            if (recognizer == null) return Task.CompletedTask;
+            int users = Models[modelKey].Users - 1;
+            if (users == 0)
+            {
+                Models.Remove(modelKey);
+                lock (recognizer) recognizer.Dispose();
+            }
+            else Models[modelKey] = (recognizer, users);
+            recognizer = null;
+        }
         return Task.CompletedTask;
     }
 }
