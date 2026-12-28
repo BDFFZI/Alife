@@ -183,7 +183,8 @@ public class SystemEventService(
                 lastCursor = cursor;
                 lastCursorSampleTime = now;
 
-                if (elapsed >= 0.5 || speed < Configuration.LargeOperationMinimumSpeed)
+                const int MinimumMovePixels = 200;
+                if (elapsed >= 0.5 || distance < MinimumMovePixels || speed < Configuration.LargeOperationMinimumSpeed)
                 {
                     lastMoveDistance = 0;
                     operationReversalCount = 0;
