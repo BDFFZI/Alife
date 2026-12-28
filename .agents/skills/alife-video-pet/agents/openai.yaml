@@ -1,0 +1,4 @@
+interface:
+  display_name: "Alife 视频桌宠制作"
+  short_description: "为 Alife 制作和审校桌宠角色包、单个动作、自然待机与多人合演"
+  default_prompt: "使用 $alife-video-pet 按本次指定的角色和动作范围制作或复核 Alife 视频桌宠，并给出可播放的预览与验证结果。"

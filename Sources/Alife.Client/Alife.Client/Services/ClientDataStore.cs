@@ -3,8 +3,7 @@ using Alife.Framework;
 
 namespace Alife.Client;
 
-public class ClientDataStore(StorageSystem storageSystem, CharacterSystem characterSystem,
-    IAlifeClient client, ModuleSystem moduleSystem, PluginContext pluginContext)
+public class ClientDataStore(StorageSystem storageSystem, CharacterSystem characterSystem)
 {
     public event Action? AvatarChanged;
 
@@ -48,11 +47,6 @@ public class ClientDataStore(StorageSystem storageSystem, CharacterSystem charac
     internal async Task<Character> CreateCharacterAsync(CharacterCreationRequest request)
     {
         Character character = characterSystem.CreateCharacter(request.Name.Trim());
-        HashSet<string> plugins = [.. client.GetRecommendedPluginIds(), .. client.GetOptionalPluginIds()];
-        character.Modules = moduleSystem.GetAllModules()
-            .Where(type => pluginContext.GetTypeAttachedPlugin(type) is string id && plugins.Contains(id))
-            .Select(ModuleSystem.GetModuleId)
-            .ToHashSet();
         try
         {
             request.Configure?.Invoke(character);

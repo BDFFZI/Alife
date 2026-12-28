@@ -6,7 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
+using Alife.Function.Vision;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
+using SkiaSharp;
 
 namespace Alife.Function.ComputerUse;
 
@@ -67,7 +70,24 @@ public partial class ComputerUseService(
     [Description("尝试向焦点窗口输入文本（注意如果有多个输入框，注意先让目标输入框聚焦）")]
     public partial Task TypeText(string text, CancellationToken cancellationToken = default);
 
+    public partial async Task Screenshot(int delaySeconds, CancellationToken cancellationToken)
+    {
+        RequireImageInput();
+        await Task.Delay(Math.Clamp(delaySeconds, 0, 30) * 1000, cancellationToken);
+        await PokeScreenshotAsync(null, cancellationToken);
+        ClearPendingReport();
+    }
+
+    public partial async Task Zoom(int x, int y, int width, int height, CancellationToken cancellationToken)
+    {
+        RequireImageInput();
+        await PokeScreenshotAsync(ToScreenRect(x, y, width, height), cancellationToken);
+        ClearPendingReport();
+    }
+
     const string ImageInputDisabled = "当前语言模型未启用图片输入";
+    const string ScreenshotOmitted = ImageInputDisabled + "，本轮不返回截图。";
+    const int SettleMilliseconds = 700;
 
     sealed record WindowHit(string Name, Rectangle Rect, double Opacity, bool IsForeground);
 
@@ -125,25 +145,88 @@ public partial class ComputerUseService(
         return Task.CompletedTask;
     }
 
+    protected override Task OnStart()
+    {
+        functionCaller.ChatCalledAsync += FlushPendingReportAsync;
+        return Task.CompletedTask;
+    }
+
+    protected override Task OnDestroy()
+    {
+        functionCaller.ChatCalledAsync -= FlushPendingReportAsync;
+        ClearPendingReport();
+        return Task.CompletedTask;
+    }
+
     void RequireImageInput()
     {
         if (SupportsImageInput == false)
             throw new InvalidOperationException(ImageInputDisabled);
     }
 
-    bool ShouldCaptureAfterAction()
+    void ReportAction(string caption)
+    {
+        lock (pendingReportLock)
+            hasPendingReport = true;
+        interactor.Poke(caption);
+    }
+
+    void ClearPendingReport()
+    {
+        lock (pendingReportLock)
+            hasPendingReport = false;
+    }
+
+    async Task FlushPendingReportAsync()
     {
         lock (pendingReportLock)
         {
             if (hasPendingReport == false)
-                return false;
+                return;
             hasPendingReport = false;
         }
         if (SupportsImageInput)
-            return true;
+            await Task.Delay(SettleMilliseconds);
+        await PokeScreenshotAsync(null, CancellationToken.None);
+    }
 
-        interactor.Poke(ImageInputDisabled + "，本轮不返回截图。");
+    bool CanReturnScreenshot()
+    {
+        if (SupportsImageInput)
+            return true;
+        interactor.Poke(ScreenshotOmitted);
         return false;
+    }
+
+    async Task PokeScreenshotAsync(Rectangle? target, CancellationToken cancellationToken)
+    {
+        if (CanReturnScreenshot() == false)
+            return;
+        using SKBitmap screen = await ScreenCapture.CaptureScreenAsync(cancellationToken);
+        if (CanReturnScreenshot() == false)
+            return;
+
+        Rectangle bounds = new(0, 0, screen.Width, screen.Height);
+        Rectangle region = target is Rectangle area ? Rectangle.Intersect(area, bounds) : bounds;
+        if (target != null && (region.Width < 6 || region.Height < 6))
+            throw new InvalidOperationException("要放大的区域太小或不在屏幕里");
+
+        using SKBitmap view = ScreenAnnotation.Render(screen, region, alifeApplication.GetCursorPosition());
+        using SKImage image = SKImage.FromBitmap(view);
+        using SKData data = image.Encode(SKEncodedImageFormat.Jpeg, 85);
+        Size size = new(view.Width, view.Height);
+        string caption = target == null
+            ? ScreenAnnotation.Describe(size)
+            : $"放大图 {size.Width}×{size.Height}，仅用于看清细节；操作坐标仍按最近一张全屏截图。";
+        if (target == null)
+        {
+            lastScreenshotSize = size;
+            lastScreenshotScreen = alifeApplication.GetScreenSize();
+        }
+
+        ChatMessageContent message = new(AuthorRole.User, caption);
+        message.Items.Add(new ImageContent(data.ToArray(), "image/jpeg"));
+        interactor.Poke(message);
     }
 
     Point ToScreenPoint(int x, int y, string label)
@@ -165,13 +248,6 @@ public partial class ComputerUseService(
             (int)Math.Round(region.Y * screen.Height / (double)image.Height),
             (int)Math.Round(region.Right * screen.Width / (double)image.Width),
             (int)Math.Round(region.Bottom * screen.Height / (double)image.Height));
-    }
-
-    void RecordScreenshot(Size image)
-    {
-        lastScreenshotSize = image;
-        lastScreenshotScreen = alifeApplication.GetScreenSize();
-        interactor.Poke(ScreenAnnotation.Describe(image));
     }
 
     (Size Image, Size Screen) RequireScreenshot()

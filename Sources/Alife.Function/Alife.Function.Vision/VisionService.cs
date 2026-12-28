@@ -8,8 +8,8 @@ using System.Threading.Tasks;
 using Alife.Framework;
 using Alife.Function.AIModelUtility;
 using Alife.Function.FunctionCaller;
-using Alife.Function.Language.OpenAI;
 using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
 using SkiaSharp;
 
 namespace Alife.Function.Vision;
@@ -63,13 +63,16 @@ public class VisionService(
     [Description("分析指定hwnd的窗口画面")]
     public async Task AnalyseWindowImage(long hwnd, string prompt, int replyCharCount = 64)
     {
+        PokeAnalysis((await AnalyseWindowImageAsync(hwnd, prompt, replyCharCount)).Message, prompt);
+    }
+
+    /// <summary>只返回结果。prompt 用于独立视觉模型，主模型的提示词由调用方写入返回消息的 Content。</summary>
+    public async Task<(ChatMessageContent Message, bool HasScreenContent)> AnalyseWindowImageAsync(
+        long hwnd, string prompt, int replyCharCount = 64)
+    {
         string screenshotPath = await CaptureAsync(hwnd);
 
-        //获取深度识别结果
-        prompt += Configuration.AppendPrompt;
-        if (hwnd == -1)
-            prompt += $"（这是一张屏幕截图，当前焦点窗口为{await ScreenCapture.GetForegroundTitleAsync(DestroyCancellationToken) ?? "未知"}）";
-        await AnalyseAsync(hwnd == -1 ? "屏幕分析结果" : "窗口分析结果", screenshotPath, prompt, replyCharCount, hwnd == -1);
+        return await AnalyseAsync(hwnd == -1 ? "屏幕分析结果" : "窗口分析结果", screenshotPath, prompt, replyCharCount, hwnd == -1);
     }
 
     /// <summary>
@@ -100,8 +103,7 @@ public class VisionService(
             await AlifeUtility.DownloadFileAsync(pathOrUrl, downloaded);
             pathOrUrl = downloaded;
         }
-        prompt += Configuration.AppendPrompt;
-        await AnalyseAsync("图片分析结果", pathOrUrl, prompt, replyLength);
+        PokeAnalysis((await AnalyseAsync("图片分析结果", pathOrUrl, prompt, replyLength)).Message, prompt);
     }
 
     public async Task LookImage(string pathOrUrl, string prompt, int replyLength = 64)
@@ -123,36 +125,52 @@ public class VisionService(
         return Task.CompletedTask;
     }
 
-    async Task AnalyseAsync(string title, string imagePath, string prompt, int replyCharCount, bool fullScreen = false)
+    void PokeAnalysis(ChatMessageContent message, string prompt)
     {
-        string result;
-        bool sendImage = visionModel == null && ChatBot.LanguageModel?.SupportsMultimodal(typeof(ImageContent)) == true;
+        if (message.Items is [ImageContent, ..] && string.IsNullOrWhiteSpace(prompt) == false)
+            message.Content = message.Content == null ? prompt : $"{prompt}\n{message.Content}";
+        interactor.Poke(message);
+    }
+
+    async Task<(ChatMessageContent Message, bool HasScreenContent)> AnalyseAsync(
+        string title, string imagePath, string prompt, int replyCharCount, bool fullScreen = false)
+    {
+        if (visionModel == null && ChatBot.LanguageModel?.SupportsMultimodal(typeof(ImageContent)) == true)
+        {
+            byte[] data = await File.ReadAllBytesAsync(imagePath, DestroyCancellationToken);
+            ImageContent image = new(data, ImageMimeDetection.Detect(imagePath, data));
+            ChatMessageContent message = new(AuthorRole.User, [image]);
+            if (fullScreen == false)
+            {
+                (string text, bool hasText) = await OcrAsync(imagePath, data);
+                if (hasText)
+                    message.Items.Add(new TextContent($"文字识别：{text}"));
+            }
+            return (message, true);
+        }
+
+        string result = "未配置独立视觉模型，当前语言模型也未启用图片输入，无法分析画面。";
+        bool hasScreenContent = false;
         if (visionModel != null)
         {
+            prompt += Configuration.AppendPrompt;
+            if (fullScreen)
+                prompt += $"（这是一张屏幕截图，当前焦点窗口为{await ScreenCapture.GetForegroundTitleAsync(DestroyCancellationToken) ?? "未知"}）";
             using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(DestroyCancellationToken);
             cancellation.CancelAfter(TimeSpan.FromSeconds(30));
-            result = await visionModel.QueryAsync(imagePath, prompt, replyCharCount, cancellation.Token)
-                     + "（内容不一定准确仅供参考）";
-        }
-        else
-        {
-            result = sendImage ? "已通过多模态推送" : "未配置独立视觉模型，当前语言模型也未启用图片输入，无法分析画面。";
+            result = await visionModel.QueryAsync(imagePath, prompt, replyCharCount, cancellation.Token);
+            hasScreenContent = string.IsNullOrWhiteSpace(result) == false;
+            if (hasScreenContent)
+                result += "（内容不一定准确仅供参考）";
         }
 
-        string text = fullScreen && (visionModel != null || sendImage)
-            ? $"{title}\n深度视觉：{result}"
-            : $"{title}\n文字识别：{await OcrAsync(imagePath)}\n深度视觉：{result}";
-        if (sendImage == false)
+        if (fullScreen == false || hasScreenContent == false)
         {
-            interactor.Poke(text);
-            return;
+            (string text, bool hasText) = await OcrAsync(imagePath);
+            title += $"\n文字识别：{text}";
+            hasScreenContent |= hasText;
         }
-
-        byte[] data = await File.ReadAllBytesAsync(imagePath, DestroyCancellationToken);
-        ImageContent image = new(data, ImageMimeDetection.Detect(imagePath, data));
-        AlifeContentQueue.Add(ChatBot, image, true);
-        AlifeContentQueue.Add(ChatBot, new TextContent(Interactor<VisionService>.GetMessageTag() + text), false);
-        AlifeContentQueue.Flash(ChatBot);
+        return (new ChatMessageContent(AuthorRole.User, $"{title}\n深度视觉：{result}"), hasScreenContent);
     }
 
     async Task<string> CaptureAsync(long hwnd)
@@ -165,18 +183,19 @@ public class VisionService(
         return path;
     }
 
-    async Task<string> OcrAsync(string path)
+    async Task<(string Text, bool HasText)> OcrAsync(string path, byte[]? image = null)
     {
         if (ocrModel == null)
-            return "未配置文字识别模型";
+            return ("未配置文字识别模型", false);
         try
         {
-            byte[] image = await File.ReadAllBytesAsync(path, DestroyCancellationToken);
-            return (await ocrModel.RecognizeAsync(image, DestroyCancellationToken)).Trim();
+            image ??= await File.ReadAllBytesAsync(path, DestroyCancellationToken);
+            string text = (await ocrModel.RecognizeAsync(image, DestroyCancellationToken)).Trim();
+            return (text, text.Length > 0);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return $"OCR 识别出错: {ex.Message}";
+            return ($"OCR 识别出错: {ex.Message}", false);
         }
     }
 }

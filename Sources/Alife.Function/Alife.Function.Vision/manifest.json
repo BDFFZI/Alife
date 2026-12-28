@@ -2,8 +2,7 @@
   "Version": "5.1.2",
   "Dependencies": {
     "Alife.Function.AIModelUtility": ">=5.1.1",
-    "Alife.Function.FunctionCaller": "",
-    "Alife.Function.Language.OpenAI": ">=5.0.3"
+    "Alife.Function.FunctionCaller": ""
   },
   "Environments": {
     "nuget": {

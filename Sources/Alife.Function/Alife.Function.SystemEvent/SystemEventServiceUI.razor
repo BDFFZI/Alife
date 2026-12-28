@@ -50,6 +50,17 @@
                 </Card>
 
                 <Card Size="CardSize.Small" Style="border-radius: 8px;">
+                    <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center" Gap="@("12")">
+                        <div>
+                            <Text Strong>事件附带屏幕识别</Text>
+                            <br/>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">如果角色同时启用视觉感知功能，则设备亮屏状态下每次推送事件都附带一次全屏截图，部分特殊事件除外。</Text>
+                        </div>
+                        <Switch @bind-Checked="@Configuration.EnableScreenVision"/>
+                    </Flex>
+                </Card>
+
+                <Card Size="CardSize.Small" Style="border-radius: 8px;">
                     <Flex Justify="FlexJustify.SpaceBetween" Align="FlexAlign.Center">
                         <div>
                             <Text Strong>角色开关事件</Text>

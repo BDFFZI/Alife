@@ -65,11 +65,13 @@ public sealed class BertVits2Synthesizer : ISpeechModel, IAsyncDisposable
         }
     }
 
-    public async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text, CancellationToken cancellationToken = default)
+        => GenerateSpeechAsync(text, SpeakerId, cancellationToken);
+
+    internal async IAsyncEnumerable<ReadOnlyMemory<float>> GenerateSpeechAsync(string text, int speaker,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(text)) yield break;
-        int speaker = SpeakerId;
         if ((uint)speaker >= Speakers.Count) throw new ArgumentOutOfRangeException(nameof(SpeakerId));
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
         CancellationToken token = lifetime.Token;

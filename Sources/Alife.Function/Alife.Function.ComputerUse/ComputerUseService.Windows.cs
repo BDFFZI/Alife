@@ -6,42 +6,11 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Alife.Foundation;
-using Alife.Function.Language.OpenAI;
-using Alife.Function.Vision;
-using Microsoft.SemanticKernel;
-using SkiaSharp;
 
 namespace Alife.Function.ComputerUse;
 
 public partial class ComputerUseService
 {
-    public partial async Task Screenshot(int delaySeconds, CancellationToken cancellationToken)
-    {
-        RequireImageInput();
-        await Task.Delay(Math.Clamp(delaySeconds, 0, 30) * 1000, cancellationToken);
-        using SKBitmap screen = await CaptureScreenAsync();
-        Rectangle screenRect = new(0, 0, screen.Width, screen.Height);
-        using SKBitmap view = ScreenAnnotation.Render(screen, screenRect, alifeApplication.GetCursorPosition());
-        RecordScreenshot(new Size(view.Width, view.Height));
-        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
-        ClearPendingReport();
-    }
-
-    public partial async Task Zoom(int x, int y, int width, int height, CancellationToken cancellationToken)
-    {
-        RequireImageInput();
-        Rectangle target = ToScreenRect(x, y, width, height);
-        using SKBitmap screen = await CaptureScreenAsync();
-        Rectangle region = Rectangle.Intersect(target, new Rectangle(0, 0, screen.Width, screen.Height));
-        if (region.Width < 6 || region.Height < 6)
-            throw new InvalidOperationException("要放大的区域太小或不在屏幕里");
-        using SKBitmap view = ScreenAnnotation.Render(screen, region, alifeApplication.GetCursorPosition());
-        interactor.Poke($"放大图 {view.Width}×{view.Height}，仅用于看清细节；操作坐标仍按最近一张全屏截图。");
-        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
-        ClearPendingReport();
-    }
-
     public partial async Task MouseClick(
         int x, int y, MouseButton button, int holdMilliseconds, int clickCount, CancellationToken cancellationToken)
     {
@@ -65,7 +34,7 @@ public partial class ComputerUseService
         }
 
         string warning = DescribeClickTarget(hit, foregroundName, GetWindowTitle(GetForegroundWindow()));
-        await ReportActionAsync($"已完成 {clickCount} 次点击。{warning}");
+        ReportAction($"已完成 {clickCount} 次点击。{warning}");
     }
 
     public partial async Task TypeText(string text, CancellationToken cancellationToken)
@@ -76,7 +45,7 @@ public partial class ComputerUseService
         await AcquireInputAsync(cancellationToken);
         await WaitForStableForegroundAsync(cancellationToken);
         await SendTextAsync(text, cancellationToken);
-        await ReportActionAsync($"已向当前焦点窗口输入 {text.Length} 个字符。");
+        ReportAction($"已向当前焦点窗口输入 {text.Length} 个字符。");
     }
 
     public partial async Task MouseMove(
@@ -96,13 +65,13 @@ public partial class ComputerUseService
             EnsureUserHandsOff();
             MoveCursor(start.X, start.Y);
             await MovePathAsync(start.X, start.Y, end.X, end.Y, duration, cancellationToken);
-            await ReportActionAsync("已完成鼠标移动。" + DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow())));
+            ReportAction("已完成鼠标移动。" + DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow())));
             return;
         }
 
         EnsureUserHandsOff();
         await DragAsync(start.X, start.Y, end.X, end.Y, holdButton, duration, cancellationToken);
-        await ReportActionAsync("已完成拖拽。" + DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow())));
+        ReportAction("已完成拖拽。" + DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow())));
     }
 
     public partial async Task MouseScroll(
@@ -114,7 +83,7 @@ public partial class ComputerUseService
         MoveCursor(point.X, point.Y);
         SendWheel(down, right);
 
-        await ReportActionAsync($"已滚动：纵向 {down} 格，横向 {right} 格。");
+        ReportAction($"已滚动：纵向 {down} 格，横向 {right} 格。");
     }
 
     public partial async Task PressKey(string keys, int holdMilliseconds, CancellationToken cancellationToken)
@@ -132,7 +101,7 @@ public partial class ComputerUseService
         }
         string caption = (holdMilliseconds == 0 ? $"已按下 {keys}。" : $"已按住 {keys} {hold} 毫秒后松开。") +
                          DescribeFocusChange(focusBeforeName, GetWindowTitle(GetForegroundWindow()));
-        await ReportActionAsync(caption);
+        ReportAction(caption);
     }
 
     public partial Task ListWindows()
@@ -186,7 +155,7 @@ public partial class ComputerUseService
         if (visibleRegion.Width < 6 || visibleRegion.Height < 6)
             throw new InvalidOperationException($"窗口“{title}”不在屏幕可见范围内");
 
-        await ReportActionAsync(
+        ReportAction(
             $"已切到窗口“{title}”。\n窗口 Rect：左上 ({windowRect.X},{windowRect.Y})，尺寸 {windowRect.Width}×{windowRect.Height}");
 
         void ActivateWindow()
@@ -196,19 +165,6 @@ public partial class ComputerUseService
             SetForegroundWindow(target);
             BringWindowToTop(target);
         }
-    }
-
-    protected override Task OnStart()
-    {
-        functionCaller.ChatCalledAsync += FlushPendingReportAsync;
-        return Task.CompletedTask;
-    }
-
-    protected override Task OnDestroy()
-    {
-        functionCaller.ChatCalledAsync -= FlushPendingReportAsync;
-        ClearPendingReport();
-        return Task.CompletedTask;
     }
 
     const uint InputMouse = 0;
@@ -232,7 +188,6 @@ public partial class ComputerUseService
     const int KeyScanStart = 8;
     const int KeyScanEnd = 255;
     const int VkPacket = 0xE7;
-    const int SettleMilliseconds = 700;
     const int TypeChunkLength = 16;
     const int TypeChunkDelayMilliseconds = 20;
     const int InputSettleMilliseconds = 50;
@@ -245,32 +200,6 @@ public partial class ComputerUseService
     static uint lastOwnInputTick;
     static Point placedCursor;
     static bool hasPlacedCursor;
-
-    Task ReportActionAsync(string caption)
-    {
-        lock (pendingReportLock)
-            hasPendingReport = true;
-        interactor.Poke(caption);
-        return Task.CompletedTask;
-    }
-
-    async Task FlushPendingReportAsync()
-    {
-        if (ShouldCaptureAfterAction() == false)
-            return;
-
-        using SKBitmap screen = await CaptureAfterActionAsync();
-        Rectangle screenRect = new(0, 0, screen.Width, screen.Height);
-        using SKBitmap view = ScreenAnnotation.Render(screen, screenRect, alifeApplication.GetCursorPosition());
-        RecordScreenshot(new Size(view.Width, view.Height));
-        AlifeContentQueue.Add(ChatBot, new ImageContent(EncodeJpeg(view), "image/jpeg"), true);
-    }
-
-    void ClearPendingReport()
-    {
-        lock (pendingReportLock)
-            hasPendingReport = false;
-    }
 
     static List<(nint Handle, string Title, Rect Rect)> VisibleWindows()
     {
@@ -582,17 +511,6 @@ public partial class ComputerUseService
         return key is 0x25 or 0x26 or 0x27 or 0x28 or 0x23 or 0x24 or 0x21 or 0x22 or 0x2D or 0x2E;
     }
 
-    static async Task<SKBitmap> CaptureAfterActionAsync()
-    {
-        await Task.Delay(SettleMilliseconds);
-        return await CaptureScreenAsync();
-    }
-
-    static async Task<SKBitmap> CaptureScreenAsync()
-    {
-        return await ScreenCapture.CaptureScreenAsync();
-    }
-
     static async Task AcquireInputAsync(CancellationToken cancellationToken)
     {
         for (int waited = 0; waited <= YieldTimeoutMilliseconds; waited += 200)
@@ -661,13 +579,6 @@ public partial class ComputerUseService
             0x5B or 0x5C => 0x5B,
             _ => key
         };
-    }
-
-    static byte[] EncodeJpeg(SKBitmap bitmap)
-    {
-        using SKImage image = SKImage.FromBitmap(bitmap);
-        using SKData data = image.Encode(SKEncodedImageFormat.Jpeg, 85);
-        return data.ToArray();
     }
 
     [StructLayout(LayoutKind.Sequential)]

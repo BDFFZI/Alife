@@ -1,15 +1,131 @@
 @namespace Alife.Function.Speech.BertVITS2
 @inherits Alife.Framework.ModuleUIBase<BertVits2SpeechModel, BertVits2SpeechModelConfig>
+@using System
+@using System.Threading
+@using System.Threading.Tasks
+@using Alife.Function.Speech
 @using AntDesign
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.Logging
+@implements IAsyncDisposable
+@inject ILogger<BertVits2SpeechModelUI> Logger
 
 <Form TModel="BertVits2SpeechModelConfig" Model="@Configuration" Layout="@FormLayout.Vertical">
     <FormItem Label="音色">
-        <Select TItemValue="int" TItem="string" @bind-Value="Configuration.SpeakerId" Style="width:100%">
-            @for (int i = 0; i < BertVits2SpeechModel.Speakers.Count; i++)
-            {
-                int index = i;
-                <SelectOption TItemValue="int" TItem="string" Value="@index" Label="@BertVits2SpeechModel.Speakers[index]" />
-            }
-        </Select>
+        <div style="display:flex; gap:8px; width:100%">
+            <Select TItemValue="int" TItem="string" @bind-Value="Configuration.SpeakerId" @bind-Value:after="StopPreview"
+                    Style="flex:1; min-width:0">
+                @for (int i = 0; i < BertVits2SpeechModel.Speakers.Count; i++)
+                {
+                    int index = i;
+                    <SelectOption TItemValue="int" TItem="string" Value="@index" Label="@BertVits2SpeechModel.Speakers[index]" />
+                }
+            </Select>
+            <Button OnClick="TogglePreviewAsync">
+                <Icon Type="@(busy ? IconType.Outline.Stop : IconType.Outline.Sound)" />
+                <span>@(busy ? "停止" : "试听")</span>
+            </Button>
+        </div>
+        @if (status != null)
+        {
+            <span role="status">@status</span>
+        }
+        @if (preview != null)
+        {
+            <audio controls autoplay style="width:100%; margin-top:8px" src="@preview"
+                   @onended="StopPreview" @onerror="OnPreviewFailed"></audio>
+        }
+        @if (failed)
+        {
+            <span role="alert" style="color:var(--alife-error)">无法播放该音色的试听音频。</span>
+        }
     </FormItem>
 </Form>
+
+@code {
+    public async ValueTask DisposeAsync()
+    {
+        StopPreview();
+        if (localModel != null) await localModel.DisposeAsync();
+    }
+
+    BertVits2Synthesizer? localModel;
+    CancellationTokenSource? generation;
+    string? status;
+    string? preview;
+    bool failed;
+
+    bool busy => generation != null || preview != null;
+
+    async Task TogglePreviewAsync()
+    {
+        if (busy)
+        {
+            StopPreview();
+            return;
+        }
+        failed = false;
+        int speaker = Configuration.SpeakerId;
+        using CancellationTokenSource request = new();
+        generation = request;
+        CancellationToken token = request.Token;
+        try
+        {
+            BertVits2Synthesizer? model = Module is { IsAwaked: true } ? Module.Synthesizer : localModel;
+            if (model == null)
+            {
+                status = "正在加载语音模型…";
+                Progress<(string Step, float? Fraction)> progress = new(value => {
+                    if (generation != request || localModel != null) return;
+                    status = value.Step;
+                    StateHasChanged();
+                });
+                using CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(token);
+                model = await Task.Run(() => BertVits2Synthesizer.LoadAsync(Logger, progress, loading.Token), token);
+                if (token.IsCancellationRequested)
+                {
+                    await model.DisposeAsync();
+                    return;
+                }
+                localModel = model;
+            }
+            status = "正在生成试听…";
+            StateHasChanged();
+            model.SpeakerId = speaker;
+            string wave = await model.EncodeWaveBase64Async("你好呀！今天想和我聊点什么呢？", token);
+            if (generation == request) preview = "data:audio/wav;base64," + wave;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "音色试听失败");
+            if (generation == request) OnPreviewFailed();
+        }
+        finally
+        {
+            if (generation == request)
+            {
+                generation = null;
+                status = null;
+            }
+        }
+    }
+
+    void StopPreview()
+    {
+        generation?.Cancel();
+        generation = null;
+        status = null;
+        preview = null;
+        failed = false;
+    }
+
+    void OnPreviewFailed()
+    {
+        preview = null;
+        failed = true;
+    }
+}
