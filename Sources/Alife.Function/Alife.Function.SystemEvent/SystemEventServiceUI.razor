@@ -54,7 +54,7 @@
                         <div>
                             <Text Strong>事件附带屏幕识别</Text>
                             <br/>
-                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">如果角色同时启用视觉感知功能，则设备亮屏状态下每次推送事件都附带一次全屏截图，部分特殊事件除外。</Text>
+                            <Text Type="TextElementType.Secondary" Style="font-size: 12px;">启用视觉感知后，仅在亮屏且已解锁时，阶梯唤醒、大幅操作和使用中周期唤醒会识别全屏。</Text>
                         </div>
                         <Switch @bind-Checked="@Configuration.EnableScreenVision"/>
                     </Flex>
