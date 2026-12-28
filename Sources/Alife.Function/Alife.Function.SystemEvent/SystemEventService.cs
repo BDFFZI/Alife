@@ -183,8 +183,7 @@ public class SystemEventService(
                 lastCursor = cursor;
                 lastCursorSampleTime = now;
 
-                const int MinimumMovePixels = 200;
-                if (elapsed >= 0.5 || distance < MinimumMovePixels || speed < Configuration.LargeOperationMinimumSpeed)
+                if (elapsed >= 0.5 || speed < Configuration.LargeOperationMinimumSpeed)
                 {
                     lastMoveDistance = 0;
                     operationReversalCount = 0;
@@ -229,8 +228,13 @@ public class SystemEventService(
             return;
 
         awayReported = away;
-        if (Configuration.EnablePresenceEvent)
-            _ = PushEventAsync(away ? Configuration.AwayPrompt.Trim() : Configuration.BackPrompt.Trim());
+        if (Configuration.EnablePresenceEvent == false)
+            return;
+
+        if (away)
+            _ = PushEventAsync(Configuration.AwayPrompt.Trim());
+        else
+            interactor.Poke(Configuration.BackPrompt.Trim());
     }
 
     async Task PushEventAsync(string message)
@@ -238,7 +242,7 @@ public class SystemEventService(
         ChatMessageContent? screen = null;
         if (ScreenState.IsScreenOn == false)
             message += "\n注意：设备已息屏，用户可能在外。";
-        else if (Configuration.EnableScreenVision && visionService != null)
+        else if (Configuration.EnableScreenVision && visionService != null && ScreenState.IsUnlocked)
         {
             try
             {
