@@ -36,6 +36,7 @@ public sealed class VideoDeskPetPack
     public string[]? IdleMotions { get; init; }
     public int[][]? FileIcon { get; init; }
     public Dictionary<string, string>? Functions { get; init; }
+    [JsonInclude] public Dictionary<string, string>? Expressions { get; private set; }
     public Dictionary<string, string>? Motions { get; init; }
     public Dictionary<string, Performance> Performances { get; init; } = new();
     [JsonIgnore] public Dictionary<string, Clip> Animations { get; } = new(StringComparer.Ordinal);
@@ -144,14 +145,14 @@ public sealed class VideoDeskPetPack
                 Animations.Add(key, LoadClip(file));
             }
         }
-        if (Motions is not null)
+        // 已发布的角色包把通用表情也登记在 Motions 中。显式分组的清单以作者的选择为准。
+        if (Expressions is null && Motions is not null)
         {
-            foreach ((string key, string file) in Motions)
-            {
-                Check(IsCustom(key), "请使用非保留选项名。");
-                Animations.Add(key, LoadClip(file));
-            }
+            foreach (string name in new[] { "开心", "生气", "难过", "欢呼", "惊讶", "困惑", "害羞", "好奇", "犯困", "得意", "微笑" })
+                if (Motions.Remove(name, out string? file)) (Expressions ??= new()).Add(name, file);
         }
+        AddOptions(Expressions);
+        AddOptions(Motions);
 
         foreach ((string name, Performance show) in Performances)
         {
@@ -170,8 +171,20 @@ public sealed class VideoDeskPetPack
         {
             HashSet<string> choices = new();
             foreach (string name in IdleMotions)
-                Check(string.IsNullOrWhiteSpace(name) == false && Motions?.ContainsKey(name) == true && choices.Add(name),
-                    "随机待机必须填写不重复的自定义动作名 " + name);
+                Check(string.IsNullOrWhiteSpace(name) == false && choices.Add(name) &&
+                    (Expressions?.ContainsKey(name) == true || Motions?.ContainsKey(name) == true),
+                    "随机待机必须填写不重复的表情或动作名 " + name);
+        }
+
+        void AddOptions(Dictionary<string, string>? options)
+        {
+            if (options is null) return;
+            foreach ((string key, string file) in options)
+            {
+                Check(IsCustom(key), "请使用非保留选项名。");
+                Check(Animations.ContainsKey(key) == false, "表情与动作不可同名 " + key);
+                Animations.Add(key, LoadClip(file));
+            }
         }
 
         Clip LoadClip(string file)

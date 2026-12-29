@@ -50,11 +50,8 @@ public sealed partial class VideoDeskPet(
     // 视频桌宠不再显示输入框；保留接口事件，避免共享桌宠服务为 Live2D 订阅时受影响。
     public event Action<string>? OnInput { add { } remove { } }
     public event Action<string>? OnInteracted;
-    public string[] SupportedExpressions => pack?.Motions?.Keys.ToArray() ?? [];
-    public string[] SupportedMotions => [];
-
-
-    public Task ShowMotion(string? motion) => Task.CompletedTask;
+    public string[] SupportedExpressions => pack?.Expressions?.Keys.ToArray() ?? [];
+    public string[] SupportedMotions => pack?.Motions?.Keys.ToArray() ?? [];
 
     readonly ConcurrentQueue<InputSignal> signals = new();
     readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,7 +89,7 @@ public sealed partial class VideoDeskPet(
     {
         if (Directory.Exists(Path.Combine(PackRoot, folder)))
         {
-            VideoDeskPetPack.Load(PackRoot, folder);
+            await LoadLocalAsync(folder, progress);
             return;
         }
 
@@ -101,6 +98,12 @@ public sealed partial class VideoDeskPet(
         OnlinePetPack pack = catalog.FirstOrDefault(item => item.Name == folder)
             ?? throw new InvalidOperationException($"官方目录中没有找到角色包“{folder}”。");
         await pack.InstallAsync(PackRoot, progress);
+    }
+
+    static async Task<VideoDeskPetPack> LoadLocalAsync(string folder, IProgress<(string Step, float? Fraction)>? progress)
+    {
+        await OnlinePetPack.UpdateAsync(folder, progress);
+        return VideoDeskPetPack.Load(PackRoot, folder);
     }
 
     public static string[] FindPacks()
@@ -124,7 +127,7 @@ public sealed partial class VideoDeskPet(
                     throw new InvalidOperationException("请先在「视频桌宠」中选择角色包。");
                 folder = folders[0];
             }
-            pack = VideoDeskPetPack.Load(PackRoot, folder);
+            pack = await LoadLocalAsync(folder, Progress);
             dpi = Math.Clamp(application.GetDpiScale(), .1f, 16);
             RectangleF area = GetArea();
             VideoDeskPetPack.CanvasSize canvas = pack.Size;
@@ -185,7 +188,7 @@ public sealed partial class VideoDeskPet(
             {
                 functionCaller.RegisterHandler(new XmlHandler(this) {
                     Description = "视频桌宠的多人合演、动作与角色制作指南。",
-                    Explanation = "用 Expression 播放单人表情和动作。互动期间点播会排队，互动结束后依次播放。多人合演先查询 ListPerformances，再邀请搭档。你可以自行制作新动作或新形象。"
+                    Explanation = "用 Expression 表达情绪，用 Motion 做动作。互动期间点播会排队，互动结束后依次播放。多人合演先查询 ListPerformances，再邀请搭档。你可以自行制作新动作或新形象。"
                 }, DocumentMode.Implicit, DestroyCancellationToken);
                 functionCaller.HandlerTable.FunctionCompleted += OnFunctionCompleted;
             }
@@ -283,19 +286,20 @@ public sealed partial class VideoDeskPet(
         return Send(new { type = "subtitle", text = subtitle });
     }
 
-    public Task ShowExpression(string? expression)
+    public Task ShowExpression(string? expression) => PlayOption(pack?.Expressions, expression);
+    public Task ShowMotion(string? motion) => PlayOption(pack?.Motions, motion);
+
+    Task PlayOption(Dictionary<string, string>? options, string? name)
     {
         lock (gate)
         {
-            if (expression is null)
+            if (options is null || loop is not { IsCompleted: false }) return Task.CompletedTask;
+            if (name is null)
             {
-                playback.CancelMotions();
+                playback.CancelMotions(options);
                 return Task.CompletedTask;
             }
-            if (loop is not { IsCompleted: false } ||
-                pack!.Motions?.ContainsKey(expression) != true)
-                return Task.CompletedTask;
-            return playback.PlayMotion(expression);
+            return options.ContainsKey(name) ? playback.PlayMotion(name) : Task.CompletedTask;
         }
     }
 

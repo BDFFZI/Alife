@@ -39,6 +39,56 @@ public class VideoDeskPetTests
         Assert.Throws<InvalidDataException>(() => OnlinePetPack.ReadCatalog("无目录"));
     }
 
+    [Test]
+    public void OfficialPackUpdatesByZipHashAndReplacesLocalEdits()
+    {
+        OnlinePetPack pack = new("小猫", 100, new string('a', 64));
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("Alife-Pet-");
+        try
+        {
+            DirectoryInfo root = directory.CreateSubdirectory("Packs");
+            string local = root.CreateSubdirectory(pack.Name).FullName;
+            string custom = root.CreateSubdirectory("我的小猫").FullName;
+            string video = Path.Combine(local, "待机.webm");
+            File.WriteAllText(video, "本地修改");
+            File.WriteAllText(Path.Combine(local, "旧动作.webm"), "旧动作");
+            File.WriteAllText(Path.Combine(custom, "待机.webm"), "自定义");
+            Assert.That(pack.NeedsUpdate(root.FullName), Is.True);
+
+            DirectoryInfo staging = root.CreateSubdirectory(".download");
+            File.WriteAllText(Path.Combine(staging.CreateSubdirectory(pack.Name).FullName, "待机.webm"), "官方新版");
+            pack.Commit(root.FullName, staging.FullName, update: true);
+            Assert.That(File.ReadAllText(video), Is.EqualTo("官方新版"));
+            Assert.That(File.Exists(Path.Combine(local, "旧动作.webm")), Is.False);
+            Assert.That(File.ReadAllText(Path.Combine(custom, "待机.webm")), Is.EqualTo("自定义"));
+
+            File.WriteAllText(video, "再次修改");
+            Assert.That((pack with { Sha256 = pack.Sha256.ToUpperInvariant() }).NeedsUpdate(root.FullName), Is.False);
+            Assert.That((pack with { Sha256 = new string('b', 64) }).NeedsUpdate(root.FullName), Is.True);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Test]
+    public void FailedVersionWriteRestoresOriginalPack()
+    {
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("Alife-Pet-");
+        try
+        {
+            OnlinePetPack pack = new("小猫", 100, new string('a', 64));
+            DirectoryInfo root = directory.CreateSubdirectory("Packs");
+            string video = Path.Combine(root.CreateSubdirectory(pack.Name).FullName, "待机.webm");
+            File.WriteAllText(video, "原来的视频");
+            DirectoryInfo staging = root.CreateSubdirectory(".download");
+            staging.CreateSubdirectory(pack.Name);
+            directory.CreateSubdirectory("versions.json");
+            Assert.That(() => pack.Commit(root.FullName, staging.FullName, update: true),
+                Throws.InstanceOf<IOException>().Or.InstanceOf<UnauthorizedAccessException>());
+            Assert.That(File.ReadAllText(video), Is.EqualTo("原来的视频"));
+        }
+        finally { directory.Delete(true); }
+    }
+
     [TestCase(null)]
     [TestCase("../越界.webm")]
     [TestCase("子目录/待机.webm")]
@@ -288,6 +338,29 @@ public class VideoDeskPetTests
         playback.Finish(playback.Revision, "比心", false);
         Assert.That(third.IsCompletedSuccessfully, Is.True);
         Assert.That(playback.Clip, Is.Null);
+    }
+
+    [Test]
+    public void CancellingActionsPreservesPlayingAndQueuedExpressions()
+    {
+        ClipPlayback playback = new();
+        Dictionary<string, string> actions = new() { ["挥手"] = "挥手.webm" };
+        Task happy = playback.PlayMotion("开心");
+        Task wave = playback.PlayMotion("挥手");
+        int revision = playback.Revision;
+        playback.CancelMotions(actions);
+        Assert.That(wave.IsCompletedSuccessfully, Is.True);
+        Assert.That(happy.IsCompleted, Is.False);
+        Assert.That(playback.Revision, Is.EqualTo(revision));
+        playback.Finish(revision, "开心", false);
+        Task again = playback.PlayMotion("挥手");
+        Task angry = playback.PlayMotion("生气");
+        playback.CancelMotions(actions);
+        Assert.That(again.IsCompletedSuccessfully, Is.True);
+        Assert.That(playback.Clip, Is.EqualTo("生气"));
+        Assert.That(angry.IsCompleted, Is.False);
+        playback.Finish(playback.Revision, "生气", false);
+        Assert.That(angry.IsCompletedSuccessfully, Is.True);
     }
 
     [Test]
@@ -909,6 +982,46 @@ public class VideoDeskPetTests
         });
         Assert.That(impacts, Is.EqualTo(1));
         Assert.That(pet.IsResting, Is.True);
+    }
+
+    [Test]
+    public void PublishedPackSplitsEmotionsWithoutRewritingItsManifest()
+    {
+        WithPack(root => {
+            string folder = Path.Combine(root, "fixture");
+            string path = Path.Combine(folder, "manifest.json");
+            const string manifest = """{"Motions":{"开心":"笑.webm","挥手":"手.webm"},"IdleMotions":["开心","挥手"]}""";
+            foreach (string file in new[] { "笑.webm", "手.webm" })
+                File.Copy(Path.Combine(folder, "待机.webm"), Path.Combine(folder, file));
+            File.WriteAllText(path, manifest);
+            VideoDeskPetPack pack = VideoDeskPetPack.Load(root, "fixture");
+            Assert.That(pack.Expressions!.Keys, Is.EquivalentTo(new[] { "开心" }));
+            Assert.That(pack.Motions!.Keys, Is.EquivalentTo(new[] { "挥手" }));
+            Assert.That(pack.Animations["开心"].File, Is.EqualTo("笑.webm"));
+            Assert.That(pack.Animations["挥手"].File, Is.EqualTo("手.webm"));
+            Assert.That(File.ReadAllText(path), Is.EqualTo(manifest));
+        });
+    }
+
+    [Test]
+    public void CustomExpressionsAndMotionsRespectExplicitGroupsAndRejectConflicts()
+    {
+        WithPack(root => {
+            string folder = Path.Combine(root, "fixture");
+            string path = Path.Combine(folder, "manifest.json");
+            foreach (string file in new[] { "笑.webm", "跳.webm" })
+                File.Copy(Path.Combine(folder, "待机.webm"), Path.Combine(folder, file));
+            File.WriteAllText(path, """{"Expressions":{"窃喜":"笑.webm"},"Motions":{"欢呼":"跳.webm"},"IdleMotions":["窃喜","欢呼"]}""");
+            VideoDeskPetPack pack = VideoDeskPetPack.Load(root, "fixture");
+            Assert.That(pack.Expressions!.Keys, Is.EquivalentTo(new[] { "窃喜" }));
+            Assert.That(pack.Motions!.Keys, Is.EquivalentTo(new[] { "欢呼" }));
+            File.WriteAllText(path, """{"Expressions":{"窃喜":"笑.webm"},"Motions":{"窃喜":"跳.webm"}}""");
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(path, """{"Expressions":{"窃喜":"笑.webm"},"Motions":{"跳":"笑.webm"}}""");
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            File.WriteAllText(path, """{"Expressions":{"poke":"笑.webm"}}""");
+            Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+        });
     }
 
     [Test]
