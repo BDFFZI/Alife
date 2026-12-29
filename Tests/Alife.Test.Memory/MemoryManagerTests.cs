@@ -10,6 +10,53 @@ namespace Alife.Test.Memory;
 public class MemoryManagerTests
 {
     [Test]
+    public async Task PrepareCompression_TemporaryAttachmentCleanup_DoesNotInvalidateModelInput()
+    {
+        ChatHistory history = new();
+        history.AddUserMessage("提问");
+        history.AddAssistantMessage("回答");
+        ImageContent temporary = new(new Uri("https://example.invalid/temporary.png"));
+        history[0].Items.Add(temporary);
+        FakeCompressor compressor = new(input => {
+            Assert.That(input, Has.Count.EqualTo(2));
+            using IEnumerator<KernelContent> items = input[0].Items.AsEnumerable().GetEnumerator();
+            Assert.That(items.MoveNext(), Is.True);
+            Assert.That(history[0].Items.Remove(temporary), Is.True);
+            Assert.That(items.MoveNext(), Is.True);
+            Assert.That(items.Current, Is.SameAs(temporary));
+        });
+        MemoryManager manager = new(compressor, TestContext.CurrentContext.WorkDirectory, 2, 2, 1);
+
+        Func<Task<MemoryCompressionPlan?>> compress = manager.PrepareCompression(history)!;
+        history.AddUserMessage("后续消息");
+        MemoryCompressionPlan? plan = await compress();
+
+        Assert.That(plan!.HeadAnchor, Is.SameAs(history[0]));
+        Assert.That(plan.TailAnchor, Is.SameAs(history[1]));
+        Assert.That(history[0].Items, Has.Count.EqualTo(1));
+    }
+
+    [TestCase(0)]
+    [TestCase(5)]
+    public async Task Apply_OriginalMessageReplacedDuringCompression_SkipsStalePlan(int index)
+    {
+        await RunCore(history => {
+            for (int i = 0; i < 8; i++) history.AddRaw($"消息{i}");
+        }, async (manager, history) => {
+            Func<Task<MemoryCompressionPlan?>> compress = manager.PrepareCompression(history)!;
+            history[index] = new ChatMessageContent(AuthorRole.User, "替换后的消息");
+            MemoryCompressionPlan plan = (await compress())!;
+
+            await manager.Apply(history, plan);
+
+            Assert.That(history, Has.Count.EqualTo(8));
+            Assert.That(history[index].Content, Is.EqualTo("替换后的消息"));
+            MemoryIndex archive = new MemoryMeta(plan.NewLevel, plan.StartTime, plan.EndTime).ToMemoryIndex();
+            Assert.That(await manager.ReadMemory(archive), Is.Null);
+        });
+    }
+
+    [Test]
     public async Task AnalyzeApply_InverseRegion_WithMultiplePriorLowLevels_Consolidates()
     {
         await RunCore(history => {
@@ -18,7 +65,7 @@ public class MemoryManagerTests
             history.AddRaw("逆序之后的普通消息A");
             history.AddRaw("逆序之后的普通消息B");
         }, async (manager, history) => {
-            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? plan = await manager.Analyze(history);
             Assert.That(plan, Is.Not.Null);
             Assert.That(plan!.InsertIndex, Is.EqualTo(0));
             Assert.That(plan.RemoveCount, Is.EqualTo(5));
@@ -34,7 +81,7 @@ public class MemoryManagerTests
             Assert.That(history.Count, Is.EqualTo(4));
             await AssertArchive(manager, history, 0, new MemoryMeta(2, plan.StartTime, plan.EndTime),
                 plan.Summary!.Trim(), plan.FullContent);
-            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+            Assert.That(await manager.Analyze(history), Is.Null);
         });
     }
 
@@ -49,7 +96,7 @@ public class MemoryManagerTests
         }, async (manager, history) => {
             MemoryMeta originalMeta = manager.GetMemoryMetaData(history[0]);
             MemoryMeta successorMeta = manager.GetMemoryMetaData(history[1]);
-            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? plan = await manager.Analyze(history);
             Assert.That(plan, Is.Not.Null);
             Assert.That(plan!.Summary, Is.Null);
             Assert.That(plan.RemoveCount, Is.EqualTo(1));
@@ -60,7 +107,7 @@ public class MemoryManagerTests
             Assert.That(history.Count, Is.EqualTo(3));
             await AssertArchive(manager, history, 0, originalMeta with { Level = 2 }, original.Trim(), original);
             Assert.That(await manager.ReadMemory(successorMeta.ToMemoryIndex()), Is.EqualTo("高级别具体内容"));
-            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+            Assert.That(await manager.Analyze(history), Is.Null);
         });
     }
 
@@ -79,7 +126,7 @@ public class MemoryManagerTests
             string oldTag = MemoryManager.GetMemoryTag(oldIndex);
             Assert.That(history[0].Content, Does.StartWith(oldTag));
             Assert.That(await manager.ReadMemory(oldIndex), Is.EqualTo(fullContent));
-            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? plan = await manager.Analyze(history);
             Assert.That(plan, Is.Not.Null);
             Assert.That(plan!.Summary, Is.Null);
             Assert.That(plan.NewLevel, Is.EqualTo(3));
@@ -89,7 +136,7 @@ public class MemoryManagerTests
             Assert.That(history.Count, Is.EqualTo(3));
             await AssertArchive(manager, history, 0, originalMeta with { Level = 3 }, "旧摘要", fullContent);
             Assert.That(await manager.ReadMemory(oldIndex), Is.EqualTo(fullContent));
-            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+            Assert.That(await manager.Analyze(history), Is.Null);
         });
     }
 
@@ -101,7 +148,7 @@ public class MemoryManagerTests
             history.AddRaw("普通消息1");
             history.AddRaw("普通消息2");
         }, async (manager, history) => {
-            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+            Assert.That(await manager.Analyze(history), Is.Null);
             Assert.That(history.Count, Is.EqualTo(3));
         });
     }
@@ -120,12 +167,12 @@ public class MemoryManagerTests
             MemoryMeta firstMeta = manager.GetMemoryMetaData(history[0]);
             MemoryMeta secondMeta = manager.GetMemoryMetaData(history[2]);
 
-            MemoryCompressionPlan? first = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? first = await manager.Analyze(history);
             Assert.That(first, Is.Not.Null);
             await manager.Apply(history, first!);
             await AssertArchive(manager, history, 0, firstMeta with { Level = 3 }, "消息0", "消息0");
 
-            MemoryCompressionPlan? second = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? second = await manager.Analyze(history);
             Assert.That(second, Is.Not.Null);
             await manager.Apply(history, second!);
             await AssertArchive(manager, history, 2, secondMeta with { Level = 2 }, "消息1", "消息1");
@@ -133,7 +180,7 @@ public class MemoryManagerTests
             Assert.That(history.Count, Is.EqualTo(6));
             Assert.That(history.Select(message => manager.GetMemoryMetaData(message).Level),
                 Is.EqualTo(new[] { 3, 3, 2, 2, 0, 0 }));
-            Assert.That(await manager.Analyze(Snapshot(history)), Is.Null);
+            Assert.That(await manager.Analyze(history), Is.Null);
         });
     }
 
@@ -146,7 +193,7 @@ public class MemoryManagerTests
         }, async (manager, history) => {
             string? oldContent = history[0].Content;
             MemoryMeta oldMeta = manager.GetMemoryMetaData(history[0]);
-            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? plan = await manager.Analyze(history);
             Assert.That(plan, Is.Not.Null);
 
             Assert.ThrowsAsync<FileNotFoundException>(async () => await manager.Apply(history, plan!));
@@ -167,7 +214,7 @@ public class MemoryManagerTests
         }, async (manager, history) => {
             MemoryMeta oldMeta = manager.GetMemoryMetaData(history[0]);
             history[0].Content = invalidSummary;
-            MemoryCompressionPlan? plan = await manager.Analyze(Snapshot(history));
+            MemoryCompressionPlan? plan = await manager.Analyze(history);
             Assert.That(plan, Is.Not.Null);
 
             Assert.ThrowsAsync<InvalidDataException>(async () => await manager.Apply(history, plan!));
@@ -195,14 +242,6 @@ public class MemoryManagerTests
         Assert.That(history[index].Content, Is.EqualTo(MemoryManager.GetMemoryTag(memoryIndex) + "\n" + summary));
         Assert.That(manager.FindMemory(history, memoryIndex), Is.SameAs(history[index]));
         Assert.That(await manager.ReadMemory(memoryIndex), Is.EqualTo(content));
-    }
-
-    static ChatHistory Snapshot(ChatHistory history)
-    {
-        ChatHistory snapshot = new();
-        foreach (ChatMessageContent message in history)
-            snapshot.Add(message);
-        return snapshot;
     }
 
     static MemoryManager CreateManager(string storagePath) =>
@@ -288,10 +327,11 @@ public class MemoryManagerTests
     }
 
     /// <summary>确定性压缩器，不调用真实语言模型。</summary>
-    sealed class FakeCompressor : HistoryCompressor
+    sealed class FakeCompressor(Action<ChatHistory>? inspect = null) : HistoryCompressor
     {
         public override Task<string?> Compress(ChatHistoryAgentThread chatHistoryAgentThread, string range)
         {
+            inspect?.Invoke(chatHistoryAgentThread.ChatHistory);
             return Task.FromResult<string?>($"（压缩摘要：{range} 的合并结果）");
         }
     }
