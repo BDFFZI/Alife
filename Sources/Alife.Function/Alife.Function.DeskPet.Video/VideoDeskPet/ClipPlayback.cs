@@ -40,24 +40,14 @@ internal sealed class ClipPlayback
             if (failed) motion.Done.SetException(new InvalidDataException($"桌宠动作“{name}”播放失败。"));
             else motion.Done.SetResult();
         }
-        if (motions.TryPeek(out (string Name, TaskCompletionSource Done) next))
-            Select(next.Name);
-        else
-        {
-            Select(pendingFunction);
-            pendingFunction = null;
-        }
+        SelectNext();
         return wasMotion;
     }
 
-    public void CancelMotions()
+    public void CancelMotions(Dictionary<string, string> options)
     {
-        if (motions.TryPeek(out (string Name, TaskCompletionSource Done) first) && Clip == first.Name)
-        {
-            pendingFunction = null;
-            Select(null);
-        }
-        ReleaseMotions();
+        ReleaseMotions(options);
+        if (Clip is not null && options.ContainsKey(Clip)) SelectNext();
     }
 
     public void Interrupt(string? replacement = null)
@@ -70,10 +60,24 @@ internal sealed class ClipPlayback
     readonly Queue<(string Name, TaskCompletionSource Done)> motions = new();
     string? pendingFunction;
 
-    void ReleaseMotions()
+    void SelectNext()
     {
-        while (motions.TryDequeue(out (string Name, TaskCompletionSource Done) motion))
-            motion.Done.SetResult();
+        if (motions.Count > 0) Select(motions.Peek().Name);
+        else
+        {
+            Select(pendingFunction);
+            pendingFunction = null;
+        }
+    }
+
+    void ReleaseMotions(Dictionary<string, string>? options = null)
+    {
+        for (int remaining = motions.Count; remaining > 0; remaining--)
+        {
+            (string Name, TaskCompletionSource Done) motion = motions.Dequeue();
+            if (options is null || options.ContainsKey(motion.Name)) motion.Done.SetResult();
+            else motions.Enqueue(motion);
+        }
     }
 
     void Select(string? clip)

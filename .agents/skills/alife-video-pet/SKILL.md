@@ -12,7 +12,7 @@ description: 制作、改进、打包或验收 Alife 的视频桌宠角色包。
 - 角色设定、出图、待机、表情、物理交互与走路，读 [原画与动画](references/animation.md) 对应小节。
 - 接入清单、嘴型、合演、完整包、安装，读 [角色包合同](references/pack.md)，再核对目标版本的插件说明与真实包。
 - 单条 WebM、整包检查、对比前后或实录，读 [检查与实录](references/verification.md)。自带 `scripts/check_pet.py` 和 `scripts/review_pet.py`。
-- 复用本机真央、拉菲、五位 AI 娘的制作工程或处理旧资产时，查 [本机资料与可复用样例](references/local.md)。这些是只读参考，路径可能随机器和版本变化。
+- 查找本机角色包、原画或播放样例时，查 [本机资料与可复用样例](references/local.md)。这些是只读参考，路径可能随机器和版本变化。
 
 ## 独立会话怎么协作
 
