@@ -61,11 +61,15 @@ public partial class MemoryManager(
     int compressionCount,
     int maxCompressionLevel)
 {
+    public Task<MemoryCompressionPlan?> Analyze(ChatHistory chatHistory)
+    {
+        return PrepareCompression(chatHistory)?.Invoke() ?? Task.FromResult<MemoryCompressionPlan?>(null);
+    }
+
     /// <summary>
-    /// 阶段一：在快照副本上检查压缩条件并完成LLM归纳，不触碰真实上下文。
-    /// 返回压缩计划；无需压缩时返回null。
+    /// 在历史锁内确定压缩区间、截取模型输入，释放锁后再执行归纳。
     /// </summary>
-    public async Task<MemoryCompressionPlan?> Analyze(ChatHistory chatHistory)
+    public Func<Task<MemoryCompressionPlan?>>? PrepareCompression(ChatHistory chatHistory)
     {
         //跳过系统提示词
         int contentIndex = 0;
@@ -93,12 +97,13 @@ public partial class MemoryManager(
                     //异常区域仅一条记录，直接升级
                     ChatMessageContent lastContent = chatHistory[contentIndex - 1];
                     MemoryMeta lastMemoryMeta = GetMemoryMetaData(lastContent);
-                    return new MemoryCompressionPlan(contentIndex - 1, 1, newLevel, lastMemoryMeta.StartTime,
-                        lastMemoryMeta.EndTime, null!, null!, lastContent, lastContent);
+                    MemoryCompressionPlan plan = new(contentIndex - 1, 1, newLevel, lastMemoryMeta.StartTime,
+                        lastMemoryMeta.EndTime, null, null!, lastContent, lastContent);
+                    return () => Task.FromResult<MemoryCompressionPlan?>(plan);
                 }
 
                 //将异常区域压缩
-                return await BuildCompressionPlan(chatHistory, areaStart, areaCount, newLevel);
+                return PrepareSummary(areaStart, areaCount, newLevel);
             }
 
             if (areaLevel != newLevel)
@@ -115,20 +120,21 @@ public partial class MemoryManager(
             if (areaLevel + 1 <= maxCompressionLevel && areaCount >= (areaLevel == 0 ? compressionThreshold : 4)) //压缩记忆
             {
                 int areaCompressionCount = areaLevel == 0 ? compressionCount : 3;
-                return await BuildCompressionPlan(chatHistory, areaStart, areaCompressionCount, areaLevel + 1);
+                return PrepareSummary(areaStart, areaCompressionCount, areaLevel + 1);
             }
         }
 
         return null;
 
-        async Task<MemoryCompressionPlan?> BuildCompressionPlan(ChatHistory snapshot, int areaStart, int count, int newLevel)
+        Func<Task<MemoryCompressionPlan?>> PrepareSummary(int areaStart, int count, int newLevel)
         {
-            //确认压缩事件段和内容
-            MemoryMeta startMemoryMeta = GetMemoryMetaData(snapshot[areaStart]);
+            ChatMessageContent head = chatHistory[areaStart];
+            ChatMessageContent tail = chatHistory[areaStart + count - 1];
+            MemoryMeta startMemoryMeta = GetMemoryMetaData(head);
             int oldLevel = startMemoryMeta.Level;
             DateTime startTime = startMemoryMeta.StartTime;
-            DateTime endTime = GetMemoryMetaData(snapshot[areaStart + count - 1]).EndTime;
-            string fullContent = PickContent(snapshot, areaStart, areaStart + count);
+            DateTime endTime = GetMemoryMetaData(tail).EndTime;
+            string fullContent = PickContent(chatHistory, areaStart, areaStart + count);
 
             string range;
             if (oldLevel == 0)
@@ -137,18 +143,27 @@ public partial class MemoryManager(
             }
             else
             {
-                range = "如下记忆存档：" + string.Join(',', snapshot
+                range = "如下记忆存档：" + string.Join(',', chatHistory
                     .Take(new Range(areaStart, areaStart + count))
                     .Select(content => content.Content == null ? null : GetMemoryTag(content.Content))
                     .Where(tag => !string.IsNullOrWhiteSpace(tag)));
             }
 
-            string? summary = await compressor.Compress(new ChatHistoryAgentThread(snapshot), range);
-            if (summary == null)
-                return null;
+            // 对话结束时会从原消息的 Items 移除临时附件，模型不能与它共用集合。
+            ChatHistory snapshot = new();
+            foreach (ChatMessageContent message in chatHistory)
+            {
+                snapshot.Add(new ChatMessageContent(message.Role, [.. message.Items], message.ModelId,
+                    message.InnerContent, message.Encoding, message.Metadata) {
+                    AuthorName = message.AuthorName
+                });
+            }
 
-            return new MemoryCompressionPlan(areaStart, count, newLevel, startTime, endTime, summary, fullContent,
-                snapshot[areaStart], snapshot[areaStart + count - 1]);
+            return async () => {
+                string? summary = await compressor.Compress(new ChatHistoryAgentThread(snapshot), range);
+                return summary == null ? null : new MemoryCompressionPlan(areaStart, count, newLevel, startTime,
+                    endTime, summary, fullContent, head, tail);
+            };
         }
     }
 
@@ -157,7 +172,7 @@ public partial class MemoryManager(
     /// </summary>
     public async Task Apply(ChatHistory chatHistory, MemoryCompressionPlan plan)
     {
-        //验证替换区域头尾对象未被修改（浅拷贝共享引用，按引用比对）
+        // 仅当原消息仍在预期位置时才写回。
         if (plan.InsertIndex + plan.RemoveCount > chatHistory.Count
             || !ReferenceEquals(chatHistory[plan.InsertIndex], plan.HeadAnchor)
             || !ReferenceEquals(chatHistory[plan.InsertIndex + plan.RemoveCount - 1], plan.TailAnchor))

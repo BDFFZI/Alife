@@ -2,7 +2,6 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Alife.Foundation;
 using Alife.Framework;
@@ -102,7 +101,7 @@ public class MemoryService(
     MemoryManager memoryManager = null!;
     ILanguageModel compressModel = null!;
     string storagePath = null!;
-    int compressing; //压缩进行中标志（含LLM归纳阶段），防重入
+    volatile bool compressing;
 
     protected override Task OnAwake()
     {
@@ -181,37 +180,29 @@ public class MemoryService(
     }
     async void OnChatHistoryAdd(ChatMessageContent content)
     {
+        if (content.Role != AuthorRole.Assistant)
+            return;
+
+        Func<Task<MemoryCompressionPlan?>>? compress = null;
         try
         {
-            if (Interlocked.Exchange(ref compressing, 1) == 1)
-                return; //已在压缩中，跳过本次留待下轮触发
-
-            if (content.Role != AuthorRole.Assistant)
-                return; //只在ai说话后整理，这样对话更完整，而且可以避免在ai异常时保持记忆
-
-            //阶段一：先落盘历史并取出快照，随后在快照副本上完成压缩检测与LLM归纳，避免长时间占用真实上下文
-            MemoryCompressionPlan? plan;
-            ChatHistory snapshot = new();
             await ChatBot.EditChatHistoryAsync(thread => {
                 memoryManager.SaveHistory(thread.ChatHistory);
-                foreach (var message in thread.ChatHistory)
-                    snapshot.Add(message);
+                // 归纳期间的新回复仍要落盘，只有持有历史锁时才能开始下一次压缩。
+                if (compressing == false)
+                {
+                    compress = memoryManager.PrepareCompression(thread.ChatHistory);
+                    compressing = compress != null;
+                }
                 return Task.CompletedTask;
             }, "存储记忆");
+            if (compress == null)
+                return;
 
-            var thinking = Configuration.ThinkingCompress
-                ? compressModel.GetThinkingRequester().Rent("记忆压缩")
-                : compressModel.GetThinkingRequester().Rent("记忆压缩(轻量)");
-            try
-            {
-                plan = await memoryManager.Analyze(snapshot);
-            }
-            finally
-            {
-                thinking.Dispose();
-            }
+            MemoryCompressionPlan? plan;
+            using (compressModel.GetThinkingRequester().Rent(Configuration.ThinkingCompress ? "记忆压缩" : "记忆压缩(轻量)"))
+                plan = await compress();
 
-            //阶段二：归纳完成后，原子替换真实上下文
             if (plan != null)
             {
                 await ChatBot.EditChatHistoryAsync(async thread => {
@@ -226,7 +217,8 @@ public class MemoryService(
         }
         finally
         {
-            Interlocked.Exchange(ref compressing, 0);
+            if (compress != null)
+                compressing = false;
         }
     }
     void OnTokenUsed(TokenUsageContext tokenUsageContext)
