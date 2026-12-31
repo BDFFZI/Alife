@@ -1,11 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Alife.Framework;
-using Microsoft.SemanticKernel.ChatCompletion;
 
 namespace Alife.Function.MessageFilter;
 
@@ -154,24 +152,6 @@ public partial class MessageFilterService(
                 languageModel.GetThinkingRequester().Return(thinkingOccupationMarker);
                 thinkingOccupationMarker = null;
             }
-        }
-
-        if (Configuration.EnableRemovePureCommentReply && IsPureComment(chatContext.AIMessage))
-            RemoveCurrentConversation(chatContext);
-
-        static bool IsPureComment(string message)
-        {
-            return Regex.IsMatch(message, @"\A(?:\s*<!--[\s\S]*?-->)+\s*\z");
-        }
-
-        void RemoveCurrentConversation(ChatContext chatContext)
-        {
-            ChatBot.EditChatHistory(thread => {
-                if (thread.ChatHistory.Last().Content == chatContext.AIMessage)
-                {
-                    thread.ChatHistory.RemoveRange(thread.ChatHistory.Count - 2, 2);
-                }
-            }, "移除注释回复对话");
         }
     }
 

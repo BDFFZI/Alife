@@ -25,7 +25,7 @@ public class SystemEventServiceConfig
     // 计划唤醒事件
 
     public bool EnableScheduledWake { get; set; } = true;
-    public int ScheduledWakeInterval { get; set; } = 25;
+    public int ScheduledWakeInterval { get; set; } = 35;
     public int ScheduledWakeRandomOffset { get; set; } = 5;
     public int ScheduledWakeIntervalMultiplier { get; set; } = 4;
     public int ScheduledWakeIntervalMaxPowerCount { get; set; } = 5;
@@ -54,7 +54,7 @@ public class SystemEventServiceConfig
     // 用户使用期间周期唤醒事件
 
     public bool EnableActiveWakeEvent { get; set; } = true;
-    public int ActiveWakeIntervalSeconds { get; set; } = 1200;
+    public int ActiveWakeIntervalSeconds { get; set; } = 3600;
     public int ActiveWakeRandomOffsetSeconds { get; set; } = 300;
     public string ActiveWakePrompt { get; set; } =
         "设备当前亮屏且未锁屏，额外的定时唤醒时间到了。请执行【日常行动建议】";
