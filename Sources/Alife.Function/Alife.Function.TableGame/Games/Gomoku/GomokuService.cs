@@ -1,10 +1,8 @@
-using Alife.Framework;
 using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.TableGame.Gomoku;
 
-[Module("五子棋", "让角色与用户或其他角色对弈五子棋。", defaultCategory: "Alife 官方/创意娱乐")]
-public sealed class GomokuService(XmlFunctionCaller functionCaller) : TableGameService(functionCaller, GomokuTable.Instance, 2)
+public sealed class GomokuService(TableGameService center) : TableGameActions(center, GomokuTable.Instance, 2, "五子棋")
 {
     [XmlFunction(FunctionMode.Content, "GomokuMove")]
     public void Move(XmlExecutorContext context)

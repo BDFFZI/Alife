@@ -1,10 +1,8 @@
-using Alife.Framework;
 using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.TableGame.Holdem;
 
-[Module("德州扑克", "让角色与用户或其他角色同桌玩四人德州扑克。", defaultCategory: "Alife 官方/创意娱乐")]
-public sealed class HoldemService(XmlFunctionCaller functionCaller) : TableGameService(functionCaller, HoldemTable.Instance, 4)
+public sealed class HoldemService(TableGameService center) : TableGameActions(center, HoldemTable.Instance, 4, "德州扑克")
 {
     [XmlFunction(FunctionMode.Content, "HoldemMove")]
     public void Move(XmlExecutorContext context)

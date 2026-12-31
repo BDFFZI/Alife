@@ -20,7 +20,7 @@ namespace Alife.Function.GameCompanion;
 /// 监控循环持续采样各数据项：全部采样项数据有效且数值变动时向 AI 上报新值。
 /// 图形化配置通过模块页启动的 Electron 编辑器完成。
 /// </summary>
-[Module("通用游戏陪玩",
+[Module("游戏陪玩",
     "基于视觉与音频采集的通用游戏陪玩系统，是市面上大部分陪玩的根本构成，因此理论可以用来陪玩各种游戏。",
     defaultCategory: "Alife 官方/创意娱乐")]
 public class GameCompanionModule(

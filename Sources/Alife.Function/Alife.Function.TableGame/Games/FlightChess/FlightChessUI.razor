@@ -7,7 +7,7 @@
 
 @if (Opened)
 {
-    <MatchUI Table="table" Service="typeof(FlightChessService)" Title="飞行棋" Icon="typeof(FlightChessIcon)"
+    <MatchUI Table="table" Title="飞行棋" Icon="typeof(FlightChessIcon)"
              Subtitle="AEROPLANE CHESS" Music="Sky" ActionSound="Flight"
              VariationSound="Dice" Variation="@(() => table.RollCount)"
              Guide="@FlightChessTable.Guide" Roles="FlightChessTable.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">

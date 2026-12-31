@@ -1,10 +1,8 @@
-using Alife.Framework;
 using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.TableGame.Go;
 
-[Module("围棋", "让角色与用户或其他角色对弈九路围棋。", defaultCategory: "Alife 官方/创意娱乐")]
-public sealed class GoService(XmlFunctionCaller functionCaller) : TableGameService(functionCaller, GoTable.Instance, 2)
+public sealed class GoService(TableGameService center) : TableGameActions(center, GoTable.Instance, 2, "围棋")
 {
     [XmlFunction(FunctionMode.Content, "GoMove")]
     public void Move(XmlExecutorContext context)

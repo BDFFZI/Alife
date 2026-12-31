@@ -5,7 +5,7 @@
 
 @if (Opened)
 {
-    <MatchUI Table="table" Service="typeof(GomokuService)" Title="五子棋" Icon="typeof(GomokuIcon)"
+    <MatchUI Table="table" Title="五子棋" Icon="typeof(GomokuIcon)"
              Subtitle="GOMOKU" Music="Jade" ActionSound="Stone"
              Guide="随机分色，黑先白后，轮流在空交叉点落子。横竖斜连五子或更多即胜，无禁手，满盘未胜则和棋。"
              Roles="table.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">

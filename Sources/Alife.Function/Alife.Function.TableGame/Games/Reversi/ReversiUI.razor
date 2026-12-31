@@ -9,7 +9,7 @@
 
 @if (Opened)
 {
-    <MatchUI Table="table" Service="typeof(ReversiService)" Title="黑白棋" Icon="typeof(ReversiIcon)"
+    <MatchUI Table="table" Title="黑白棋" Icon="typeof(ReversiIcon)"
              Subtitle="REVERSI" Music="Crown" ActionSound="Flip"
              Guide="随机分色，黑棋先行，点击圆点翻转横、竖、斜线夹住的对方棋子。无棋可下自动跳过，双方都不能下时子多者胜。"
              Roles="table.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">

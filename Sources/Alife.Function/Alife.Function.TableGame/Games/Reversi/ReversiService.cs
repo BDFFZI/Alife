@@ -1,11 +1,9 @@
 using System.Linq;
-using Alife.Framework;
 using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.TableGame.Reversi;
 
-[Module("黑白棋", "让角色与用户或其他角色对弈黑白棋。", defaultCategory: "Alife 官方/创意娱乐")]
-public sealed class ReversiService(XmlFunctionCaller functionCaller) : TableGameService(functionCaller, ReversiTable.Instance, 2)
+public sealed class ReversiService(TableGameService center) : TableGameActions(center, ReversiTable.Instance, 2, "黑白棋")
 {
     [XmlFunction(FunctionMode.Content, "ReversiMove")]
     public void Move(XmlExecutorContext context)

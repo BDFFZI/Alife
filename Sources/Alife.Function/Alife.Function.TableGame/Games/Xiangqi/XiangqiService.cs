@@ -6,10 +6,7 @@ using Alife.Function.TableGame;
 
 namespace Alife.Function.Xiangqi;
 
-[Module("中国象棋",
-    "让角色可以与用户或其他角色对弈中国象棋，轮到自己时通过工具落子。",
-    defaultCategory: "Alife 官方/创意娱乐")]
-public class XiangqiService(XmlFunctionCaller functionCaller, ChatActivitySystem chatActivitySystem) : TableGameService(functionCaller, XiangqiTable.Instance, 2)
+public class XiangqiService(TableGameService center) : TableGameActions(center, XiangqiTable.Instance, 2, "中国象棋")
 {
     [XmlFunction(FunctionMode.Content, "XiangqiMove")]
     public void Move(XmlExecutorContext context)
@@ -84,11 +81,10 @@ public class XiangqiService(XmlFunctionCaller functionCaller, ChatActivitySystem
         }
         else
         {
-            ChatActivity? activity = chatActivitySystem.GetAllChatActivities()
-                .FirstOrDefault(activity => activity.Character.Name == opponentName && activity.Container.Instances.OfType<XiangqiService>().Any());
+            ChatActivity? activity = FindOpponent(opponentName);
             if (activity == null)
             {
-                Report($"找不到已启用象棋功能的角色“{opponentName}”。");
+                Report($"找不到对手“{opponentName}”。请为该角色启用「桌游中心」并激活角色。");
                 return;
             }
             opponent = new TableSeat { Name = activity.Character.Name, Character = activity.Character, ChatBot = activity.ChatBot };
