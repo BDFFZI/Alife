@@ -159,6 +159,72 @@ public class XmlStreamParserTests
         Assert.That(parser.TagParameters, Is.Empty);
     }
 
+    [Test]
+    public async Task NestedAttributesAreRestoredAfterEachChild()
+    {
+        XmlStreamParser parser = new();
+        List<ImmutableDictionary<string, string>> shots = [];
+        ImmutableDictionary<string, string>? parent = null;
+        parser.TagShotted = () =>
+        {
+            shots.Add(parser.TagParameters);
+            return Task.CompletedTask;
+        };
+        parser.TagClosed = () =>
+        {
+            if (parser.TagStack.Last() == "parent")
+                parent = parser.TagParameters;
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<parent id='outer'><first id='inner' #parallel='true' extra='x'/><second/><third id='third'/></parent><next/>");
+
+        AssertParameters(shots[0], ("id", "inner"), ("#parallel", "true"), ("extra", "x"));
+        AssertParameters(shots[1], ("id", "outer"));
+        AssertParameters(shots[2], ("id", "third"));
+        AssertParameters(parent!, ("id", "outer"));
+        AssertParameters(shots[3]);
+    }
+
+    [Test]
+    public async Task ClosingAndFlushingChildrenRestoresParentAttributes()
+    {
+        XmlStreamParser parser = new();
+        List<ImmutableDictionary<string, string>> closed = [];
+        parser.TagClosed = () =>
+        {
+            closed.Add(parser.TagParameters);
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<outer id='outer'><inner id='inner' extra='x'>");
+        await parser.Flush();
+        AssertParameters(closed[0], ("id", "inner"), ("extra", "x"));
+        AssertParameters(closed[1], ("id", "outer"));
+        Assert.That(parser.TagParameters, Is.Empty);
+
+        closed.Clear();
+        await parser.Feed("<outer id='outer'><inner id='inner' extra='x'></outer>");
+        AssertParameters(closed[0], ("id", "inner"), ("extra", "x"));
+        AssertParameters(closed[1], ("id", "outer"));
+    }
+
+    [Test]
+    public async Task ClosedChildContentIsRetainedWithoutItsAttributes()
+    {
+        XmlStreamParser parser = new(["value"]);
+        ImmutableDictionary<string, string>? parameters = null;
+        parser.ContentGot = _ => Task.CompletedTask;
+        parser.TagShotted = () =>
+        {
+            parameters = parser.TagParameters;
+            return Task.CompletedTask;
+        };
+
+        await parser.Feed("<parent id='outer'><value id='inner' #background='true'>data</value><next/></parent>");
+        AssertParameters(parameters!, ("id", "outer"), ("value", "data"));
+    }
+
     static void AssertParameters(
         IReadOnlyDictionary<string, string> actual,
         params (string Key, string Value)[] expected)

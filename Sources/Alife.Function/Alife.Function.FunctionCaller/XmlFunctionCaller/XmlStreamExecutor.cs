@@ -222,7 +222,7 @@ public class XmlStreamExecutor : IAsyncDisposable
             XmlExecutorContext context = new() {
                 CallChain = callChain,
                 CallMode = CallMode.Content,
-                Parameters = parser.TagParameters,
+                Parameters = parser.GetTagParameters(index),
                 AboveContent = aboveContent,
                 AboveSeparator = separator,
                 Content = content,
