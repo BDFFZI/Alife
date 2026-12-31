@@ -16,6 +16,7 @@
 
     <ItemGroup>
         <Using Include="NUnit.Framework"/>
+        <None Update="Fixtures/transparent.webm" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
 
     <ItemGroup>

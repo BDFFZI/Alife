@@ -423,6 +423,7 @@ static class ShizukuPythonInstaller
     sealed record Package(string Name, string File, string Sha256);
 
     static readonly string[] Mirrors = [
+        "https://mirrors.bfsu.edu.cn/termux/apt/termux-main/",
         "https://mirrors.tuna.tsinghua.edu.cn/termux/apt/termux-main/",
         "https://packages.termux.dev/apt/termux-main/",
     ];

@@ -169,8 +169,7 @@ class WindowsEnvironment(IAlifeFoundation alifeFoundation)
     }
 
     /// <summary>
-    /// 官方 get-pip.py 的下载地址国内经常超时，改为从当前配置的 PyPI 索引取最新的纯 Python pip wheel，
-    /// 索引默认是新手流程里配置的阿里云镜像。
+    /// 官方 get-pip.py 的下载地址国内经常超时，改为从当前配置的 PyPI 索引取最新的纯 Python pip wheel。
     /// </summary>
     async Task<string> GetPipWheelUrlAsync()
     {

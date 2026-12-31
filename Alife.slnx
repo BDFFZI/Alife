@@ -15,6 +15,11 @@
     <Project Path="Demos/Alife.Demo.SkillIntegration/Alife.Demo.SkillIntegration.csproj" />
     <Project Path="Demos/Alife.Demo.Vision/Alife.Demo.Vision.csproj" />
   </Folder>
+  <Folder Name="/Sources/Alife.Function/Utility/">
+    <Project Path="Sources/Alife.Function/Alife.Function.AIModelUtility/Alife.Function.AIModelUtility.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.Rendering/Alife.Function.Rendering.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.UIUtility/Alife.Function.UIUtility.csproj" />
+  </Folder>
   <Folder Name="/Sources/Alife.Function/_Obsolete/">
     <Project Path="Sources/Alife.Function/Alife.Function.Speech.Genie/Alife.Function.Speech.Genie.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Vision.MiniCPM/Alife.Function.Vision.MiniCPM.csproj" />
@@ -34,12 +39,15 @@
     <Project Path="Tests/Alife.Test.FileService/Alife.Test.FileService.csproj" />
     <Project Path="Tests/Alife.Test.Framework/Alife.Test.Framework.csproj" />
     <Project Path="Tests/Alife.Test.Interpreter/Alife.Test.Interpreter.csproj" />
+    <Project Path="Tests/Alife.Test.LifeSimulation/Alife.Test.LifeSimulation.csproj" />
     <Project Path="Tests/Alife.Test.Memory/Alife.Test.Memory.csproj" />
+    <Project Path="Tests/Alife.Test.Neighbor/Alife.Test.Neighbor.csproj" />
     <Project Path="Tests/Alife.Test.ProcessManager/Alife.Test.ProcessManager.csproj" />
     <Project Path="Tests/Alife.Test.Python/Alife.Test.Python.csproj" />
     <Project Path="Tests/Alife.Test.PythonPipe/Alife.Test.PythonPipe.csproj" />
     <Project Path="Tests/Alife.Test.QChat/Alife.Test.QChat.csproj" />
     <Project Path="Tests/Alife.Test.Speech/Alife.Test.Speech.csproj" />
+    <Project Path="Tests/Alife.Test.VirtualWorld/Alife.Test.VirtualWorld.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/Recreation/">
     <Project Path="Sources/Alife.Function/Alife.Function.GameCompanion/Alife.Function.GameCompanion.csproj" />
@@ -47,22 +55,21 @@
     <Project Path="Sources/Alife.Function/Alife.Function.McAgent/Alife.Function.McAgent.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Mindustry/Alife.Function.Mindustry.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.TableGame/Alife.Function.TableGame.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.VirtualWorld/Alife.Function.VirtualWorld.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/BasicAbility/">
     <Project Path="Sources/Alife.Function/Alife.Function.Developer/Alife.Function.Developer.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Memory/Alife.Function.Memory.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.MessageFilter/Alife.Function.MessageFilter.csproj" />
+    <Project Path="Sources/Alife.Function/Alife.Function.Neighbor/Alife.Function.Neighbor.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.SystemEvent/Alife.Function.SystemEvent.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.TimedTask/Alife.Function.TimedTask.csproj" />
-    <Project Path="Sources/Alife.Function/Alife.Function.VirtualWorld/Alife.Function.VirtualWorld.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/ClientEnhancement/">
-    <Project Path="Sources/Alife.Function/Alife.Function.AIModelUtility/Alife.Function.AIModelUtility.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.Assistant/Alife.Function.Assistant.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.CharacterPresets/Alife.Function.CharacterPresets.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.ChatHistory/Alife.Function.ChatHistory.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.ChatWindow/Alife.Function.ChatWindow.csproj" />
-    <Project Path="Sources/Alife.Function/Alife.Function.UIUtility/Alife.Function.UIUtility.csproj" />
     <Project Path="Sources/Alife.Function/Alife.Function.TokenStatistics/Alife.Function.TokenStatistics.csproj" />
   </Folder>
   <Folder Name="/Sources/Alife.Function/FunctionalInterface/">

@@ -1,0 +1,493 @@
+@namespace Alife.Function.TableGame.Mahjong
+@using Microsoft.AspNetCore.Components.Web
+@using System
+@using System.Linq
+@using System.Collections.Generic
+@using static Alife.Function.TableGame.Mahjong.MahjongHand
+
+@{
+    lock (TableRooms.Gate)
+    {
+        bool playing = Table.IsPlaying;
+        bool finished = Table.Result.Length > 0;
+        int turn = Table.Turn;
+        bool local = Table.TurnSeat?.IsHuman == true && Table.IsPaused == false;
+        int viewer = finished ? Table.Winner ?? -1 : singlePlayer;
+        if (local && revealed == Table.TurnSeat)
+            viewer = turn;
+        bool active = local && viewer == turn;
+        bool discard = active && Table.Choices.Any(move => move.Kind == "打");
+        IReadOnlyList<int> tiles = playing == false ? Sample : viewer < 0 ? [] : Table.Hands[viewer].Tiles;
+        int remaining = playing ? Table.Remaining : 136 - Sample.Length - 39 - Rivers.Sum(river => river.Length);
+        <div class="mj-board" data-viewer="@(playing ? viewer : 0)" data-wall="@remaining"
+             data-turn="@(Table.TurnSeat == null ? -1 : turn)">
+            <div class="mj-felt">
+                <div class="mj-field">
+                    @foreach (int index in Order)
+                    {
+                        MahjongHand? hand = playing ? Table.Hands[index] : null;
+                        IReadOnlyList<int> river = hand == null ? Rivers[index] : hand.River;
+                        char wind = MahjongTable.Winds[index];
+                        <div class="mj-seat @(Table.TurnSeat != null && turn == index ? "mj-current" : "")"
+                             data-seat="@index" data-count="@(hand?.Tiles.Count ?? (index == 0 ? Sample.Length : 13))">
+                            <div class="mj-heading">
+                                <b>@wind</b>
+                                <strong>@(playing ? Table.Seats[index].Name : index == 0 ? "庄家" : $"{wind}家")</strong>
+                                @if (hand != null)
+                                {
+                                    <span>@($"{hand.Tiles.Count} 张")</span>
+                                }
+                                else
+                                {
+                                    <span class="mj-preview-rack" aria-hidden="true"></span>
+                                }
+                            </div>
+                            @if (hand != null && hand.Melds.Count > 0)
+                            {
+                                <div class="mj-melds">
+                                    @for (int i = 0; i < hand.Melds.Count; i++)
+                                    {
+                                        MahjongMove meld = hand.Melds[i];
+                                        bool hidden = meld.Kind == "暗杠" && viewer != index;
+                                        <span @key="(i, meld.Kind)" class="mj-meld" title="@meld.Describe(viewer == index)">
+                                            @foreach (int tile in meld.MeldTiles)
+                                            {
+                                                @Tile(hidden ? -1 : tile)
+                                            }
+                                        </span>
+                                    }
+                                </div>
+                            }
+                            <div class="mj-river" aria-label="@($"{wind}家牌河")" data-wind="@wind">
+                                @for (int i = 0; i < river.Count; i++)
+                                {
+                                    bool latest = playing && Table.LastDiscard != null && Table.Source == index && i == river.Count - 1;
+                                    <span class="@(latest ? "mj-last" : null)">@Tile(river[i])</span>
+                                }
+                            </div>
+                        </div>
+                    }
+                    <div class="mj-center" role="status">
+                        @{
+                            int rightWall = (remaining + 1) / 4 * 2;
+                        }
+                        @Wall(remaining - rightWall)
+                        <div class="mj-plaque">
+                            <span>@(playing ? $"余 {remaining} 张" : "四人推倒胡")</span>
+                            <i></i>
+                            <strong @key="Table.LastAction">@(playing ? Table.LastAction : "东 南 西 北")</strong>
+                            @if (playing && Table.LastDiscard is int discardTile)
+                            {
+                                <span class="mj-played" @key="(Table.Source, Table.Hands[Table.Source].River.Count)">@Tile(discardTile)</span>
+                            }
+                        </div>
+                        @Wall(rightWall)
+                    </div>
+                </div>
+                <div class="mj-hand" @key="viewer">
+                    @if (viewer < 0 && playing)
+                    {
+                        @for (int i = 0; i < Table.Hands[turn].Tiles.Count; i++)
+                        {
+                            @Tile(-1)
+                        }
+                    }
+                    else
+                    {
+                        @for (int i = 0; i < tiles.Count; i++)
+                        {
+                            int slot = i;
+                            bool drawn = playing && viewer == turn && Table.Drawn && i == tiles.Count - 1;
+                            <button type="button" disabled="@(!discard)" class="@(drawn ? "mj-drawn" : "")"
+                                    aria-pressed="@(selected == slot ? "true" : "false")" aria-label="@Name(tiles[i])"
+                                    @onclick="() => selected = slot">@Tile(tiles[i])</button>
+                        }
+                    }
+                </div>
+                <div class="mj-actions">
+                    @if (playing)
+                    {
+                        <span class="mj-status" role="status">@($"余 {remaining} 张 · {Table.LastAction}")</span>
+                    }
+                    @if (active)
+                    {
+                        @foreach (MahjongMove move in Table.Choices)
+                        {
+                            if (move.Kind != "打")
+                            {
+                                <button type="button" data-action="@move.Label" @onclick="() => Play(turn, move.Label)">@move.Label</button>
+                            }
+                        }
+                        @if (discard)
+                        {
+                            <button type="button" class="mj-discard" disabled="@(selected < 0)"
+                                    @onclick="@(() => Play(turn, "打" + Name(tiles[selected])))">@(selected < 0 ? "选牌出牌" : $"打出 {Name(tiles[selected])}")</button>
+                        }
+                    }
+                    else if (local)
+                    {
+                        TableSeat? player = Table.TurnSeat;
+                        <button type="button" class="mj-reveal" @onclick="() => revealed = player">@($"{MahjongTable.Winds[turn]}家 · 查看手牌")</button>
+                    }
+                    else if (finished && viewer >= 0)
+                    {
+                        <span>@($"{MahjongTable.Winds[viewer]}家 · 胡牌")</span>
+                    }
+                </div>
+            </div>
+        </div>
+    }
+}
+
+<style>
+    .mj-board {
+        --mj-white: var(--alife-text-inverse);
+        --mj-ink: var(--tg-night);
+        --mj-gold: var(--tg-gold);
+        --mj-brass: color-mix(in srgb, var(--alife-warning-badge) 59%, var(--alife-warning-badge-text));
+        --mj-wood: color-mix(in srgb, var(--alife-error) 29%, var(--alife-warning-badge-text));
+        --mj-felt: color-mix(in srgb, var(--alife-history-assistant) 51%, var(--alife-console-bg));
+        --mj-shade: color-mix(in srgb, var(--mj-ink) 69%, transparent);
+        --mj-green: color-mix(in srgb, var(--alife-history-assistant) 61%, var(--mj-ink));
+        --mj-blue: color-mix(in srgb, var(--alife-history-user) 63%, var(--mj-ink));
+        --mj-red: color-mix(in srgb, var(--alife-error) 76%, var(--alife-warning-badge-text));
+        --mj-metal: linear-gradient(155deg, var(--mj-brass), var(--mj-gold) 26%, var(--tg-ivory) 39%, var(--mj-gold) 46%, var(--mj-brass));
+        --mj-jade: linear-gradient(118deg, var(--mj-green), color-mix(in srgb,var(--alife-history-assistant) 85%, var(--mj-white)) 32%, var(--mj-green) 72%, var(--mj-ink));
+        container-type: size; width: 100%; height: 100%; display: grid; place-items: center;
+        color: var(--tg-ivory); font: 500 15px/1.2 system-ui,sans-serif;
+    }
+    .mj-felt {
+        --rim: clamp(11px,4.3cqmin,48px);
+        --gap: clamp(5px,1.2cqmin,14px);
+        --small: min(4.45cqw,5.7cqh);
+        --tile: min(6.68cqw,12cqh);
+        position: relative; isolation: isolate; display: grid; box-sizing: border-box; container-type: size;
+        width: 81.5cqw; height: 95cqh; padding: var(--rim); border-radius: calc(var(--rim)*1.56);
+        grid-template-rows: minmax(0,1fr) auto auto; gap: var(--gap);
+        background:
+            linear-gradient(120deg, transparent 6%,color-mix(in srgb,var(--mj-gold) 24%,transparent) 19%,transparent 32% 63%,var(--mj-shade)),
+            repeating-radial-gradient(ellipse 135% 16% at 30% 50%,transparent 0 2%,color-mix(in srgb,var(--mj-ink) 17%,transparent) 3%,transparent 5% 7%),
+            linear-gradient(174deg,var(--alife-warning-badge-text),var(--mj-wood) 7%,var(--mj-ink) 45%,var(--mj-wood) 92%,var(--alife-warning-badge-text));
+        box-shadow: inset 0 1px 1px var(--mj-gold),inset 0 0 0 3px var(--mj-wood),inset 0 0 0 4px var(--mj-brass),
+                    inset 0 0 1.4cqmin var(--mj-ink),0 .6cqmin var(--mj-wood),0 .8cqmin var(--mj-brass),0 1.6cqmin var(--mj-ink),0 2cqmin 6cqmin var(--mj-ink);
+    }
+    .mj-felt::before {
+        position: absolute; content: ""; z-index: -2; inset: calc(var(--rim)*.73); border-radius: calc(var(--rim)*.86);
+        background:
+            repeating-linear-gradient(32deg,transparent 0 2px,color-mix(in srgb,var(--mj-ink) 6%,transparent) 2px 3px),
+            repeating-linear-gradient(-32deg,transparent 0 3px,color-mix(in srgb,var(--mj-white) 3%,transparent) 3px 4px),
+            radial-gradient(ellipse at 49% 34%,color-mix(in srgb,var(--alife-history-assistant) 73%,var(--mj-ink)),var(--mj-felt) 48%,var(--mj-ink) 103%);
+        box-shadow: 0 -1px 0 2px var(--mj-ink),0 0 0 3px var(--mj-brass),0 1px 0 4px var(--mj-ink),
+                    inset 0 .8cqmin 2cqmin var(--mj-shade),inset 0 0 7cqmin var(--mj-shade);
+    }
+    .mj-field {
+        display: grid; position: relative; min-height: 0; grid-template: minmax(0,1fr) auto minmax(0,1fr) / repeat(2,minmax(0,1fr));
+        gap: var(--gap); padding: 0 .7%; font-size: clamp(13px,2.5cqmin,21px);
+    }
+    .mj-field::before {
+        content:""; position: absolute; left: 50%; top: 4%; height: 92%; width: 1px; opacity: .5;
+        background: linear-gradient(transparent,var(--mj-gold),transparent 45% 55%,var(--mj-gold),transparent);
+    }
+    .mj-seat { display: flex; flex-direction: column; min-height: 0; gap: calc(var(--gap)*.6); padding: .45em .7em 0; }
+    .mj-heading,.mj-center,.mj-plaque,.mj-melds,.mj-meld,.mj-hand,.mj-actions,.mj-wall {
+        display: flex; align-items: center; justify-content: center; gap: var(--gap); min-width: 0;
+    }
+    .mj-heading {
+        position: relative; height: 2.15em; padding-right: .9em; border-radius: 2em; text-shadow: 0 1px 2px var(--mj-ink);
+        background: linear-gradient(90deg,var(--mj-shade),transparent);
+    }
+    .mj-heading::after {
+        position: absolute; content: ""; inset: auto 0 0 1em; height: 1px;
+        background: linear-gradient(90deg,var(--mj-brass),transparent);
+    }
+    .mj-heading b {
+        z-index: 1; flex: none; display: grid; place-items: center; width: 1.65em; aspect-ratio: 1; border-radius: 50%;
+        color: var(--mj-gold); font: 900 1.35em/1 KaiTi,serif; background: var(--mj-ink); border: 1px solid var(--mj-gold);
+        box-shadow: 0 2px 4px var(--mj-shade),inset 0 0 0 2px var(--mj-ink),inset 0 0 0 3px var(--mj-brass);
+    }
+    .mj-current .mj-heading { background: linear-gradient(90deg,var(--mj-wood),var(--mj-shade) 64%, transparent); }
+    .mj-current .mj-heading::after { background: linear-gradient(90deg,var(--mj-gold) 20%,transparent); height: 2px; }
+    .mj-current b { background: var(--mj-metal); color: var(--alife-warning-badge-text); text-shadow: none; box-shadow: 0 0 .6em var(--mj-brass); }
+    .mj-heading strong { flex: 1; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    .mj-heading span { font-size: .9em; opacity: .9; white-space: nowrap; }
+    .mj-preview-rack {
+        width: 50%; height: 1.3em; border-radius: 3px;
+        background: repeating-linear-gradient(90deg, var(--mj-shade) 0 1px, var(--alife-history-assistant) 1px 5%, var(--mj-felt) 7.7%);
+        box-shadow: inset 0 2px color-mix(in srgb,var(--mj-white) 42%,transparent), 0 2px var(--mj-shade);
+    }
+    .mj-river {
+        flex: 1; display: flex; flex-wrap: wrap; align-content: safe center; justify-content: center;
+        overflow: auto; gap: calc(var(--small)*.19) 2px; padding: 4px 0 7px; scrollbar-width: thin;
+    }
+    .mj-river:empty::before {
+        content: attr(data-wind); color: var(--mj-gold); font: bold min(7cqw,8cqh)/1.45 KaiTi,serif;
+        text-align: center; width: 1.45em; border: 3px double currentColor; border-radius: 50%; opacity: .18;
+    }
+    .mj-river:has(> :nth-child(10)) { --small: min(3.35cqw,4.65cqh); }
+    .mj-river > span { display: flex; }
+    .mj-last { z-index: 1; border-radius: 3px; outline: 2px solid var(--mj-gold); box-shadow: 0 0 13px var(--mj-gold); }
+    .mj-center { grid-column: 1/-1; grid-row: 2; position: relative; height: clamp(32px,8cqh,100px); }
+    .mj-wall { flex: 1; gap: 1px; justify-content: flex-start; }
+    .mj-wall:last-child { flex-direction: row-reverse; }
+    .mj-wall i {
+        width: calc((100% - 20px) / 21); aspect-ratio: .82; border-radius: 20%; max-height: 3.7cqh;
+        background: var(--mj-jade); transform: translateY(-25%);
+        box-shadow: inset 0 1px var(--mj-gold),0 .38cqh var(--tg-ivory),0 .53cqh var(--mj-ink),
+                    0 1.1cqh var(--mj-green),0 1.57cqh var(--tg-ivory),0 1.7cqh var(--mj-ink),0 2.1cqh .6cqh var(--mj-shade);
+    }
+    .mj-wall i.mj-single { transform: translateY(13%); box-shadow: 0 .42cqh var(--tg-ivory),0 .61cqh var(--mj-ink); }
+    .mj-plaque {
+        color: var(--mj-gold); height: 92%; padding: 0 1.3em; min-width: 10em; position: relative;
+        font: bold clamp(14px,3.1cqmin,30px)/1.15 KaiTi,serif; border-radius: .55em;
+        background: linear-gradient(180deg,var(--mj-wood),var(--mj-ink) 40%,var(--mj-ink) 77%,var(--mj-wood));
+        box-shadow: inset 0 0 0 2px var(--mj-ink), inset 0 0 0 3px var(--mj-brass),0 0 0 1px var(--mj-gold),0 .36em .45em var(--mj-shade);
+    }
+    .mj-plaque i { width: .34em; aspect-ratio: 1; background: currentColor; transform: rotate(45deg); }
+    .mj-plaque strong { color: var(--tg-ivory); }
+    .mj-plaque::before,.mj-plaque::after {
+        position: absolute; content: ""; width: .28em; aspect-ratio: 1; border-radius: 50%; background: var(--mj-metal); left: .5em;
+    }
+    .mj-plaque::after { left: auto; right: .5em; }
+    .mj-played { transform: rotate(7deg) translateY(-6%); }
+    .mj-played .mj-tile { width: min(5.3cqh,6cqw); }
+    .mj-melds { gap: .55em; }
+    .mj-meld { gap: 1px; border-bottom: 2px solid var(--mj-gold); padding-bottom: 3px; }
+    .mj-meld .mj-tile { width: min(2.2cqw,4.6cqh); }
+    .mj-tile {
+        --depth: min(.38cqh, .35cqw);
+        width: var(--small); aspect-ratio: .76; display: block; position: relative; border-radius: 12%; color: var(--mj-ink);
+        background: linear-gradient(128deg, var(--tg-ivory), var(--mj-white) 34%, color-mix(in srgb,var(--mj-white) 80%, var(--mj-gold)) 97%);
+        box-shadow: inset 0 1px 1px var(--mj-white), inset 0 -1px 1px var(--mj-shade),
+                    inset 0 0 var(--depth) color-mix(in srgb,var(--mj-brass) 66%,transparent),
+                    0 var(--depth) color-mix(in srgb,var(--mj-white) 67%,var(--alife-warning-badge-text)),
+                    0 calc(var(--depth)*1.25) var(--mj-ink),0 calc(var(--depth)*2.1) var(--mj-green),
+                    0 calc(var(--depth)*2.4) var(--mj-ink), 1px calc(var(--depth)*2.8) calc(var(--depth)*1.5) var(--mj-shade);
+    }
+    .mj-tile svg { display: block; width: 100%; height: 100%; fill: currentColor; font-family: KaiTi,STKaiti,serif; font-weight: 900; text-anchor: middle; }
+    .mj-back {
+        background: var(--mj-jade);
+        box-shadow: inset 0 0 0 1px var(--mj-shade), inset 1px 2px 3px color-mix(in srgb,var(--mj-white) 60%,transparent),
+                    0 var(--depth) var(--mj-green),0 calc(var(--depth)*2) var(--tg-ivory),1px calc(var(--depth)*2.5) 3px var(--mj-shade);
+    }
+    .mj-board button { padding: 0; border: 0; background: transparent; font: inherit; touch-action: manipulation; }
+    .mj-board button:enabled { cursor: pointer; }
+    .mj-hand {
+        position: relative; gap: min(.25cqw,4px); padding: calc(var(--tile)*.24) 0 calc(var(--tile)*.22);
+        background: radial-gradient(ellipse at 50% 94%,var(--mj-ink),transparent 70%);
+    }
+    .mj-hand::after {
+        position: absolute; bottom: 0; content: ""; width: 98%; height: calc(var(--tile)*.1);
+        background: linear-gradient(var(--mj-brass),var(--mj-wood) 31%,var(--alife-warning-badge-text)); border-radius: 3px;
+        box-shadow: 0 1px 3px var(--mj-ink),inset 0 1px var(--mj-gold);
+    }
+    .mj-hand .mj-tile { width: var(--tile); --depth: calc(var(--tile)*.061); }
+    .mj-hand .mj-drawn { margin-left: calc(var(--tile)*.24); }
+
+    .mj-hand button[aria-pressed=true] { transform: translateY(-16%) rotate(-2deg); }
+    .mj-hand button[aria-pressed=true] .mj-tile { outline: 2px solid var(--mj-gold); }
+    .mj-hand button[aria-pressed=true]::before {
+        position: absolute; inset: 0; content: ""; border-radius: 10%; box-shadow: 0 0 .9em var(--mj-gold);
+    }
+    .mj-actions { flex-wrap: wrap; color: var(--mj-gold); padding-bottom: 2px; }
+    .mj-actions button {
+        position: relative; font: 700 clamp(15px,3cqmin,23px)/1 KaiTi,serif; border-radius: .6em; padding: 0 clamp(13px,3.2cqw,50px);
+        height: clamp(36px,7.6cqh,58px); background: var(--mj-metal); color: var(--alife-warning-badge-text);
+        box-shadow: inset 0 1px 1px var(--mj-white),inset 0 0 0 3px var(--mj-brass),inset 0 0 0 4px var(--mj-gold),
+                    0 3px var(--alife-warning-badge-text),0 6px 10px var(--mj-shade);
+    }
+    .mj-actions button[data-action="胡"],.mj-actions button[data-action="自摸"] {
+        background: linear-gradient(var(--mj-red),var(--mj-wood)); color: var(--tg-ivory);
+    }
+    .mj-actions button:disabled,.mj-actions button[data-action="过"] { color: var(--tg-ivory); background: var(--mj-shade); box-shadow: inset 0 0 0 1px var(--mj-brass); }
+    .mj-actions button:disabled { opacity: .78; }
+    .mj-actions button:active:enabled { transform: translateY(2px); }
+    .mj-status { display: none; }
+    .tg-world[data-game="Mahjong"]:not(.tg-rendered) .mj-board {
+        box-sizing: border-box; padding: min(11vh,68px) 0 8px; background: var(--mj-ink);
+    }
+    .tg-world[data-game="Mahjong"]:not(.tg-flat) .mj-board { pointer-events: none; }
+    .tg-rendered .mj-board .mj-felt { display: contents; }
+    .tg-rendered .mj-board .mj-field,.tg-rendered .mj-board .mj-hand,
+    .tg-rendered .mj-board .mj-felt::before { display: none; }
+    .tg-rendered .mj-board .mj-actions {
+        position: absolute; bottom: max(10px,2.3cqh); left: 50%; transform: translateX(-50%);
+        width: max-content; max-width: calc(100% - 132px);
+    }
+    .tg-rendered .mj-board .mj-actions button { pointer-events: auto; height: clamp(34px,6.2cqh,48px); }
+    .tg-rendered .mj-board .mj-status {
+        display: block; background: var(--tg-pane); border: 1px solid var(--tg-edge);
+        padding: .52em .9em; border-radius: 2em; font: 600 clamp(13px,2.2cqh,17px)/1.25 var(--tg-title);
+    }
+    @@media (hover:hover) {
+        .mj-hand button:enabled[aria-pressed=false]:hover { transform: translateY(-7%); }
+        .mj-actions button:enabled:hover { filter: brightness(1.1); }
+    }
+    @@container (orientation: portrait) {
+        .mj-felt { width: 96cqw; height: 87cqh; align-self: end; margin-bottom: 2cqh; --rim: 3.8cqw; }
+    }
+    @@container (max-width: 600px) and (min-height: 370px) {
+        .mj-field { --small: min(5.85cqw,4.7cqh); padding: 0; }
+        .mj-seat { padding: 4px 2px 0; }
+        .mj-heading { font-size: 12px; padding-right: 3px; }
+        .mj-hand {
+            --tile: min(12.8cqw,8.25cqh); display: grid; grid-template-columns: repeat(7,auto);
+            row-gap: calc(var(--tile)*.36); justify-items: center;
+        }
+        .mj-hand .mj-drawn { margin-left: 0; }
+        .mj-melds { gap: 3px; }
+        .mj-meld .mj-tile { width: min(4.5cqw,3.8cqh); min-width: 0; }
+        .mj-river:has(> :nth-child(10)) { --small: min(4.5cqw,3.7cqh); }
+        .mj-river:has(> :nth-child(17)) { --small: min(4.45cqw,2.65cqh); }
+        .mj-preview-rack { display: none; }
+        .mj-center { flex-wrap: wrap; height: auto; row-gap: .5em; }
+        .mj-wall { height: 3cqh; }
+        .mj-wall i { max-height: 2cqh; }
+        .mj-plaque { order: 3; height: 2.3em; margin: 0 12%; }
+        .mj-center::before { content: ""; order: 2; width: 100%; height: 0; }
+    }
+    @@container (max-width: 740px) {
+        .tg-rendered .mj-board .mj-actions { max-width: calc(100% - 78px); left: calc(50% - 28px); gap: 6px; }
+        .tg-rendered .mj-board .mj-actions button { padding-inline: 8px; font-size: 14px; }
+    }
+    @@container (orientation: portrait) {
+        .tg-rendered .mj-board .mj-actions { bottom: 7cqh; }
+        .tg-rendered .mj-board .mj-status { flex-basis: 100%; text-align: center; }
+    }
+    @@container (max-width: 600px) {
+        .mj-actions button { font-size: 14px; padding: 0 9px; }
+    }
+    @@container (max-height: 369px) {
+        .mj-felt { --gap: 3px; --rim: 3.6cqh; width: 83cqw; }
+        .mj-field { --small: min(4cqw,6.5cqh); font-size: 12px; }
+        .mj-heading { height: 1.65em; padding-right: 6px; }
+        .mj-heading b { font-size: 12px; width: 1.45em; }
+        .mj-seat { display: grid; grid-template: auto minmax(0,1fr) / minmax(0,1fr) auto; padding: 1px .4em 0; }
+        .mj-river { grid-column: 1/-1; padding: 2px 0 4px; }
+        .mj-melds { gap: 3px; }
+        .mj-meld .mj-tile { width: min(1.65cqw,4.3cqh); }
+        .mj-center { height: 25px; }
+        .mj-river:empty::before { font-size: 5cqh; }
+        .mj-actions button { height: 32px; }
+        .mj-hand { --tile: min(6.6cqw,12.5cqh); }
+    }
+    @@media (prefers-reduced-motion: no-preference) {
+        .mj-played .mj-tile,.mj-last { animation: mj-drop .36s cubic-bezier(.17,.86,.36,1); }
+        .mj-meld { animation: mj-call .44s ease-out; }
+        .mj-plaque strong { animation: mj-announce .46s ease-out; }
+        .mj-hand .mj-tile { animation: mj-lift .27s ease-out; }
+        .mj-hand button,.mj-actions button:enabled { transition: transform .1s; }
+    }
+    @@keyframes mj-drop {
+        from { transform: translateY(-65%) rotate(-14deg) scale(1.45); opacity: .2; }
+        68% { transform: translateY(5%) rotate(3deg) scale(.92); }
+        86% { transform: translateY(-4%); }
+    }
+    @@keyframes mj-call {
+        from { transform: translateX(32%) scale(.84); opacity: .12; }
+        60% { transform: translateX(-4%) scale(1.08); box-shadow: 0 .4em .6em var(--mj-brass); }
+    }
+    @@keyframes mj-announce { from { color: var(--mj-gold); text-shadow: 0 0 1em currentColor; transform: scale(1.2); } }
+    @@keyframes mj-lift { from { transform: translateY(18%) rotateX(52deg); opacity: .5; } }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public MahjongTable Table { get; set; } = null!;
+
+    static readonly int[] Order = [2, 1, 3, 0];
+    static readonly int[] Sample = [0, 1, 2, 5, 6, 9, 12, 13, 18, 19, 20, 31, 31, 32];
+    static readonly int[][] Rivers = [[29, 0, 26, 17, 32, 3], [33, 8, 11, 30, 19, 25], [27, 31, 7, 15, 28, 18], [30, 22, 12, 2, 29, 9]];
+    static readonly int[][] Pips = [[], [5], [2, 8], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9], [2, 4, 5, 6, 7, 8, 9], [1, 3, 4, 6, 7, 9, 10, 12], [1, 2, 3, 4, 5, 6, 7, 8, 9]];
+    int singlePlayer;
+    TableSeat? revealed;
+    int selected = -1;
+
+    protected override void OnInitialized()
+    {
+        singlePlayer = Table.Seats.Count(seat => seat.IsHuman) == 1
+            ? Enumerable.Range(0, 4).Single(i => Table.Seats[i].IsHuman) : -1;
+    }
+
+    void Play(int turn, string action)
+    {
+        selected = -1;
+        if (Table.Play(turn, action) == null && Table.Turn != turn)
+            revealed = null;
+    }
+
+    static RenderFragment Wall(int count) => @<div class="mj-wall" aria-hidden="true">
+        @for (int stack = count; stack > 0; stack -= 2)
+        {
+            <i class="@(stack == 1 ? "mj-single" : null)"></i>
+        }
+    </div>;
+
+    static RenderFragment Tile(int tile) => @<span class="mj-tile @(tile == -1 ? "mj-back" : "")" data-tile="@tile" title="@(tile < 0 ? null : Name(tile))">
+        @if (tile == -1)
+        {
+            <svg viewBox="0 0 60 80" aria-hidden="true">
+                <g fill="none" stroke="var(--mj-gold)" stroke-width="1.8">
+                    <path d="M6 17Q17 17 17 7H43Q43 17 54 17V63Q43 63 43 73H17Q17 63 6 63Z"/>
+                    <path d="M8 8H13V13H8ZM47 8H52V13H47ZM8 67H13V72H8ZM47 67H52V72H47Z"/>
+                    <circle cx="30" cy="40" r="18" stroke-width="2.5"/>
+                    <path d="M30 13L35 18L30 23L25 18ZM30 57L35 62L30 67L25 62Z"/>
+                    <path d="M30 29C39 19 47 40 33 40C47 42 39 60 30 51C21 60 13 42 27 40C13 40 21 19 30 29ZM30 30V50M23 33L37 47M23 47L37 33"/>
+                </g>
+            </svg>
+        }
+        else
+        {
+            <svg viewBox="0 0 60 80" aria-hidden="true">
+                @if (tile < 9)
+                {
+                    <g><text x="30" y="35" font-size="36">@("一二三四五六七八九"[tile])</text>
+                    <text x="30" y="71" font-size="39" fill="var(--mj-red)">萬</text></g>
+                }
+                else if (tile == 9)
+                {
+                    <circle cx="30" cy="40" r="22" fill="none" stroke="var(--mj-blue)" stroke-width="5" />
+                    <circle cx="30" cy="40" r="15" fill="none" stroke="var(--mj-green)" stroke-width="7" stroke-dasharray="3 2" />
+                    <circle cx="30" cy="40" r="8" fill="var(--mj-red)" />
+                }
+                else if (tile == 18)
+                {
+                    <path d="M12 69H50M28 47L24 68M33 47L39 68" stroke="var(--mj-red)" stroke-width="3"/>
+                    <path fill="var(--mj-green)" d="M5 64L13 37Q15 31 27 27C16 8 50 4 48 22L42 30Q33 31 42 38C50 51 30 61 20 51L8 68Z"/>
+                    <path fill="var(--mj-blue)" d="M6 58C13 27 26 27 34 35Q23 53 6 58Z"/>
+                    <path fill="var(--mj-red)" d="M26 19L15 9L31 13L29 4L38 11Q32 10 26 19ZM47 19L57 25L46 26Z"/>
+                    <path d="M11 52L27 37M18 52L30 39M35 28L41 26M35 43L41 40" stroke="var(--mj-white)" stroke-width="2"/>
+                    <circle cx="40" cy="19" r="4.3" fill="var(--mj-white)"/><circle cx="41" cy="19" r="2.7"/>
+                }
+                else if (tile < 27)
+                {
+                    int number = tile % 9 + 1;
+                    @foreach (int pip in Pips[number])
+                    {
+                        int x = 30 + ((pip - 1) % 3 - 1) * (number >= 7 ? 16 : 13);
+                        int y = number == 8 ? 13 + (pip - 1) / 3 * 18 : 17 + (pip - 1) / 3 * 23;
+                        string color = pip == 5 || number >= 6 && y == 17 ? "var(--mj-red)" : tile < 18 ? "var(--mj-blue)" : "var(--mj-green)";
+                        if (tile < 18)
+                        {
+                            <circle cx="@x" cy="@y" r="@(number < 6 ? 8 : 5.7)" stroke="@color" stroke-width="3.6" fill="none"/>
+                            <circle cx="@x" cy="@y" r="@(number < 6 ? 3.8 : 2)" fill="@color"/>
+                        }
+                        else
+                        {
+                            <path transform="@($"translate({x} {y})")" d="M-6-8H6V-5H4V-1H6V1H4V5H6V8H-6V5H-4V1H-6V-1H-4V-5H-6ZM-2-5V-1H0V-5ZM-2 1V5H0V1Z" fill="@color" />
+                        }
+                    }
+                }
+                else if (tile == 33)
+                {
+                    <rect x="11" y="11" width="38" height="58" rx="3" fill="none" stroke="var(--mj-blue)" stroke-width="5"/>
+                    <rect x="16" y="16" width="28" height="48" fill="none" stroke="var(--mj-blue)" stroke-width="2" stroke-dasharray="6 3"/>
+                }
+                else
+                {
+                    <g fill="@(tile == 31 ? "var(--mj-red)" : tile == 32 ? "var(--mj-green)" : "currentColor")">
+                        <text x="30" y="57" font-size="50">@("東南西北中發"[tile - 27])</text>
+                    </g>
+                }
+            </svg>
+        }
+    </span>;
+}

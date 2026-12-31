@@ -1,0 +1,297 @@
+@namespace Alife.Function.TableGame.Chess
+@inherits Alife.Function.TableGame.SceneSurface
+@using Microsoft.AspNetCore.Components.Web
+
+@{
+    ChessPosition position = Table.Position;
+    ChessMove? last = Table.LastMove;
+    bool flipped = Table.HumanIndex == 1;
+    bool human = Table.TurnSeat?.IsHuman == true && Table.IsPaused == false;
+    int check = position.CheckedKing;
+    string cameraLabel = overhead ? "切换到电影视角" : "切换到俯视视角";
+}
+<div class="chess-stage" @ref="Stage" data-flipped="@(flipped ? "true" : "false")">
+    <canvas aria-hidden="true"></canvas>
+    <ChessPieces />
+    <div class="chess-board">
+        @for (int i = 0; i < 64; i++)
+        {
+            int square = flipped ? i ^ 7 : i ^ 56;
+            char piece = position.Board[square];
+            string coordinate = ChessMove.Coordinate(square);
+            bool legal = selected >= 0 && Table.LegalMoves.Exists(move => move.From == selected && move.To == square);
+            bool capture = legal && (piece != '.' || (position.Board[selected] is 'P' or 'p' && selected % 8 != square % 8));
+            bool recent = last?.From == square || last?.To == square;
+            bool landing = last?.To == square;
+            bool taken = captured == square;
+            string classes = ((i / 8 + i % 8) % 2 == 1 ? "chess-dark" : "chess-light")
+                + (recent ? " chess-last" : "") + (check == square ? " chess-check" : "")
+                + (landing ? " chess-landing" : "") + (taken ? " chess-taken" : "")
+                + (selected == square ? " chess-selected" : "") + (legal ? " chess-legal" : "") + (capture ? " chess-capture" : "");
+            <button type="button" class="@classes" data-square="@coordinate" data-piece="@piece"
+                    aria-label="@($"{coordinate} {Name(piece)}{(legal ? " 可走" : "")}{(check == square ? " 将军" : "")}")"
+                    disabled="@(human == false || promotion >= 0)" @onclick="() => Click(square)">
+                @if (i % 8 == 0)
+                {
+                    <span class="chess-rank">@coordinate[1]</span>
+                }
+                @if (i >= 56)
+                {
+                    <span class="chess-file">@coordinate[0]</span>
+                }
+                @if (piece != '.')
+                {
+                    <span class="chess-sculpture" @key="piece" style="@(landing ? Travel(last!.Value, flipped) : null)">@Piece(piece)</span>
+                }
+            </button>
+        }
+    </div>
+    @if (last is { } move)
+    {
+        char piece = position.Board[move.To];
+        string action = MoveAction(move, piece, check);
+        <div class="chess-move" role="status" @key="position">
+            <span>@(move.Promotion == default ? Name(piece) : position.White ? "黑兵" : "白兵")</span>
+            <b>@ChessMove.Coordinate(move.From)@(captured >= 0 ? "×" : "–")@ChessMove.Coordinate(move.To)</b>
+            @if (action.Length > 0)
+            {
+                <strong>@action</strong>
+            }
+        </div>
+    }
+    <button type="button" class="chess-camera tg-tool" data-camera="@(overhead ? "top" : "cinema")"
+            aria-label="@cameraLabel" title="@cameraLabel" disabled="@(promotion >= 0)" @onclick="() => overhead = !overhead">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+            @if (overhead)
+            {
+                <path d="M3 6h12v12H3zM15 10l6-3v10l-6-3z" />
+            }
+            else
+            {
+                <path d="M4 4h16v16H4zM4 12h16M12 4v16" />
+                <path d="M4 4h8v8H4zM12 12h8v8h-8z" fill="currentColor" stroke="none" />
+            }
+        </svg>
+    </button>
+    @if (promotion >= 0)
+    {
+        <div class="chess-overlay">
+            <div class="chess-promotion" role="group" aria-label="兵升变">
+                @foreach (char choice in "qrbn")
+                {
+                    char piece = position.White ? char.ToUpperInvariant(choice) : choice;
+                    <button type="button" data-promotion="@choice" @onclick="() => Play(new(selected, promotion, choice))">
+                        @Piece(piece)
+                        @Name(piece)
+                    </button>
+                }
+                <button type="button" @onclick="() => promotion = -1">取消升变</button>
+            </div>
+        </div>
+    }
+</div>
+
+<style>
+    .chess-stage {
+        --chess-alert: color-mix(in srgb, var(--alife-error) 86%, var(--alife-warning-badge));
+        --chess-shadow: color-mix(in srgb, var(--tg-night) 72%, transparent);
+        position: absolute; inset: 0; container-type: size;
+        background: radial-gradient(ellipse at 50% 28%, var(--tg-edge), transparent 72%), var(--tg-night);
+    }
+    .chess-stage canvas, .chess-board {
+        position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box;
+    }
+    .chess-stage canvas { visibility: hidden; touch-action: none; }
+    .chess-stage:not(.chess-2d):not(.chess-3d) .chess-board { visibility: hidden; }
+    .chess-3d canvas { visibility: visible; }
+    .chess-3d .chess-board { pointer-events: none; }
+    .chess-3d .chess-board button { position: absolute; pointer-events: none; background: transparent; }
+    .chess-3d .chess-board button > *, .chess-stage:not(.chess-3d) .chess-camera { display: none; }
+    .chess-board button, .chess-promotion button {
+        display: grid; place-items: center; margin: 0; padding: 0; border: none; opacity: 1; touch-action: manipulation;
+    }
+    .chess-stage button:enabled { cursor: pointer; }
+    .chess-board button:focus-visible {
+        z-index: 3; outline: 3px solid var(--tg-glint); outline-offset: -4px;
+        box-shadow: inset 0 0 0 5px var(--tg-night);
+    }
+    .chess-camera.tg-tool {
+        position: absolute; bottom: var(--chess-inset); right: var(--chess-inset);
+        outline: 1px solid var(--tg-edge); outline-offset: -4px; border-color: var(--tg-gold);
+    }
+    .chess-camera.tg-tool:focus-visible { outline: 2px solid var(--tg-glint); outline-offset: 2px; }
+    .chess-move {
+        position: absolute; bottom: var(--chess-inset); left: var(--chess-inset);
+        pointer-events: none; display: flex; align-items: center; gap: .6em;
+        padding: 5px 18px 5px 10px; border-left: 2px solid var(--tg-gold);
+        background: linear-gradient(90deg,var(--tg-pane) 76%,transparent);
+        color: var(--tg-glint); font: bold clamp(14px,1.25vw,20px)/1.4 var(--tg-title);
+        text-shadow: 0 1px 4px var(--tg-night);
+    }
+    .chess-move b { font-family: Georgia,serif; letter-spacing: .05em; color: var(--tg-ivory); }
+    .chess-move strong { color: var(--tg-gold); }
+    @@media (prefers-reduced-motion: no-preference) {
+        .chess-move { animation: chess-record .48s ease-out; }
+        .chess-move strong { animation: chess-accent .9s ease-out; }
+    }
+    @@keyframes chess-record { from { opacity: 0; transform: translateX(-12px); } }
+    @@keyframes chess-accent { 35% { text-shadow: 0 0 10px var(--tg-gold); transform: scale(1.12); } }
+
+    .chess-stage:not(.chess-3d) .chess-board {
+        --square: min(11.7cqw, (100cqh - var(--chess-top) - 64px) / 8);
+        display: grid; grid-template: repeat(8,var(--square)) / repeat(8,var(--square));
+        place-content: center; padding-block: var(--chess-top) 48px;
+    }
+    .chess-stage:not(.chess-3d) .chess-board button {
+        position: relative; inset: auto !important; width: auto !important; height: auto !important;
+        min-height: 0; min-width: 0; background: var(--tile);
+        border: 1px solid var(--tg-edge);
+    }
+    .chess-light { --tile: var(--tg-glint); }
+    .chess-dark { --tile: color-mix(in srgb, var(--tg-night) 84%, var(--tg-glint)); }
+    .chess-file,.chess-rank {
+        position: absolute; color: var(--tg-gold); font: bold clamp(9px,2cqmin,18px)/1 Georgia,serif;
+    }
+    .chess-file { top: 102%; }
+    .chess-rank { right: 103%; }
+    .chess-sculpture { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+    .chess-piece {
+        display: block; width: 100%; height: 100%; pointer-events: none;
+        background-size: 600% 200%; background-repeat: no-repeat;
+        background-position: var(--chess-column) 0;
+        filter: drop-shadow(.06cqmin .16cqmin .15cqmin var(--chess-shadow));
+    }
+    .chess-black { background-position-y: 100%; }
+    .chess-stage:not(.chess-3d) .chess-board button::before {
+        content: ""; position: absolute; inset: 0; pointer-events: none;
+    }
+    .chess-last::before { background: color-mix(in srgb, var(--alife-warning-badge) 48%, transparent); }
+    .chess-check::before { background: radial-gradient(circle, var(--chess-alert) 40%, transparent 85%); }
+    .chess-selected::before { box-shadow: inset 0 0 0 .6cqmin var(--tg-gold); }
+    .chess-selected .chess-sculpture { transform: translateY(-9%) scale(1.06); z-index: 2; }
+    .chess-stage:not(.chess-3d) .chess-legal::after {
+        content: ""; position: absolute; inset: 36%; border-radius: 50%; background: var(--tg-gold);
+        box-shadow: 0 0 0 2px var(--tg-night);
+    }
+    .chess-stage:not(.chess-3d) .chess-capture::after {
+        inset: 3%; background: transparent; border: .55cqmin solid var(--chess-alert); z-index: 2;
+        box-shadow: 0 0 0 1px var(--tg-glint);
+    }
+    @@media (hover:hover) {
+        .chess-board button:enabled:hover::before { box-shadow: inset 0 0 0 .38cqmin var(--tg-gold); }
+        .chess-promotion button:hover { background: var(--tg-gold); }
+    }
+    .chess-overlay {
+        display: grid; place-items: center; position: absolute; inset: 0; border-radius: inherit;
+        background: var(--chess-shadow); z-index: 6;
+    }
+    .chess-promotion {
+        display: grid; grid-template-columns: repeat(4,1fr); padding: 2cqmin; gap: 1cqmin;
+        border-radius: var(--alife-radius); border: 1px solid var(--tg-gold);
+        background: var(--tg-night); box-shadow: var(--alife-shadow-float);
+    }
+    .chess-promotion button {
+        color: var(--tg-night); background: var(--tg-glint); padding: 1cqmin; gap: .7cqmin;
+        font-size: clamp(12px,3.7cqmin,16px); border-radius: var(--alife-radius-sm);
+    }
+    .chess-promotion .chess-piece { width: min(14cqmin,80px); height: min(14cqmin,80px); }
+    .chess-promotion button:last-child { grid-column: 1/-1; min-height: 36px; background: transparent; color: var(--tg-gold); }
+    @@media (prefers-reduced-motion: no-preference) {
+        .chess-landing .chess-sculpture { animation: chess-travel .34s cubic-bezier(.22,.63,.35,1); }
+    }
+    @@keyframes chess-travel {
+        from { transform: translate(var(--dx),var(--dy)) scale(1.08); z-index: 4; }
+        80% { transform: translateY(-6%) scale(1.05); z-index: 4; }
+        92% { transform: scale(.96); }
+    }
+</style>
+
+@code {
+    protected override string[] Scripts => ["Chess/Table.js", "Chess/Pieces.js", "Chess/Relics.js",
+        "Chess/Library.js", "Chess/Hearth.js", "Chess/Hall.js", "Chess/Window.js", "Chess/Furniture.js", "Chess/Chamber.js"];
+
+    [Parameter, EditorRequired] public ChessTable Table { get; set; } = null!;
+
+    static string Name(char piece) => piece == '.' ? "空格" :
+        (char.IsUpper(piece) ? "白" : "黑") + "王后车象马兵"["KQRBNP".IndexOf(char.ToUpperInvariant(piece))];
+
+    static RenderFragment Piece(char piece) => @<span class="chess-piece @(char.IsLower(piece) ? "chess-black" : "")"
+        style="--chess-column:@("KQBNRP".IndexOf(char.ToUpperInvariant(piece)) * 20)%" aria-hidden="true"></span>;
+
+    bool overhead;
+    int selected = -1;
+    int promotion = -1;
+    int captured = -1;
+    ChessPosition? previous;
+
+    protected override void OnParametersSet()
+    {
+        ChessPosition position = Table.IsPlaying ? Table.Position : ChessPosition.Initial;
+        if (Table.IsPlaying == false || (previous != position && Table.LastMove == null))
+        {
+            captured = selected = promotion = -1;
+            previous = position;
+            return;
+        }
+        if (previous == position)
+            return;
+        captured = -1;
+        if (previous != null && Table.LastMove is { } move)
+        {
+            for (int i = 0; i < 64; i++)
+            {
+                char piece = previous.Board[i];
+                if (piece != '.' && char.IsUpper(piece) == position.White && piece != position.Board[i])
+                {
+                    captured = i;
+                    break;
+                }
+            }
+        }
+        previous = position;
+    }
+
+    string MoveAction(ChessMove move, char piece, int check)
+    {
+        if (Table.Result.Length > 0)
+            return check >= 0 && Table.LegalMoves.Count == 0 ? "将死" : "和棋";
+        if (check >= 0)
+            return "将军";
+        if (move.Promotion != default)
+            return $"升变为{Name(piece)[1]}";
+        if (piece is 'K' or 'k' && System.Math.Abs(move.To - move.From) == 2)
+            return move.To > move.From ? "短易位" : "长易位";
+        return captured < 0 ? "" : captured == move.To ? "吃子" : "吃过路兵";
+    }
+
+    static string Travel(ChessMove move, bool flipped)
+    {
+        int direction = flipped ? -100 : 100;
+        return $"--dx:{(move.From % 8 - move.To % 8) * direction}%;--dy:{(move.To / 8 - move.From / 8) * direction}%";
+    }
+
+    void Click(int square)
+    {
+        if (Table.TurnSeat?.IsHuman != true || Table.IsPaused)
+            return;
+        int index = Table.LegalMoves.FindIndex(move => move.From == selected && move.To == square);
+        if (index < 0)
+        {
+            selected = selected != square && Table.LegalMoves.Exists(move => move.From == square) ? square : -1;
+            return;
+        }
+
+        ChessMove move = Table.LegalMoves[index];
+        if (move.Promotion != default)
+            promotion = square;
+        else
+            Play(move);
+    }
+
+    void Play(ChessMove move)
+    {
+        selected = promotion = -1;
+        if (Table.TurnSeat?.IsHuman == true)
+            Table.Move(Table.TurnIndex, move.ToString());
+    }
+}

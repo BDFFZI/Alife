@@ -40,7 +40,9 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
         {
             TableRooms tools = Online[game.ChatBot];
             Room? room = Rooms.Find(room => room.Players.Contains(game));
-            if (room != null)
+            if (game.Table.TurnSeat != null && game.Table.IndexOfCharacter(game.Character) >= 0)
+                game.Table.Stop(game.ChatBot);
+            else if (room != null)
                 tools.Leave(room);
             tools.games.Remove(game);
             tools.UpdateTools();
@@ -118,7 +120,7 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
         string choices = string.Join("、", games.Select(game => $"{game.GameName}({game.PlayerCount}人)"));
         handler = new XmlHandler(this) {
             Description = $"桌游房间（{choices}），可建房、查房、加入或退出。",
-            Explanation = "game 填游戏名，name 填房名。建房自动入座，需自行告知其他角色房名。按房名加入，满员自动开局。房主退出解散等待房。仅收到通知无需行动时回复 <!---->，不要重复调用。"
+            Explanation = "game 填游戏名，name 填房名。建房自动入座，需自行告知其他角色房名。按房名加入，满员自动开局。房主退出解散等待房。开局后仅参赛者能恢复暂停的对局或结束对局。仅收到通知无需行动时回复 <!---->，不要重复调用。"
         };
         caller.RegisterHandler(handler, DocumentMode.Implicit);
     }
@@ -134,8 +136,7 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
                 Report("房名须为1至32个字符，不含换行或XML特殊符号。");
                 return;
             }
-            string title = game.Trim();
-            TableGameService? host = games.Find(candidate => candidate.GameName == title || candidate.GetType().Name.Equals(title + "Service", StringComparison.OrdinalIgnoreCase));
+            TableGameService? host = FindGame(game);
             if (host == null)
             {
                 Report($"请使用已启用的游戏名：{string.Join("、", games.Select(candidate => candidate.GameName))}。");
@@ -212,6 +213,43 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
             }
             Leave(room);
         }
+    }
+
+    [XmlFunction(FunctionMode.OneShot)]
+    void TableRoomResume(string game)
+    {
+        lock (Gate)
+        {
+            GameTable? table = FindMatch(game);
+            if (table == null)
+                return;
+            if (table.IsPaused)
+                table.Resume();
+            else
+                Report("对局没有暂停。");
+        }
+    }
+
+    [XmlFunction(FunctionMode.OneShot)]
+    void TableRoomStop(string game)
+    {
+        lock (Gate)
+            FindMatch(game)?.Stop();
+    }
+
+    TableGameService? FindGame(string game)
+    {
+        string title = game.Trim();
+        return games.Find(candidate => candidate.GameName == title || candidate.GetType().Name.Equals(title + "Service", StringComparison.OrdinalIgnoreCase));
+    }
+
+    GameTable? FindMatch(string game)
+    {
+        GameTable? table = FindGame(game)?.Table;
+        if (table?.TurnSeat != null && table.Seats.Any(seat => seat.ChatBot == bot))
+            return table;
+        Report("你没有参与该游戏的进行中对局。");
+        return null;
     }
 
     void Leave(Room room)

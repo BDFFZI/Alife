@@ -1,0 +1,64 @@
+@attribute [SystemMenu("系统角色", "team", 10)]
+@using Alife.Client.Components.Pages.CharacterPage
+@inject CharacterSystem CharacterSystem
+@inject ClientDataStore ClientDataStore
+@implements IDisposable
+
+@if (selectedCharacter != null)
+{
+    <CharacterPage Name="@selectedCharacter.Name" OnBack="@(() => selectedCharacter = null)"/>
+    return;
+}
+
+<div class="alife-page">
+    @{ Character[] characters = CharacterSystem.GetAllCharacters().Where(item => item.Owner != null).ToArray(); }
+    @if (characters.Length == 0)
+    {
+        <Empty Description="@("暂无系统角色")"/>
+    }
+    else
+    {
+        <Alert ShowIcon="true" Type="AlertType.Warning" Style="margin-bottom: 16px"
+               Message="系统角色由插件管理"
+               Description="插件重新加载后，内置人设和功能会恢复，额外添加的功能会保留。"/>
+        <section class="alife-panel">
+            @foreach (Character character in characters)
+            {
+                <button class="system-character" @onclick="@(() => selectedCharacter = character)">
+                    <Avatar Size="@AvatarSize.Large" Src="@ClientDataStore.GetAvatar(character)">@(character.Name.FirstOrDefault())</Avatar>
+                    <span>
+                        <span class="alife-field-title">@character.Name</span>
+                        <span class="alife-hint">@character.Owner</span>
+                    </span>
+                    <Icon Type="@IconType.Outline.Right"/>
+                </button>
+            }
+        </section>
+    }
+</div>
+
+<style>
+    .system-character { width: 100%; background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; overflow-wrap: anywhere; }
+    .system-character + .system-character { border-top: 1px solid var(--alife-split); margin-top: 14px; padding-top: 14px; }
+    .system-character .alife-hint { display: block; margin-top: 4px; }
+    .system-character:hover .alife-field-title { color: var(--alife-primary-text); }
+</style>
+
+@code {
+    public void Dispose()
+    {
+        CharacterSystem.CharacterListChanged -= OnCharacterListChanged;
+        CharacterSystem.CharacterChangedAsync -= OnCharacterChangedAsync;
+    }
+
+    Character? selectedCharacter;
+
+    protected override void OnInitialized()
+    {
+        CharacterSystem.CharacterListChanged += OnCharacterListChanged;
+        CharacterSystem.CharacterChangedAsync += OnCharacterChangedAsync;
+    }
+
+    void OnCharacterListChanged() => InvokeAsync(StateHasChanged);
+    Task OnCharacterChangedAsync(Character character) => InvokeAsync(StateHasChanged);
+}

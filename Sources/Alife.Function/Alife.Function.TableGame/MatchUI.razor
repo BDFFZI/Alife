@@ -1,0 +1,580 @@
+@namespace Alife.Function.TableGame
+@using System
+@using System.Collections.Generic
+@using System.IO
+@using System.Linq
+@using Alife.Framework
+@using Microsoft.AspNetCore.Components.Web
+@implements IDisposable
+@inject ChatActivitySystem Activities
+@inject PluginSystem Plugins
+
+<section class="tg-match @(Table.IsPlaying ? "tg-live" : "tg-setup")" aria-label="@Title" tabindex="-1" @ref="stage">
+    <div class="tg-surface">
+        @ChildContent
+        @if (turn != null && Table.IsPaused == false)
+        {
+            <div class="tg-turn" @key="turn" aria-hidden="true">@TurnText</div>
+        }
+    </div>
+    <header>
+        <button type="button" class="tg-tool" @onclick="CloseRequested" title="退出全屏，保留对局 (Esc)" aria-label="退出全屏">
+            <svg viewBox="0 0 24 24"><path d="M12 5l-7 7 7 7M5 12h15"/></svg>
+        </button>
+        @if (Table.IsPlaying)
+        {
+            <h2><DynamicComponent Type="Icon" />@Title</h2>
+            <div class="tg-players" aria-label="对局玩家">
+                @for (int i = 0; i < Roles.Length; i++)
+                {
+                    TableSeat seat = Table.Seats[i];
+                    <div class="tg-player @(turn == seat ? "tg-current" : "")" title="@($"{Roles[i]} · {seat.Name}")">
+                        <span>@Roles[i]</span><b>@seat.Name</b>
+                    </div>
+                }
+            </div>
+        }
+        <div class="tg-actions">
+            @if (Table.IsPlaying && turn == null)
+            {
+                <button class="tg-tool" @onclick="() => reviewing = !reviewing">@(reviewing ? "查看战果" : "查看终局")</button>
+            }
+            @if (turn != null)
+            {
+                <span class="tg-status" role="status">@(Table.IsPaused ? "已暂停" : TurnText)</span>
+                <button class="tg-tool tg-stop" title="结束对局" aria-label="结束对局" @onclick="Table.Stop">
+                    <svg viewBox="0 0 24 24"><path d="M5 21V4m0 1c6-6 8 5 15-1v10c-7 6-9-5-15 1"/></svg>
+                    <span>结束对局</span>
+                </button>
+            }
+            <button type="button" class="tg-tool" @onclick="Center.Music.Toggle" title="@(Center.Music.Enabled ? "音乐开" : "音乐关")" aria-label="背景音乐" aria-pressed="@Center.Music.Enabled">
+                <svg viewBox="0 0 24 24">
+                    <path d="M9 18V6l12-3v13M9 10l12-3M9 18a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0M21 16a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0"/>
+                    @if (Center.Music.Enabled == false)
+                    {
+                        <path d="M3 2l19 20" stroke-width="2.5"/>
+                    }
+                </svg>
+            </button>
+            <button type="button" class="tg-tool" @onclick="ToggleSound" title="@(Center.EffectsEnabled ? "音效开" : "音效关")" aria-label="音效" aria-pressed="@Center.EffectsEnabled">
+                <svg viewBox="0 0 24 24">
+                    <path d="M3 9h4l5-4v14l-5-4H3z"/>
+                    <path d="@(Center.EffectsEnabled ? "M16 9q3 3 0 6m3-9q6 6 0 12" : "M16 10l5 5m0-5l-5 5")"/>
+                </svg>
+            </button>
+            <button type="button" class="tg-tool" title="玩法" aria-label="玩法" @onclick="() => showGuide = true">
+                <svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+            </button>
+        </div>
+    </header>
+    @if (Table.IsPlaying == false)
+    {
+        <aside class="tg-invite">
+            <div class="tg-wordmark">
+                <h2>@Title</h2>
+                <span>@Subtitle</span>
+            </div>
+            <div class="tg-seats">
+                @for (int i = 0; i < Roles.Length; i++)
+                {
+                    int index = i;
+                    <label class="tg-seat">
+                        <span>@Roles[i]</span>
+                        <select aria-label="@Roles[i]" @bind="selected[index]">
+                            <option value="">@LocalName(i)</option>
+                            @foreach (ChatActivity activity in candidates)
+                            {
+                                string name = activity.Character.Name;
+                                <option value="@name" disabled="@(name != selected[i] && selected.Contains(name))">@name</option>
+                            }
+                        </select>
+                    </label>
+                }
+            </div>
+            @if (error != null)
+            {
+                <div class="tg-error" role="alert">@error</div>
+            }
+            <button class="tg-primary" @onclick="Start">开始对局</button>
+            @if (candidates.Length == 0)
+            {
+                <small>@($"与 AI 同桌，请先为角色启用「{Title}」并激活")</small>
+            }
+        </aside>
+    }
+    else if (Table.IsPaused || turn == null && reviewing == false)
+    {
+        <aside class="tg-panel tg-result" @key="Table.IsPaused">
+            @if (Table.IsPaused)
+            {
+                <div class="tg-heading">对局暂停</div>
+                <strong>@($"{turn?.Name} 未能完成操作")</strong>
+                <button class="tg-primary" @onclick="Table.Resume">继续</button>
+            }
+            else
+            {
+                <div class="tg-heading">对局结束</div>
+                <strong class="tg-status" role="status">@Result()</strong>
+                @if (error != null)
+                {
+                    <div class="tg-error" role="alert">@error</div>
+                }
+                <div class="tg-buttons">
+                    <button class="tg-tool" @onclick="Table.Stop">换人</button>
+                    <button class="tg-primary" @onclick="Rematch">再来一局</button>
+                </div>
+            }
+        </aside>
+    }
+    @if (showGuide)
+    {
+        <div class="tg-curtain" @onclick="HideGuide" @onkeydown:stopPropagation @onkeydown="OnGuideKey">
+            <aside class="tg-panel" role="dialog" aria-label="玩法" @onclick:stopPropagation>
+                <div class="tg-heading">@Title · 玩法</div>
+                <p>@Guide</p>
+                <button class="tg-primary" @ref="dismiss" @onclick="HideGuide">知道了</button>
+            </aside>
+        </div>
+    }
+    @if (sound != null)
+    {
+        <audio class="tg-effect" @key="soundSequence" autoplay src="@sound"></audio>
+    }
+</section>
+
+<style>
+    .tg-match {
+        --tg-night: var(--alife-console-bg);
+        --tg-ivory: var(--alife-text-inverse);
+        --tg-gold: color-mix(in srgb, var(--alife-warning-badge) 60%, var(--tg-ivory));
+        --tg-glint: color-mix(in srgb, var(--tg-gold) 36%, var(--tg-ivory));
+        --tg-shadow: color-mix(in srgb, var(--tg-night) 55%, transparent);
+        --tg-edge: color-mix(in srgb, var(--tg-gold) 43%, transparent);
+        --tg-pane: color-mix(in srgb, var(--tg-night) 84%, transparent);
+        --tg-title: "STKaiti", "KaiTi", "Noto Serif SC", serif;
+        --accent: color-mix(in srgb, var(--alife-history-assistant) 75%, var(--alife-action));
+        --wash: color-mix(in srgb, var(--accent) 10%, var(--alife-bg-container));
+        --ink: var(--alife-text);
+        position: fixed; inset: 0; isolation: isolate; z-index: 2147483000;
+        overflow: hidden; pointer-events: auto; outline: none;
+        color: var(--tg-ivory); background: var(--tg-night);
+        font: 14px/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+        text-align: left; letter-spacing: normal; white-space: normal; user-select: none;
+    }
+    .tg-surface {
+        position: absolute; inset: 0; padding: 64px 14px 14px;
+        box-sizing: border-box; isolation: isolate;
+    }
+    .tg-wordmark { margin: 0 0 min(3vh,32px); text-align: center; }
+    .tg-wordmark h2 {
+        margin: 0 0 .13em; white-space: nowrap;
+        font: 700 min(5.7vw,10vh,100px)/1.35 var(--tg-title); letter-spacing: .09em; text-indent: .09em;
+        background: linear-gradient(173deg, var(--tg-ivory) 14%, var(--tg-glint) 44%,var(--tg-gold) 54%,var(--tg-ivory) 87%);
+        color: transparent; background-clip: text; filter: drop-shadow(0 2px 0 var(--tg-shadow)) drop-shadow(0 6px 8px var(--tg-night));
+    }
+    .tg-wordmark span {
+        display: flex; gap: 14px; align-items: center; font: 600 clamp(12px,1vw,18px) Georgia,serif;
+        letter-spacing: .35em; color: var(--tg-gold); text-shadow: 0 2px 5px var(--tg-night);
+    }
+    .tg-wordmark span::before,.tg-wordmark span::after {
+        content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, transparent,var(--tg-gold));
+    }
+    .tg-wordmark span::after { rotate: 180deg; }
+    .tg-match::before {
+        content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+        background: linear-gradient(to bottom, var(--tg-shadow), transparent 13%);
+    }
+    .tg-setup::before {
+        background: linear-gradient(90deg, var(--tg-shadow), transparent 60%);
+    }
+    .tg-match > header {
+        position: absolute; z-index: 2; inset: 0 0 auto; height: 60px;
+        display: flex; align-items: center; gap: 12px; padding: 0 clamp(10px,1.6vw,32px);
+        color: var(--tg-ivory); text-shadow: 0 2px 5px var(--tg-night);
+    }
+    .tg-live > header {
+        background: linear-gradient(to bottom, var(--tg-pane), var(--tg-shadow) 72%, transparent);
+    }
+    .tg-match > header h2 {
+        font: bold 21px/1.2 var(--tg-title); letter-spacing: .1em; color: var(--tg-glint);
+        margin: 0; display: flex; align-items: center; gap: 8px;
+    }
+    .tg-match h2 svg { width: 31px; height: 31px; }
+    .tg-actions,.tg-buttons { display: flex; align-items: center; gap: 9px; }
+    .tg-actions { margin-left: auto; }
+    .tg-tool, .tg-primary {
+        cursor: pointer; font: inherit; font-weight: 600; box-sizing: border-box;
+        min-height: 38px; padding: 0 15px; border: 1px solid var(--tg-edge);
+        color: var(--tg-ivory); border-radius: 24px;
+        background: linear-gradient(155deg, color-mix(in srgb,var(--tg-gold) 14%, transparent), transparent 60%), var(--tg-pane);
+        box-shadow: inset 0 1px color-mix(in srgb,var(--tg-ivory) 13%,transparent), 0 4px 12px var(--tg-shadow);
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        transition: filter .16s, transform .18s, border-color .2s;
+    }
+    .tg-tool:has(svg:only-child) { width: 38px; padding: 0; }
+    .tg-tool svg {
+        width: 19px; height: 19px; fill: none; stroke: var(--tg-glint); stroke-width: 1.8;
+        stroke-linecap: round; stroke-linejoin: round;
+    }
+    .tg-primary {
+        min-height: 49px; font-size: 17px; letter-spacing: .17em; text-indent: .17em;
+        border-radius: 8px; position: relative; overflow: hidden;
+        color: var(--tg-night); border-color: var(--tg-glint);
+        background: linear-gradient(115deg, var(--tg-gold),var(--tg-glint) 45%,var(--tg-gold));
+        box-shadow: inset 0 -3px var(--tg-edge), 0 3px 24px color-mix(in srgb,var(--tg-gold) 20%,transparent);
+    }
+    .tg-primary::before,.tg-primary::after {
+        content: ""; width: 6px; height: 6px; rotate: 45deg; border: 1px solid currentColor; opacity:.65;
+        position: absolute; left: 16px;
+    }
+    .tg-primary::after { left: auto; right: 16px; }
+    .tg-tool:hover,.tg-primary:hover { filter: brightness(1.13); transform: translateY(-2px); border-color: var(--tg-glint); }
+    .tg-tool:active,.tg-primary:active { transform: scale(.96); }
+    .tg-players {
+        position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+        display: flex; justify-content: center; align-items: stretch; gap: 6px;
+        width: min(43vw,720px); pointer-events: none;
+    }
+    .tg-player {
+        display: flex; align-items: center; justify-content: center; gap: 8px;
+        padding: 7px 14px; position: relative; min-width: 0; border-radius: 6px;
+        background: var(--tg-shadow); border: 1px solid transparent; color: var(--tg-ivory);
+    }
+    .tg-player span,.tg-seat span { color: var(--tg-gold); flex: none; font: 600 14px var(--tg-title); }
+    .tg-player b { font-size: 14px; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+    .tg-current {
+        background: linear-gradient(0deg, var(--tg-edge), transparent), var(--tg-pane);
+        border-color: var(--tg-gold); box-shadow: 0 0 16px var(--tg-edge);
+    }
+    .tg-current::after {
+        content: ""; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; rotate: 45deg;
+        background: var(--tg-glint); box-shadow: 0 0 12px 2px var(--tg-gold);
+    }
+    .tg-actions .tg-status {
+        font-weight: bold; margin-right: 6px; color: var(--tg-glint);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 10vw;
+    }
+    .tg-turn {
+        position: absolute; z-index: 5; left: 50%; top: 27%; width: max-content; max-width: 85%; pointer-events: none;
+        box-sizing: border-box; text-align: center; font: 700 clamp(18px,2vw,30px)/1.3 var(--tg-title);
+        letter-spacing: .12em; text-shadow: 0 2px 8px var(--tg-night); color: var(--tg-glint);
+        padding: 12px min(10vw,120px); overflow-wrap: anywhere;
+        background: linear-gradient(90deg,transparent,var(--tg-pane) 18% 82%,transparent);
+        border-block: 1px solid; border-image: linear-gradient(90deg,transparent,var(--tg-gold),transparent) 1;
+        animation: tg-announce .89s both;
+    }
+    @@keyframes tg-announce {
+        0% { opacity: 0; transform: translate(-50%, 12px) scale(.93); }
+        18%,69% { opacity: 1; transform: translate(-50%,0); }
+        100% { opacity: 0; transform: translate(-50%,-12px); }
+    }
+    .tg-panel {
+        position: relative; padding: clamp(19px,2vw,32px);
+        border: 1px solid var(--tg-edge); border-radius: 18px;
+        display: grid; gap: clamp(14px,2.5vh,26px); text-align: center;
+        color: var(--tg-ivory);
+        background:
+            radial-gradient(ellipse at top, color-mix(in srgb,var(--tg-gold) 16%,transparent),transparent 61%),
+            linear-gradient(160deg, var(--tg-pane), var(--tg-night));
+        backdrop-filter: blur(15px);
+        box-shadow: inset 0 1px var(--tg-edge), 0 22px 70px var(--tg-shadow), 0 4px 12px var(--tg-shadow);
+        box-sizing: border-box; max-height: calc(100dvh - 78px); overflow: auto; scrollbar-width: thin;
+        animation: tg-open .38s cubic-bezier(.2,.76,.2,1) both;
+    }
+    .tg-panel::before {
+        position: absolute; inset: 6px; pointer-events: none;
+        border: 1px solid color-mix(in srgb, var(--tg-gold) 19%,transparent); border-radius: 13px; content: "";
+        mask-image: linear-gradient(to bottom, var(--tg-night), transparent 38%, transparent 62%, var(--tg-night));
+    }
+    .tg-invite {
+        position: absolute; z-index: 2; top: 50%; translate: 0 -50%; width: clamp(300px,28vw,510px);
+        left: 8vw; display: grid; gap: clamp(16px, 2.4vh, 32px);
+        max-height: calc(100dvh - 100px); overflow-y: auto; scrollbar-width: thin; padding: 15px;
+        box-sizing: border-box; text-align: center; animation: tg-open .55s ease-out both;
+    }
+    .tg-invite .tg-primary { border-radius: 3px; min-height: clamp(48px,6.5vh,68px); font-family:var(--tg-title); font-size: clamp(20px,1.5vw,28px); }
+    .tg-seat::before { content: ""; width: 6px; height: 6px; border: 1px solid var(--tg-gold); rotate:45deg; }
+    .tg-heading {
+        display: flex; align-items: center; justify-content: center; gap: 10px;
+        font: bold 24px/1.3 var(--tg-title); letter-spacing: .1em; color: var(--tg-glint);
+    }
+    .tg-heading::before,.tg-heading::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg,transparent,var(--tg-gold)); }
+    .tg-heading::after { rotate: 180deg; }
+    .tg-seats { display: grid; gap: 9px; }
+    .tg-seat {
+        display: flex; gap: 6px; align-items: center; min-width: 0; padding: 9px 12px;
+        border-radius: 2px; color: var(--tg-ivory); font-size: 15px;
+        border: 1px solid color-mix(in srgb, var(--tg-gold) 24%, transparent);
+        background: linear-gradient(90deg,var(--tg-pane),var(--tg-shadow));
+    }
+    .tg-seat span { font: 600 15px var(--tg-title); }
+    .tg-seat select {
+        flex: 1; min-width: 0; text-overflow: ellipsis; text-align-last: right; cursor: pointer;
+        border: none; background: transparent; color: inherit; padding: 2px 0; font: inherit;
+    }
+    .tg-seat:hover,.tg-seat:focus-within { border-color: var(--tg-gold); }
+    .tg-seat option { color: var(--alife-text); background: var(--alife-bg-elevated); }
+    .tg-seat option:disabled { color: var(--alife-text-disabled); }
+    .tg-invite small { color: color-mix(in srgb,var(--tg-ivory) 82%,transparent); text-shadow: 0 2px 5px var(--tg-night); font: 13px/1.65 system-ui; }
+    .tg-error { color: color-mix(in srgb, var(--alife-error) 45%, var(--tg-ivory)); }
+    .tg-result {
+        position: absolute; z-index: 2; top: 50%; left: 50%; translate: -50% -50%;
+        width: min(425px,92vw);
+        box-shadow: 0 0 0 100vmax var(--tg-shadow), 0 0 65px var(--tg-edge);
+    }
+    .tg-result strong { color: var(--tg-ivory); font-size: clamp(17px,2vw,24px); overflow-wrap: anywhere; }
+    .tg-buttons .tg-primary { flex: 1; }
+    .tg-buttons .tg-tool { border-radius: 8px; min-height: 49px; min-width: 29%; }
+    .tg-curtain {
+        position: absolute; z-index: 3; inset: 0; display: grid; place-items: center;
+        background: var(--tg-shadow); backdrop-filter: blur(6px);
+    }
+    .tg-curtain .tg-panel { width: min(420px,92vw); }
+    .tg-panel p { text-align: left; font-size: 16px; line-height: 1.95; margin: 0; }
+    @@keyframes tg-open {
+        from { opacity: 0; transform: translateY(14px) scale(.95); }
+        to { opacity: 1; transform: none; }
+    }
+    @@keyframes tg-arrive {
+        from { opacity: .3; transform: scale(1.035); }
+    }
+    @@media (prefers-reduced-motion: no-preference) {
+        .tg-surface { animation: tg-arrive .45s ease-out; }
+    }
+    @@media (max-width: 1400px) {
+        .tg-actions .tg-status { display:none; }
+    }
+    @@media (max-width: 1250px) {
+        .tg-stop span { display: none; }
+        .tg-stop { width: 38px; padding: 0; }
+        .tg-player { padding: 6px 8px; gap: 5px; }
+    }
+    @@media (max-width: 1060px) {
+        .tg-players { width: 52vw; }
+        .tg-match > header h2 { font-size: 17px; gap: 5px; }
+        .tg-match > header h2 svg { display: none; }
+        .tg-player { flex-direction: column; padding: 3px 8px; gap: 1px; flex: 1; }
+        .tg-player span { font: 12px/1.25 system-ui; }
+        .tg-player b { width: 100%; text-align: center; font: bold 13px/1.3 system-ui; }
+    }
+    @@media (max-width: 740px) and (orientation: portrait) {
+        .tg-match > header { height: 46px; gap: 8px; }
+        .tg-players { top: 44px; width: 96%; gap: 4px; }
+        .tg-player { padding: 3px; }
+        .tg-surface { padding: 93px 6px 10px; }
+        .tg-setup::before { background: linear-gradient(0deg,var(--tg-night),transparent 55%); }
+        .tg-invite {
+            inset: auto 10px 4vh; translate: none; width: auto; max-height: 74dvh;
+            padding: 14px; gap: 9px;
+        }
+        .tg-wordmark { margin-bottom: 10px; }
+        .tg-wordmark h2 { font-size: clamp(35px,11vw,64px); }
+        .tg-seat::before { display: none; }
+        .tg-seats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; }
+        .tg-seat { padding: 6px; font-size: 13px; }
+        .tg-seat span { font-size: 12px; }
+        .tg-invite small { font-size: 12px; line-height: 1.35; }
+        .tg-invite .tg-primary { min-height: 40px; }
+        .tg-turn { font-size: 17px; }
+    }
+    @@media (max-height: 580px) and (orientation: landscape) {
+        .tg-match > header { height: 42px; }
+        .tg-players { top: 2px; }
+        .tg-player { padding: 1px 6px; }
+        .tg-surface { padding: 44px 6px 6px; }
+        .tg-invite { left: 4vw; width: min(43vw,310px); top: calc(50% + 18px); max-height: calc(100dvh - 52px); padding: 13px; gap: 8px; }
+        .tg-wordmark { margin-bottom: 3px; }
+        .tg-wordmark h2 { font-size: min(10vh,6vw); }
+        .tg-wordmark span { font-size: 10px; }
+        .tg-invite .tg-primary { min-height: 38px; }
+        .tg-seats { gap: 4px; }
+        .tg-seat { padding: 4px 8px; font-size: 13px; }
+        .tg-invite small { font-size: 12px; line-height: 1.3; }
+        .tg-primary { min-height: 39px; }
+        .tg-curtain .tg-panel { max-height: 93dvh; }
+    }
+    @@media (max-width: 740px) and (orientation: landscape) {
+        .tg-match > header h2 { display: none; }
+        .tg-players { width: calc(100% - 260px); left: 54px; transform: none; }
+        .tg-player { padding-inline: 2px; }
+    }
+    @@media (max-width: 740px), (max-height: 580px) {
+        .tg-match .tg-actions { gap: 5px; }
+        .tg-match > header .tg-tool { padding: 0 10px; min-height: 32px; font-size: 12px; }
+        .tg-match > header .tg-tool:has(svg) { padding: 0; width: 32px; }
+    }
+    @@media (prefers-reduced-motion: reduce) {
+        .tg-panel, .tg-invite { animation: none; }
+        .tg-turn { animation: none; display: none; }
+    }
+</style>
+
+@code {
+    [CascadingParameter] public GameCenterUI Center { get; set; } = null!;
+    [Parameter, EditorRequired] public string Subtitle { get; set; } = "";
+    [Parameter, EditorRequired] public string Music { get; set; } = "";
+    [Parameter, EditorRequired] public string ActionSound { get; set; } = "";
+    [Parameter] public string OpeningSound { get; set; } = "Bell";
+    [Parameter] public Func<int>? Variation { get; set; }
+    [Parameter] public string? VariationSound { get; set; }
+    [Parameter, EditorRequired] public GameTable Table { get; set; } = null!;
+    [Parameter, EditorRequired] public Type Service { get; set; } = null!;
+    [Parameter, EditorRequired] public Type Icon { get; set; } = null!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Guide { get; set; } = "";
+    [Parameter, EditorRequired] public string[] Roles { get; set; } = [];
+    [Parameter, EditorRequired] public Func<string> Result { get; set; } = null!;
+    [Parameter] public EventCallback CloseRequested { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    public void Dispose()
+    {
+        Table.Changed -= OnChanged;
+        Activities.Activated -= OnPlayersChanged;
+        Activities.Deactivated -= OnPlayersChanged;
+    }
+
+    ChatActivity[] candidates = [];
+    string[] selected = [];
+    string? error;
+    int variation;
+    string Resources => Path.Combine(Plugins.PluginContext.GetPluginDirectoryPath("Alife.Function.TableGame"), "Resources");
+    readonly Dictionary<string, string> clips = new();
+    string? sound;
+    int soundSequence;
+    ElementReference stage;
+    ElementReference dismiss;
+    bool showGuide;
+    bool reviewing;
+    bool focusStage;
+    TableSeat? turn;
+    bool playing;
+    string TurnText => turn == null ? "" : turn.IsHuman && turn.Name == "我" ? "轮到你了" : $"轮到 {turn.Name}";
+
+    protected override void OnInitialized()
+    {
+        RefreshPlayers();
+        selected = Enumerable.Range(0, Roles.Length)
+            .Select(i => i > 0 && i <= candidates.Length ? candidates[i - 1].Character.Name : "").ToArray();
+        turn = Table.TurnSeat;
+        playing = turn != null;
+        if (playing)
+            variation = Variation?.Invoke() ?? 0;
+        Table.Changed += OnChanged;
+        Activities.Activated += OnPlayersChanged;
+        Activities.Deactivated += OnPlayersChanged;
+    }
+
+    protected override async System.Threading.Tasks.Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && playing)
+            Center.Music.Play(Table, Music);
+        if (showGuide)
+            await dismiss.FocusAsync();
+        else if (firstRender || focusStage)
+        {
+            focusStage = false;
+            await stage.FocusAsync();
+        }
+    }
+
+    void HideGuide()
+    {
+        showGuide = false;
+        focusStage = true;
+    }
+
+    void OnGuideKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+            HideGuide();
+    }
+
+    static string LocalName(int index) => index == 0 ? "我" : $"本地玩家 {index + 1}";
+
+    void RefreshPlayers()
+    {
+        candidates = Activities.GetAllChatActivities()
+            .Where(activity => activity.ChatBot.LanguageModel != null && activity.Container.Instances.Any(Service.IsInstanceOfType))
+            .ToArray();
+    }
+
+    void OnPlayersChanged(ChatActivity activity)
+    {
+        _ = InvokeAsync(() =>
+        {
+            RefreshPlayers();
+            StateHasChanged();
+        });
+    }
+
+    void Start()
+    {
+        RefreshPlayers();
+        TableSeat[] seats = new TableSeat[Roles.Length];
+        for (int i = 0; i < seats.Length; i++)
+        {
+            string name = selected[i];
+            if (name.Length == 0)
+            {
+                seats[i] = new TableSeat { Name = LocalName(i) };
+                continue;
+            }
+            ChatActivity? activity = candidates.FirstOrDefault(item => item.Character.Name == name);
+            if (activity == null)
+            {
+                error = $"请重新选择{Roles[i]}的玩家";
+                selected[i] = "";
+                return;
+            }
+            seats[i] = new TableSeat { Name = name, Character = activity.Character, ChatBot = activity.ChatBot };
+        }
+        Table.Start(seats);
+    }
+
+    void Rematch()
+    {
+        RefreshPlayers();
+        if (Table.Seats.Any(seat => seat.IsHuman == false && candidates.All(item => item.ChatBot != seat.ChatBot)))
+        {
+            error = "有角色已退出，请换人";
+            return;
+        }
+        Table.Start(Table.Seats);
+    }
+
+    void ToggleSound()
+    {
+        Center.EffectsEnabled = !Center.EffectsEnabled;
+        sound = null;
+    }
+
+    void OnChanged()
+    {
+        _ = InvokeAsync(() =>
+        {
+            error = null;
+            reviewing = false;
+            focusStage = playing != (Table.TurnSeat != null);
+            turn = Table.TurnSeat;
+            if (playing == false && turn != null)
+                Center.Music.Play(Table, Music);
+            int count = turn == null ? 0 : Variation?.Invoke() ?? 0;
+            if (Center.EffectsEnabled && Table.IsPlaying && Table.IsPaused == false)
+            {
+                string clip = turn == null ? "Finish" : playing == false ? OpeningSound :
+                    count != variation ? VariationSound! : ActionSound;
+                if (clips.TryGetValue(clip, out sound) == false)
+                {
+                    string path = Path.Combine(Resources, "Sounds", clip + ".ogg");
+                    sound = "data:audio/ogg;base64," + Convert.ToBase64String(File.ReadAllBytes(path));
+                    clips.Add(clip, sound);
+                }
+                soundSequence++;
+            }
+            variation = count;
+            playing = turn != null;
+            StateHasChanged();
+        });
+    }
+}

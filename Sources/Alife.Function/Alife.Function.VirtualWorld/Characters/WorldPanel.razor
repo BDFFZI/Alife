@@ -1,0 +1,36 @@
+@namespace Alife.Function.VirtualWorld
+@using System.IO
+@using Alife.Framework
+@inject PluginSystem Plugins
+@implements IDisposable
+
+<style>@style</style>
+<div class="vw-panel">@ChildContent</div>
+
+@code {
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+
+    internal static RenderFragment IconFor(string icon) => @<i class="vw-icon">
+        @if (icon.StartsWith("data:image/", StringComparison.Ordinal)) { <img src="@icon" alt="" /> }
+        else if (icon == "📦") { <i class="vw-crate"></i> }
+        else if (icon == "🪙") { <i class="vw-coin"></i> }
+        else { @icon }
+    </i>;
+
+    public void Dispose() => WorldPlatform.Current.Changed -= Refresh;
+
+    MarkupString style;
+
+    protected override async Task OnInitializedAsync()
+    {
+        WorldPlatform.Current.Changed += Refresh;
+        string folder = Plugins.PluginContext.GetPluginDirectoryPath("Alife.Function.VirtualWorld");
+        string path = Path.Combine(folder, "Resources", "DesktopWorld");
+        string css = await File.ReadAllTextAsync(Path.Combine(path, "farm.css"));
+        string icons = await File.ReadAllTextAsync(Path.Combine(path, "icons.css"));
+        byte[] image = await File.ReadAllBytesAsync(Path.Combine(path, "journal.png"));
+        style = new(css + icons + $".vw-panel .vw-glyph {{ background-image:url(data:image/png;base64,{Convert.ToBase64String(image)}) }}");
+    }
+
+    void Refresh() => _ = InvokeAsync(StateHasChanged);
+}

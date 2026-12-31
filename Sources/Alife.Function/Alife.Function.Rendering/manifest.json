@@ -1,0 +1,13 @@
+{
+  "Version": "5.0.0",
+  "RequiresUI": true,
+  "Windows": {
+    "Environments": {
+      "nuget": {
+        "Vortice.Direct2D1": ">=3.8.1",
+        "Vortice.Direct3D11": ">=3.8.1",
+        "Vortice.DirectComposition": ">=3.8.1"
+      }
+    }
+  }
+}

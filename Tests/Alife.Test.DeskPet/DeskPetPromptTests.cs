@@ -48,6 +48,7 @@ public sealed class DeskPetPromptTests
         public event Action<string>? OnInteracted { add { } remove { } }
         public string[] SupportedExpressions => expressions ? ["微笑", "闭眼"] : [];
         public string[] SupportedMotions => ["点头", "挥手"];
+        public Task SetVisibleAsync(bool visible) => throw new NotSupportedException();
         public Task ShowUsing(bool isUsing) => throw new NotSupportedException();
         public Task ShowSubtitle(string? subtitle) => throw new NotSupportedException();
         public Task ShowExpression(string? expression) => throw new NotSupportedException();

@@ -38,7 +38,9 @@ public sealed class VideoDeskPetPack
     public Dictionary<string, string>? Functions { get; init; }
     [JsonInclude] public Dictionary<string, string>? Expressions { get; private set; }
     public Dictionary<string, string>? Motions { get; init; }
+    public Dictionary<string, TargetedMotion> TargetedMotions { get; init; } = new();
     public Dictionary<string, Performance> Performances { get; init; } = new();
+    public Dictionary<string, Pose> Poses { get; init; } = new();
     [JsonIgnore] public Dictionary<string, Clip> Animations { get; } = new(StringComparer.Ordinal);
 
     internal Dictionary<string, string> FunctionClips { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -48,6 +50,21 @@ public sealed class VideoDeskPetPack
     internal CanvasSize Size => Canvas ?? DefaultSize;
 
     public sealed record Performance(int Count, Dictionary<int, Slot> Slots);
+    public sealed record TargetedMotion
+    {
+        public required string File { get; init; }
+        public required int X { get; init; }
+        public required int Y { get; init; }
+    }
+    public sealed record Pose
+    {
+        public required string Enter { get; init; }
+        public required string Loop { get; init; }
+        public required string Exit { get; init; }
+        public required int Top { get; init; }
+        public required int Height { get; init; }
+        public required int[] Hitbox { get; init; }
+    }
     public sealed record Slot
     {
         public required string File { get; init; }
@@ -154,6 +171,15 @@ public sealed class VideoDeskPetPack
         AddOptions(Expressions);
         AddOptions(Motions);
 
+        foreach ((string name, TargetedMotion motion) in TargetedMotions)
+        {
+            Check(IsClipName(name) && motion is { X: >= 0, Y: >= 0 } && motion.X <= w && motion.Y <= h,
+                $"定点动作名称或接触点无效：{name}");
+            Check(Interactions.ContainsKey("move"), "定点动作需要配置移动视频。");
+            Check(FunctionClips.ContainsKey(name) == false, $"定点动作不能同时绑定同名函数：{name}");
+            Animations.Add(":" + name, LoadClip(motion.File));
+        }
+
         foreach ((string name, Performance show) in Performances)
         {
             Check(IsClipName(name) && show is { Count: >= 2 and <= 4, Slots.Count: > 0 } && show.Slots.Count == show.Count,
@@ -165,6 +191,15 @@ public sealed class VideoDeskPetPack
                 Check(slot!.X is >= 0 and <= 1024 && slot.Y is >= 0 and <= 1024, $"合演「{name}」站位坐标无效：{number}");
                 Animations.Add($"/{name}/{number}", videos.TryGetValue(slot!.File, out Clip? clip) ? clip : LoadClip(slot.File));
             }
+        }
+
+        foreach ((string name, Pose pose) in Poses)
+        {
+            Check(IsClipName(name) && pose is { Top: >= 0, Height: > 0 } && pose.Top <= h - pose.Height &&
+                IsBox(pose.Hitbox, w, h), $"姿态名称、图层位置或点按区无效：{name}");
+            Animations.Add("#" + pose.Enter, LoadClip(pose.Enter));
+            Animations.Add("#" + pose.Loop, LoadClip(pose.Loop));
+            Animations.Add("#" + pose.Exit, LoadClip(pose.Exit));
         }
 
         if (IdleMotions is not null)

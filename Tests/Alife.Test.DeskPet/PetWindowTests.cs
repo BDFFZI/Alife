@@ -30,6 +30,36 @@ public class PetWindowTests
     }
 
     [Test]
+    public async Task VisibilityChangesOnlyWhenRequestedStateChanges()
+    {
+        (PetWindow pet, ClientProxy client) = Create();
+        await using PetWindow liveWindow = pet;
+        await liveWindow.CreateAsync(Path.GetTempPath());
+        IDeskPet live = new Live2DDeskPet(null!, null!, null!, NullLogger<Live2DDeskPet>.Instance);
+        typeof(Live2DDeskPet).GetField("window", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(live, liveWindow);
+        await CheckVisibility(live, client.Window);
+
+        IDeskPet video = new VideoDeskPet(null!, null!, null!, NullLogger<VideoDeskPet>.Instance, null!);
+        VideoDeskPetPack pack = new();
+        VideoLayout layout = new(DispatchProxy.Create<IAlifeApplication, ClientProxy>(), pack, new());
+        await using VideoPresentation view = new(layout, pack, 0, false, _ => Assert.Fail(), NullLogger<VideoDeskPet>.Instance);
+        typeof(VideoDeskPet).GetField("presentation", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(video, view);
+        await video.SetVisibleAsync(false);
+        Assert.That(view.Visible, Is.False);
+        await video.SetVisibleAsync(true);
+        Assert.That(view.Visible, Is.True);
+
+        static async Task CheckVisibility(IDeskPet target, FakeWindow host)
+        {
+            await target.SetVisibleAsync(true);
+            await target.SetVisibleAsync(false);
+            await target.SetVisibleAsync(false);
+            await target.SetVisibleAsync(true);
+            Assert.That(host.VisibilityChanges, Is.EqualTo(new[] { false, true }));
+        }
+    }
+
+    [Test]
     public async Task InitializesDpiBeforeComputingInitialBoundsAndCursor()
     {
         var (pet, client) = Create();
@@ -39,6 +69,27 @@ public class PetWindowTests
         Assert.That(pet.CursorScreenPoint, Is.EqualTo(new Point(200, 300)));
         Assert.That(client.Options!.Bounds, Is.EqualTo(pet.Bounds));
         await pet.DisposeAsync();
+    }
+
+    [TestCase(240, 1f, 72, 1f)]
+    [TestCase(192, 1.5f, 72, 1.2f)]
+    [TestCase(480, 3f, 80, 4.5f)] // 屏幕宽度将实际显示高度限制在 360 逻辑像素。
+    public async Task VideoBodyTracksCollisionBoxInPhysicalPixels(int height, float dpi, int left, float scale)
+    {
+        IAlifeApplication client = DispatchProxy.Create<IAlifeApplication, ClientProxy>();
+        ((ClientProxy)client).Dpi = dpi;
+        VideoDeskPetPack pack = new() { Hitbox = [59, 22, 120, 202], CollisionBox = [left, 31, 96, 193] };
+        VideoLayout layout = new(client, pack, new() { Height = height });
+        VideoDeskPet pet = new(client, null!, null!, NullLogger<VideoDeskPet>.Instance, null!);
+        typeof(VideoDeskPet).GetField("layout", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(pet, layout);
+        IDeskPetBody body = pet;
+        Assert.That(body.BodyBounds.Left, Is.EqualTo((left - 120) * scale).Within(.001f));
+        Assert.That(body.BodyBounds.Top, Is.EqualTo(-89 * scale).Within(.001f));
+        Assert.That(body.BodyBounds.Width, Is.EqualTo(96 * scale).Within(.001f));
+        Assert.That(body.BodyBounds.Height, Is.EqualTo(193 * scale).Within(.001f));
+        Assert.That(body.FootOffset.X, Is.EqualTo((left - 72) * scale).Within(.001f));
+        Assert.That(body.FootOffset.Y, Is.EqualTo(104 * scale).Within(.001f));
+        Assert.That((await pet.GetPosition() + body.FootOffset).Y, Is.EqualTo(2400).Within(.001f));
     }
 
     [Test]
@@ -123,10 +174,11 @@ public class PetWindowTests
 
     public class ClientProxy : DispatchProxy
     {
+        public float Dpi { get; set; } = 3f;
         public FakeWindow Window { get; } = new();
         public AlifeWindowOptions? Options { get; private set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch {
-            nameof(IAlifeApplication.GetDpiScale) => 3f,
+            nameof(IAlifeApplication.GetDpiScale) => Dpi,
             nameof(IAlifeApplication.GetScreenSize) => new Size(1080, 2400),
             nameof(IAlifeApplication.GetCursorPosition) => new Point(600, 900),
             nameof(IAlifeApplication.CreateWindowAsync) => CreateWindow((AlifeWindowOptions)args![0]!),
@@ -162,8 +214,9 @@ public class PetWindowTests
             BoundsChanged?.Invoke(bounds);
             return Task.CompletedTask;
         }
-        public Task ShowAsync() => Task.CompletedTask;
-        public Task HideAsync() => Task.CompletedTask;
+        public List<bool> VisibilityChanges { get; } = [];
+        public Task ShowAsync() { VisibilityChanges.Add(true); return Task.CompletedTask; }
+        public Task HideAsync() { VisibilityChanges.Add(false); return Task.CompletedTask; }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 

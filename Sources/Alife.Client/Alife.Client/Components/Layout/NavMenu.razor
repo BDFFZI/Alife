@@ -23,7 +23,7 @@
     <div class="alife-rail-split"></div>
 
     <div class="alife-rail-scroll">
-        @foreach (Character character in CharacterSystem.GetAllCharacters())
+        @foreach (Character character in CharacterSystem.GetAllCharacters().Where(item => item.Owner == null))
         {
             bool isActive = ChatActivitySystem.IsActivated(character);
             <Tooltip Title="@character.Name" Placement="Placement.Right">

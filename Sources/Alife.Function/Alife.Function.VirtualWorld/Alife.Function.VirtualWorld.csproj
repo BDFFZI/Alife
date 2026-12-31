@@ -1,6 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
     <ItemGroup>
-        <ProjectReference Include="..\Alife.Function.Auditory\Alife.Function.Auditory.csproj"/>
+        <InternalsVisibleTo Include="Alife.Test.VirtualWorld"/>
+        <InternalsVisibleTo Include="Alife.Test.LifeSimulation"/>
+        <PackageReference Include="NAudio" Version="2.3.0" Condition="'$(TargetFramework)' != 'net10.0-android'" />
+        <ProjectReference Include="..\Alife.Function.SystemEvent\Alife.Function.SystemEvent.csproj" />
+        <ProjectReference Include="..\Alife.Function.Rendering\Alife.Function.Rendering.csproj" />
+        <ProjectReference Include="..\..\Alife.Client\Alife.Client\Alife.Client.csproj"/>
+        <ProjectReference Include="..\Alife.Function.DeskPet\Alife.Function.DeskPet.csproj"/>
         <ProjectReference Include="..\Alife.Function.FunctionCaller\Alife.Function.FunctionCaller.csproj"/>
     </ItemGroup>
 </Project>

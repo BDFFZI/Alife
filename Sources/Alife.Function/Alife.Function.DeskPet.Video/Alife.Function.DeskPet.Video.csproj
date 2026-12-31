@@ -4,14 +4,12 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3179.45" />
+    <PackageReference Include="LibVpxFrameDecoder" Version="1.0.7" />
+    <PackageReference Include="SkiaSharp" Version="3.119.1" />
+    <PackageReference Include="NAudio" Version="2.3.0" />
+    <ProjectReference Include="..\Alife.Function.Rendering\Alife.Function.Rendering.csproj" />
     <ProjectReference Include="..\Alife.Function.DeskPet\Alife.Function.DeskPet.csproj" />
     <ProjectReference Include="..\Alife.Function.Speech\Alife.Function.Speech.csproj" />
     <ProjectReference Include="..\Alife.Function.SystemEvent\Alife.Function.SystemEvent.csproj" />
   </ItemGroup>
-  <Target Name="ExcludeWebViewWpf" BeforeTargets="ResolveAssemblyReferences">
-    <ItemGroup>
-      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
-    </ItemGroup>
-  </Target>
 </Project>

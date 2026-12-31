@@ -9,6 +9,7 @@ namespace Alife.Framework;
 public class Character
 {
     public required string Name { get; init; }
+    public string? Owner { get; set; }
     public DateTime Birthday { get; set; } = DateTime.Now;
     public string Description { get; set; } = "一个有用的桌宠";
     public string Prompt { get; set; } = "一个有用的桌宠";

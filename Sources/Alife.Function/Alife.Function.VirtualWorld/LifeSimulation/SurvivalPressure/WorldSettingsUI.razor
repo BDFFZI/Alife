@@ -1,0 +1,29 @@
+@namespace Alife.Function.LifeSimulation
+@using AntDesign
+@using Alife.Framework
+@inherits ModuleUIBase<LifeSimulationService, SurvivalPressureConfig>
+
+<div class="alife-panel">
+    <Title Level="4">角色日常消耗</Title>
+    <Text Type="TextElementType.Secondary">按现实时间扣除，离线也计时。降到 60、30、10 时提醒角色。</Text>
+    <Form TModel="SurvivalPressureConfig" Model="@Configuration" Layout="@FormLayout.Vertical" Style="margin-top: 16px;">
+        <FormItem Label="扣除周期（秒）">
+            <InputNumber @bind-Value="@Configuration.IntervalSeconds" Min="1" Max="86400" Style="width: 100%;" />
+        </FormItem>
+        <FormItem Label="每周期饱食度扣除">
+            <InputNumber @bind-Value="@Configuration.SatietyLoss" Min="0" Max="100" Style="width: 100%;" />
+        </FormItem>
+        <FormItem Label="每周期水分扣除">
+            <InputNumber @bind-Value="@Configuration.HydrationLoss" Min="0" Max="100" Style="width: 100%;" />
+        </FormItem>
+        <FormItem Label="每周期清洁度扣除">
+            <InputNumber @bind-Value="@Configuration.CleanlinessLoss" Min="0" Max="100" Style="width: 100%;" />
+        </FormItem>
+        <FormItem Label="每周期精力扣除">
+            <InputNumber @bind-Value="@Configuration.EnergyLoss" Min="0" Max="100" Style="width: 100%;" />
+        </FormItem>
+    </Form>
+    <Text Type="TextElementType.Secondary">单项设为 0 可关闭该项消耗。</Text>
+</div>
+
+<LifeSoundUI />

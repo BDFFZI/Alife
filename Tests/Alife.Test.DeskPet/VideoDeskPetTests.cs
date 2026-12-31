@@ -1041,6 +1041,110 @@ public class VideoDeskPetTests
     }
 
     [Test]
+    public void ContactUsesNearestReachableSideAndKeepsTheVerticalAnchor()
+    {
+        VideoDeskPetPhysics pet = Physics();
+        Vector2 contact = new(22, 112);
+        PointF target = new(400, 300);
+        Size size = new(120, 180);
+        Assert.That(pet.PlanContact(target, contact, size), Is.EqualTo((new Vector2(378, 188), false)));
+        pet.SetPosition(new(20, 300));
+        Assert.That(pet.PlanContact(target, contact, size), Is.EqualTo((new Vector2(302, 188), true)));
+        Assert.That(pet.PlanContact(target, contact, size, p => p.X > target.X && p.Y == 278),
+            Is.EqualTo((new Vector2(378, 188), false)));
+        Assert.That(pet.PlanContact(target, contact, size, p => p.Y > 300), Is.Null);
+        Assert.That(pet.PlanContact(new(1, 300), contact, size), Is.EqualTo((new Vector2(-21, 188), false)));
+        Assert.That(pet.PlanContact(new(799, 300), contact, size), Is.EqualTo((new Vector2(701, 188), true)));
+        Assert.That(pet.PlanContact(new(100, 50), contact, size), Is.Null);
+        Assert.That(pet.PlanContact(new(100, 599), contact, size), Is.Null);
+        Assert.That(pet.PlanContact(new(-1, 300), contact, size), Is.Null);
+    }
+
+    [Test]
+    public void TargetedMotionOnlyCompletesOnItsOwnEndAndCancelsOnInterrupt()
+    {
+        ClipPlayback playback = new();
+        Task first = playback.PlayMotion(":target", true);
+        int revision = playback.Revision;
+        Assert.That(playback.TargetMirror, Is.True);
+        playback.Interrupt();
+        Assert.That(first.IsCanceled, Is.True);
+        Task second = playback.PlayMotion(":target", false);
+        playback.Finish(revision, ":target", false);
+        Assert.That(second.IsCompleted, Is.False);
+        Assert.That(playback.TargetMirror, Is.False);
+        playback.Finish(playback.Revision, ":target", false);
+        Assert.That(second.IsCompletedSuccessfully, Is.True);
+        Assert.That(playback.TargetMirror, Is.Null);
+        Task failed = playback.PlayMotion(":target", true);
+        playback.Finish(playback.Revision, ":target", true);
+        Assert.ThrowsAsync<InvalidDataException>(async () => await failed);
+    }
+
+    [Test]
+    public void TargetedMotionRequiresMoveAndOneInCanvasContactWithoutAutomaticReplay()
+    {
+        WithPack(root => {
+            string folder = Path.Combine(root, "fixture");
+            File.Copy(Path.Combine(folder, "待机.webm"), Path.Combine(folder, "浇水.webm"));
+            File.Copy(Path.Combine(folder, "待机.webm"), Path.Combine(folder, "待机2.webm"));
+            string manifest = Path.Combine(folder, "manifest.json");
+            const string json = """
+                {
+                  "Interactions":{"move":"待机.webm"},
+                  "TargetedMotions":{"WaterPlant":{"File":"浇水.webm","X":44,"Y":224}}
+                }
+                """;
+            File.WriteAllText(manifest, json);
+            VideoDeskPetPack pack = VideoDeskPetPack.Load(root, "fixture");
+            Assert.That(pack.Animations[":WaterPlant"].File, Is.EqualTo("浇水.webm"));
+            Assert.That(pack.FunctionClips, Is.Empty);
+            File.WriteAllText(manifest, json.Replace("\"X\":44,", ""));
+            Assert.Throws<JsonException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            foreach (string invalid in new[] { json.Replace("\"move\"", "\"poke\""), json.Replace("44", "-1"),
+                json.Replace("224", "241"),
+                json.Replace("\"TargetedMotions\"", "\"Functions\":{\"waterplant\":\"待机2.webm\"},\"TargetedMotions\"") })
+            {
+                File.WriteAllText(manifest, invalid);
+                Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            }
+        });
+    }
+
+    [Test]
+    public void PoseClipsAreSeparateFromFunctionsAndExpressions()
+    {
+        WithPack(root => {
+            string folder = Path.Combine(root, "fixture");
+            foreach (string file in new[] { "浇水.webm", "坐下.webm", "休息.webm", "起身.webm" })
+                File.Copy(Path.Combine(folder, "待机.webm"), Path.Combine(folder, file));
+            string manifest = Path.Combine(folder, "manifest.json");
+            const string json = """
+                {
+                  "Functions": { "WaterPlant": "浇水.webm" },
+                  "Poses": {
+                    "SitDown": {
+                      "Enter": "坐下.webm", "Loop": "休息.webm", "Exit": "起身.webm",
+                      "Top": 50, "Height": 160, "Hitbox": [70, 30, 100, 160]
+                    }
+                  }
+                }
+                """;
+            File.WriteAllText(manifest, json);
+            VideoDeskPetPack pack = VideoDeskPetPack.Load(root, "fixture");
+            Assert.That(pack.FunctionClips["WaterPlant"], Is.EqualTo("@浇水.webm"));
+            Assert.That(pack.Animations.Keys, Is.EquivalentTo(new[] { "idle", "@浇水.webm", "#坐下.webm", "#休息.webm", "#起身.webm" }));
+            Assert.That(pack.Motions, Is.Null);
+            foreach (string invalid in new[] { json.Replace("160", "0"), json.Replace("50,", "81,"),
+                json.Replace("70,", "-1,"), json.Replace("起身.webm", "缺少.webm"), json.Replace("休息.webm", "浇水.webm") })
+            {
+                File.WriteAllText(manifest, invalid);
+                Assert.Throws<InvalidDataException>(() => VideoDeskPetPack.Load(root, "fixture"));
+            }
+        });
+    }
+
+    [Test]
     public void PerformanceManifestRegistersSlotClipsAndRequiresMove()
     {
         WithPack(root => {
@@ -1153,16 +1257,16 @@ public class VideoDeskPetTests
     public void PerformanceSlotsUseMinimumTotalTwoDimensionalDistance()
     {
         Vector2[] twoSlots = [new(130, 224), new(350, 221)];
-        Assert.That(VideoDeskPet.AssignSlots([new(250, 470), new(450, 470)], twoSlots, .8f), Is.EqualTo(new[] { 1, 2 }));
-        Assert.That(VideoDeskPet.AssignSlots([new(450, 470), new(250, 470)], twoSlots, .8f), Is.EqualTo(new[] { 2, 1 }));
+        Assert.That(StageLayout.AssignSlots([new(250, 470), new(450, 470)], twoSlots, .8f), Is.EqualTo(new[] { 1, 2 }));
+        Assert.That(StageLayout.AssignSlots([new(450, 470), new(250, 470)], twoSlots, .8f), Is.EqualTo(new[] { 2, 1 }));
 
         Vector2[] threeSlots = [new(100, 200), new(240, 80), new(380, 210)];
         Vector2[] threeFeet = [new(604, 468), new(380, 460), new(492, 364)];
-        Assert.That(VideoDeskPet.AssignSlots(threeFeet, threeSlots, .8f), Is.EqualTo(new[] { 3, 1, 2 }));
+        Assert.That(StageLayout.AssignSlots(threeFeet, threeSlots, .8f), Is.EqualTo(new[] { 3, 1, 2 }));
 
         Vector2[] fourSlots = [new(100, 80), new(100, 200), new(380, 200), new(380, 80)];
         Vector2[] fourFeet = [new(554, 364), new(330, 460), new(554, 460), new(330, 364)];
-        Assert.That(VideoDeskPet.AssignSlots(fourFeet, fourSlots, .8f), Is.EqualTo(new[] { 4, 2, 3, 1 }));
+        Assert.That(StageLayout.AssignSlots(fourFeet, fourSlots, .8f), Is.EqualTo(new[] { 4, 2, 3, 1 }));
     }
 
     [TestCase("图集.png")]

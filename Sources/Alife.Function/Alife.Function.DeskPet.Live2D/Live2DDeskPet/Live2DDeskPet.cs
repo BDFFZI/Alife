@@ -82,6 +82,12 @@ public partial class Live2DDeskPet(
     public event Action<string>? OnInteracted;
     public string[] SupportedExpressions => metadata.Expressions.ToArray();
     public string[] SupportedMotions => metadata.Motions.Keys.ToArray();
+    public Task SetVisibleAsync(bool visible)
+    {
+        if (isVisible == visible) return Task.CompletedTask;
+        isVisible = visible;
+        return visible ? window.Window.ShowAsync() : window.Window.HideAsync();
+    }
     public Task ShowUsing(bool isUsing)
     {
         usingModule.Send(isUsing);
@@ -155,6 +161,7 @@ public partial class Live2DDeskPet(
     Live2DDeskPetConfig configuration = null!;
     ServiceProvider provider = null!;
     PetWindow window = null!;
+    bool isVisible = true;
     SubtitleModule subtitleModule = null!;
     ExpressionModule expressionModule = null!;
     UsingModule usingModule = null!;

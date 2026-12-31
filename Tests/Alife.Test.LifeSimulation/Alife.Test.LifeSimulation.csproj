@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
+        <PackageReference Include="NUnit" Version="4.3.2" />
+        <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
+        <ProjectReference Include="../../Sources/Alife.Function/Alife.Function.DeskPet/Alife.Function.DeskPet.csproj" />
+        <ProjectReference Include="../../Sources/Alife.Function/Alife.Function.VirtualWorld/Alife.Function.VirtualWorld.csproj" />
+        <None Include="../../Sources/Alife.Function/Alife.Function.VirtualWorld/LifeSimulation/README.md"
+              CopyToOutputDirectory="PreserveNewest" Link="LifeSimulation.md" />
+        <None Include="../../Sources/Alife.Function/Alife.Function.VirtualWorld/Resources/**/*"
+              CopyToOutputDirectory="PreserveNewest" Link="TestPlugin/Alife.Function.VirtualWorld/Resources/%(RecursiveDir)%(Filename)%(Extension)" />
+    </ItemGroup>
+</Project>

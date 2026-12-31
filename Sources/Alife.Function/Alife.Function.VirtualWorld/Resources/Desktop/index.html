@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="alife-theme">
+<title>虚拟世界</title>
+<style>
+* { box-sizing:border-box; user-select:none; -webkit-user-select:none }
+html,body { margin:0; overflow:hidden; background:transparent; font:13px/1.35 system-ui,sans-serif; color:var(--alife-text) }
+button { border:0; color:inherit; font:inherit; background:transparent; border-radius:8px; cursor:pointer; padding:5px 8px }
+button:hover { background:var(--alife-bg-hover) }
+[hidden] { display:none!important }
+.panel { border:1px solid var(--alife-border); background:var(--alife-bg-container); box-shadow:var(--alife-shadow-card); border-radius:14px }
+#notice { position:fixed; max-width:min(325px,92vw); z-index:33; pointer-events:none; white-space:pre-wrap; padding:8px 12px; overflow-wrap:anywhere; font-size:12px;
+    bottom:12vh; left:50%; transform:translateX(-50%); color:var(--alife-text); background:var(--alife-bg-container) }
+.entity { position:fixed; display:grid; place-items:center; padding:0; border-radius:0; touch-action:none; transform:translate(-50%,-50%); cursor:grab; line-height:1; z-index:2 }
+#entities .entity.native .sprite > img,#entities .entity.native .pot { visibility:hidden }
+#entities .entity.native { pointer-events:none }
+#entities .entity.native.assistable { pointer-events:auto }
+.meter { position:absolute; pointer-events:none; top:calc(100% + 3px); left:50%; transform:translateX(-50%); z-index:7;
+    width:clamp(38px,82%,74px); height:10px; border:2px solid #3e3026; background:#705341; box-shadow:0 1px #fff2c480 }
+.meter.inside { top:auto; bottom:6px }
+.meter i { display:block; height:100%; transform-origin:left; background:#ffa743; box-shadow:inset 0 2px #ffe395 }
+.meter::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(to right,transparent 0 calc(20% - 1px),#42261066 calc(20% - 1px) 20%) }
+.meter img { position:absolute; right:calc(100% + 4px); top:50%; transform:translateY(-50%); width:21px; height:21px; object-fit:contain; image-rendering:pixelated; filter:drop-shadow(0 1px 1px #36210dcc) }
+.meter.flip img { right:auto; left:calc(100% + 4px) }
+#ghost .meter { display:none }
+.entity:hover { background:transparent }
+.entity[aria-pressed=true]::after { content:""; position:absolute; inset:0; border:2px solid #ffe493; box-shadow:0 0 0 1px #44341f,inset 0 0 0 1px #604922; background:#ffda651f; z-index:6; pointer-events:none }
+.entity[aria-pressed=true][data-kind="plant"]:has(.sprite:not([hidden]))::after {
+    clip-path:polygon(-5% -5%,12% -5%,12% 4px,88% 4px,88% -5%,105% -5%,105% 105%,-5% 105%)
+}
+.entity:not([data-kind="ground"],[data-kind="wall"]) .sprite img { filter:drop-shadow(0 4px 2px #23172e40) }
+.entity:not(.native):is([aria-label="矿灯"],[aria-label="挂灯矿架"]) .sprite::before {
+    content:""; position:absolute; pointer-events:none; width:132px; height:132px; top:60%; left:50%;
+    transform:translate(-50%,-50%); background:radial-gradient(#ffd17199, #ffb73840 35%, transparent 70%)
+}
+.entity:not(.native)[aria-label="挂灯矿架"] .sprite::before { left:29%; top:34% }
+.entity.working .sprite::after { content:""; position:absolute; top:2%; right:2%; height:9px; width:9px; border:2px solid #6c4424; background:#ffc942; border-radius:50%; box-shadow:0 0 5px #ffdf82 }
+.entity.working:is([aria-label="灶台"],[aria-label="吊锅"],[aria-label="电饭煲"],[aria-label="烤箱"]) .sprite::before { content:""; position:absolute; bottom:95%; width:5px; height:12px; background:#fffbefb8; box-shadow:-10px 7px #fffcedbf,9px -4px #fffceda8; animation:steam 2.4s steps(8) infinite }
+@keyframes steam { from{translate:0 6px} to{translate:4px -13px; opacity:0} }
+.entity.settle::before { content:"";position:absolute;bottom:0;left:8%;width:84%;height:18%;border:2px solid #ffe296;border-radius:50%;pointer-events:none;animation:settle .34s ease-out both }
+.entity.settle:is([data-kind="ground"],[data-kind="wall"],[data-kind="rug"])::before { inset:0;width:auto;height:auto;border-radius:0;animation:join .42s ease-out both }
+@keyframes settle { from{transform:scale(.48);opacity:.85} to{transform:scale(1.3);opacity:0} }
+@keyframes join { from{box-shadow:inset 0 0 6px #fff4b2;opacity:.9} to{opacity:0} }
+.entity.mine .fx { width:5px;height:4px;top:56%;background:#ffcb77;box-shadow:1px 1px #714634;animation:debris .45s steps(8) both }
+.entity.mine[data-kind="tree"] .fx { width:8px;height:3px;top:76%;background:#ffdc94 }
+@keyframes debris { 0%{translate:0 0} 38%{translate:calc(var(--dx)*.6) -14px} 100%{translate:var(--dx) 12px;rotate:190deg;opacity:0} }
+.entity.mine .sprite { animation:strike 240ms ease-out }
+@keyframes strike { 25%{transform:rotate(-4deg)} 65%{transform:rotate(3deg)} }
+.entity.grow .sprite { transform-origin:bottom; animation:sprout 420ms ease-out }
+@keyframes sprout { from{transform:scale(.58)} 70%{transform:scale(1.06)} }
+.entity:not([data-kind="ground"]):hover { filter:drop-shadow(0 1px 3px var(--alife-primary)) }
+.entity[data-kind="ground"] { z-index:0 }
+.entity[data-kind="wall"],.entity[data-kind="rug"] { z-index:1 }
+.entity[data-kind="furniture"] { z-index:2 }
+.entity:not(.native):is([aria-label="落地灯"],[aria-label="壁炉"]) .sprite::before {
+    content:"";position:absolute;inset:-26px;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 42%,#ffdb7cac,transparent 65%)
+}
+.entity[data-activity] { z-index:4 }
+.rest-pose,.wash,.quilt { position:absolute; pointer-events:none; image-rendering:pixelated }
+.rest-pose { left:50%; transform:translateX(-50%); bottom:9%; height:min(66px,83%) }
+[data-activity="睡觉"] .rest-pose { bottom:52%; height:35%; animation:breathe 3.8s ease-in-out infinite alternate }
+.quilt { inset:0; height:100%; width:100%; object-fit:contain; clip-path:inset(46% 0 0); animation:breathe 3.8s ease-in-out infinite alternate; transform-origin:bottom }
+[data-activity="泡澡"] .rest-pose { bottom:66%; left:42%; height:52%; animation:breathe 2.3s ease-in-out infinite alternate }
+[data-activity="洗漱"] .rest-pose { bottom:3%; left:113%; height:86% }
+.wash { top:26%; left:30%; width:7px; height:6px; background:#d6f7ff; box-shadow:5px 2px #fff,12px -3px #bee8ff,17px 0 #fff,26px 1px #b7edff,-6px 2px #9ad8ff }
+.wash::before,.wash::after { content:""; position:absolute; width:7px; height:7px; border-radius:50%; border:2px solid #edffff; background:#aff3ff96; animation:foam 2s ease-out infinite }
+[data-activity="泡澡"] .wash::before { left:-17px }
+.wash::after { left:25px; animation-delay:-1.2s; width:4px; height:4px }
+[data-activity="洗漱"] .wash { left:46%; top:26%; height:12%; width:4px; box-shadow:0 7px #80cef3; animation:drip .6s steps(3) infinite }
+[data-activity="洗漱"] .wash::after { left:5px }
+[data-activity="洗漱"]:has(.rest-pose)::after { content:""; position:absolute; top:48%; left:94%; width:22px; height:12px; border:2px solid #657980; background:linear-gradient(#fff9e5 60%,#83d9e0 60% 80%,#fff 80%); animation:wipe 2.5s steps(5) infinite alternate; pointer-events:none }
+@keyframes wipe { 0%,30%{translate:0 2px} 70%,100%{translate:0 -11px} }
+@keyframes drip { to{translate:0 4px} }
+@keyframes breathe { to{scale:1 1.035} }
+@keyframes foam { 0%{translate:0 0} 80%{opacity:1} 100%{translate:6px -36px;opacity:0} }
+@media(prefers-reduced-motion:reduce){.entity[data-activity] *,.wash::before,.wash::after,.entity[data-activity]::after{animation:none}}
+.entity[data-kind="plant"] { z-index:3 }
+.entity[data-kind="animal"] { z-index:4 }
+.entity:has(.need) { z-index:5 }
+.need {
+    position:absolute; bottom:var(--rise); left:calc(50% + var(--shift)); transform:translateX(-50%);
+    display:grid; place-items:center; pointer-events:none; z-index:4; width:34px; height:31px;
+    border:2px solid #603b2a; border-radius:10px; background:#fff4d2;
+    box-shadow:inset 0 2px #fffef6,inset 0 -2px #efcd93,0 2px #37231733;
+}
+.need::after {
+    content:""; position:absolute; width:7px; height:7px; bottom:-6px;
+    left:calc(50% - 4px - var(--shift)); transform:rotate(45deg); background:#fff0c9;
+    border-right:2px solid #603b2a; border-bottom:2px solid #603b2a;
+}
+.need img { width:21px; height:21px; object-fit:contain; image-rendering:pixelated }
+.need.below { top:calc(100% + 11px); bottom:auto }
+.need.below::after { top:-6px; bottom:auto; transform:rotate(225deg) }
+#ghost .need { display:none }
+.entity.walk { transition:left 850ms ease-in-out,top 850ms ease-in-out }
+.sprite { position:absolute; bottom:0; width:100%; height:100%; display:grid; place-items:center; font-size:34px }
+.sprite img { width:100%; height:100%; min-width:0; min-height:0; object-fit:contain; image-rendering:pixelated; pointer-events:none }
+.entity[data-kind="animal"] .sprite { width:128%; height:auto; aspect-ratio:1; bottom:-4px; font-size:44px }
+.entity[data-kind="furniture"] .sprite { font-size:44px }
+:is(.entity,.plantPreview)[data-kind="plant"] .sprite { left:0; height:56px; bottom:calc(100% - 8px - var(--trim)); clip-path:inset(0 0 var(--trim)); z-index:2; grid-template:100% / 100% }
+:is(.entity,.plantPreview)[data-kind="plant"] .sprite img { object-fit:none; object-position:center bottom; filter:none }
+.pot { position:absolute; inset:0; background:url(../Icons/pot.png) center / 52px 46px no-repeat; image-rendering:pixelated; filter:drop-shadow(0 3px 2px #23172e40) }
+.pot .surface { position:absolute; top:5px; left:11px; right:11px; height:6px; background:var(--soil); clip-path:polygon(0 30%,16% 0,84% 0,100% 30%,100% 70%,84% 100%,16% 100%,0 70%) }
+.pot.hydro { background-image:url(../Icons/hydro-pot.png) }
+.pot.hydro .surface { top:20px; bottom:5px; height:auto; background:linear-gradient(to top,#45c8e688 var(--level),transparent var(--level)) }
+.bait { position:absolute; width:27px; height:25px; bottom:5px; left:15px; pointer-events:none; image-rendering:pixelated }
+.qty { position:absolute; right:0; bottom:0; background:var(--alife-bg-container); border:1px solid var(--alife-border); color:var(--alife-text); border-radius:8px; padding:2px 4px; font-size:11px; pointer-events:none; z-index:5 }
+.flip .sprite img { transform:scaleX(-1) }
+.fx { position:absolute; pointer-events:none; z-index:7; left:50%; top:20%; font-size:18px; white-space:nowrap; animation:rise 900ms ease-out forwards }
+@keyframes rise { 0%{ opacity:0; transform:translate(-50%,5px) scale(.8) } 18%{opacity:1} 100%{opacity:0;transform:translate(calc(-50% + var(--dx,0px)),-46px) scale(1.1)} }
+.water .fx { animation:water 700ms ease-in forwards; color:#5caadb }
+@keyframes water { 0%{opacity:0;transform:translate(calc(-50% + var(--dx,0px)),-22px)} 20%{opacity:1} 100%{opacity:0;transform:translate(calc(-50% + var(--dx,0px)),26px)} }
+.walk .sprite:not(:has(img)),.walk:is([aria-label="螃蟹"],[aria-label="洞鼠"],[aria-label="兔子"],[aria-label="狐狸"],[aria-label="狼"]) .sprite { animation:bob 250ms ease-in-out 4 alternate }
+@keyframes bob { to{transform:translateY(-2px)} }
+#ghost { position:fixed; transform:translate(-50%,-50%); z-index:40; pointer-events:none; opacity:.84 }
+#ghost .entity { position:absolute; transition:none }
+#ghost * { pointer-events:none }
+</style>
+<link rel="stylesheet" href="entityMenu.css">
+</head>
+<body>
+<div id="entities"></div>
+<div id="notice" class="panel" hidden></div>
+<div id="actions" role="dialog" aria-labelledby="entityName" hidden>
+    <header>
+        <div id="entityIcon" aria-hidden="true"></div>
+        <div><strong id="entityName"></strong><div class="meta"><span id="category"></span><span id="amount"></span></div></div>
+        <button id="dismiss" aria-label="关闭">×</button>
+    </header>
+    <div id="entityBody">
+        <div id="entityStats"></div>
+        <dl id="entityDetails"></dl>
+        <div id="hint"></div>
+        <div id="entityChoices"></div>
+    </div>
+</div>
+<script src="entityMenu.js"></script>
+<script src="../DesktopWorld/snap.js"></script>
+<script>
+'use strict';
+const bridge=window.alifeWindow, byId=id=>document.getElementById(id);
+const entities=byId('entities'), actions=byId('actions');
+const profileWindow=location.hash==='#profile';
+const nodes=new Map(), activeEffects=new Map(), pendingEffects=new Map();
+const selection=new Set();
+let state, drag, pendingState, lastTap, lastRegions='', regionTimer=0, moveUntil=0, noticeTimer;
+function send(type,id,extra={}) {
+    bridge.postMessage({type,id,scene:state.scene,...extra});
+}
+function regionSnapshot() {
+    if(profileWindow)return;
+    const source=[...entities.querySelectorAll('.entity:not(.native),.entity.assistable,.entity:not(.native):is([data-kind="plant"],[data-kind="animal"]) .sprite:not([hidden])')];
+    if(!actions.hidden)source.push(actions);
+    const areas=source.map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0)
+        .map(r=>[Math.floor(r.left),Math.floor(r.top),Math.ceil(r.width)+1,Math.ceil(r.height)+1]);
+    const serialized=JSON.stringify(areas);
+    if(serialized!==lastRegions){lastRegions=serialized;bridge.postMessage({type:'regions',areas})}
+}
+function trackRegions() {
+    if(regionTimer)return;
+    regionTimer=setTimeout(function tick(){
+        regionTimer=0;regionSnapshot();
+        if(performance.now()<moveUntil)trackRegions();
+    },45);
+}
+function showNotice(message) {
+    const element=byId('notice');element.textContent=message;element.hidden=false;
+    clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>element.hidden=true,2800);
+}
+function art(node,source) {
+    if(node.dataset.art===source)return;
+    node.dataset.art=source;
+    if(typeof source==='string'&&(source.startsWith('data:image/')||source.startsWith('../Icons/'))){
+        const img=document.createElement('img');img.src=source;img.alt='';img.draggable=false;node.replaceChildren(img);
+    } else node.textContent=source||'📦';
+}
+function center(obj,width=innerWidth,height=innerHeight) {
+    return {
+        x:Math.max(obj.width/2,Math.min(width-obj.width/2,obj.x*width)),
+        y:Math.max(obj.height/2,Math.min(height-obj.height/2,obj.y*height))
+    };
+}
+function position(el,point){
+    el.style.left=point.x+'px';el.style.top=point.y+'px';
+}
+const menu=createEntityMenu({actions,byId,art,send,regionSnapshot,profileWindow,center});
+function openActions(obj){
+    if(!obj||document.hidden)return;
+    lastTap=sweep=null;
+    menu.open(obj,nodes.get(obj.id));
+}
+
+function stopEffect(id,restore=true){
+    const effect=activeEffects.get(id);
+    if(effect){clearInterval(effect.tick);clearTimeout(effect.stop);activeEffects.delete(id)}
+    const node=nodes.get(id);
+    if(!node)return;
+    node.classList.remove('walk','feed','comfort','water','plant','grow','harvest','mine','refuse','fertilize');
+    node.querySelectorAll('.fx').forEach(item=>item.remove());
+    if(restore){const object=state?.objects.find(item=>item.id===id);if(object)art(node.querySelector('.sprite'),object.icon)}
+}
+function playEffect(effect){
+    if(document.hidden||!state||effect.worldId!==state.scene)return;
+    const node=nodes.get(effect.id);
+    if(!node){pendingEffects.set(effect.id,effect);return;}
+    stopEffect(effect.id);
+    const sprite=node.querySelector('.sprite');
+    node.classList.add(effect.action);
+    if(effect.action==='walk'){node.classList.toggle('flip',effect.flip);moveUntil=performance.now()+950;trackRegions();}
+    const frames=node.classList.contains('native')?[]:effect.frames||[];
+    const frameMs=effect.action==='comfort'?190:145;
+    const duration=effect.action==='walk'?900:Math.max(720,frames.length*frameMs);
+    let index=0,tick=0;
+    if(frames.length){
+        art(sprite,frames[0]);
+        tick=setInterval(()=>{index++;art(sprite,frames[index%frames.length])},frameMs);
+    }
+    const particles={water:['💧','💧','💧'],feed:['🌾','·'],comfort:['♡','♥'],plant:['🌱','·'],grow:['✦','✧'],harvest:['✧','✦'],mine:['','','',''],refuse:['!'],fertilize:['·','✦']};
+    const marks=particles[effect.action]||[];
+    for(const [i,mark] of marks.entries()){
+        const p=document.createElement('span');p.className='fx';p.textContent=mark;
+        p.style.setProperty('--dx',((i-(marks.length-1)/2)*17)+'px');node.append(p);
+    }
+    const timeout=setTimeout(()=>stopEffect(effect.id),duration);
+    activeEffects.set(effect.id,{tick,stop:timeout});
+}
+function createEntity(obj){
+    const el=document.createElement('button');el.type='button';el.className='entity';el.dataset.id=obj.id;
+    const sprite=document.createElement('span');sprite.className='sprite';el.append(sprite);
+    const pot=document.createElement('span');pot.className='pot';pot.hidden=true;
+    const surface=document.createElement('span');surface.className='surface';pot.append(surface);el.append(pot);
+    const qty=document.createElement('span');qty.className='qty';el.append(qty);
+    el.onpointerdown=e=>{sweep=null;startDrag(e,obj.id)};
+    el.oncontextmenu=e=>{
+        e.preventDefault();
+        if(!drag&&e.pointerType!=='touch'&&!e.sourceCapabilities?.firesTouchEvents)openActions(objectFor(obj.id));
+    };
+    entities.append(el);nodes.set(obj.id,el);
+    return el;
+}
+function updateNeed(el,obj,point){
+    let bubble=el.querySelector('.need');
+    if(!obj.need){bubble?.remove();return}
+    if(!bubble){
+        bubble=document.createElement('span');bubble.className='need';
+        bubble.setAttribute('aria-hidden','true');
+        el.append(bubble);
+    }
+    art(bubble,obj.need);
+    const rise=obj.kind==='plant'?93:obj.kind==='animal'?obj.width*1.28+5:obj.height+5;
+    bubble.style.setProperty('--rise',rise+'px');
+    bubble.classList.toggle('below',point.y+obj.height/2<rise+34);
+    const shift=Math.max(18,Math.min(innerWidth-18,point.x))-point.x;
+    bubble.style.setProperty('--shift',shift+'px');
+}
+function updateActivity(el,obj){
+    const rest=obj.rest,action=rest?.actor&&!rest.staged?rest.action:undefined;
+    if(el.dataset.activity===action&&(!action||!!el.querySelector('.rest-pose')===rest.showSprite))return;
+    el.querySelectorAll('.rest-pose,.wash,.quilt').forEach(node=>node.remove());
+    delete el.dataset.activity;
+    if(!action)return;
+    el.dataset.activity=action;
+    const sleep=action==='睡觉',bath=action==='泡澡',wash=action==='洗漱';
+    function layer(tag,cls){
+        const node=document.createElement(tag);node.className=cls;el.append(node);return node;
+    }
+    if(rest.showSprite){
+        const pose=layer('img','rest-pose');pose.alt='';
+        pose.src=sleep||bath?'../Icons/rest-sleep.png':'../Icons/rest-sit.png';
+    }
+    if(sleep){
+        const quilt=layer('img','quilt');quilt.alt='';quilt.src=obj.icon;
+    }
+    if(bath||wash)layer('span','wash');
+}
+let sweep;
+function help(e){
+    if(e.pointerType!=='mouse'||e.buttons||drag||!actions.hidden)return;
+    const el=e.currentTarget, id=el.dataset.id, ticket=el.dataset.ticket;
+    const x=e.clientX,y=e.clientY,now=performance.now();
+    if(sweep?.ticket!==ticket||now-sweep.time>550){
+        sweep={ticket,x,y,time:now,sent:0};
+        return;
+    }
+    sweep.time=now;
+    // 一次路过不算，折返超过阈值才助力。
+    if(!sweep.axis){
+        const dx=Math.abs(x-sweep.x),dy=Math.abs(y-sweep.y);
+        if(Math.max(dx,dy)<10)return;
+        sweep.axis=dx>dy?'x':'y';
+        sweep.edge=sweep[sweep.axis];
+        sweep.dir=1;
+        if((sweep.axis==='x'?x:y)<sweep.edge)sweep.dir=-1;
+    }
+    const at=sweep.axis==='x'?x:y;
+    const distance=(at-sweep.edge)*sweep.dir;
+    if(distance>0)sweep.edge=at;
+    if(distance>-12)return;
+    sweep.dir*=-1;sweep.edge=at;
+    if(now-sweep.sent<85)return;
+    sweep.sent=now;
+    send('assist',id,{ticket});
+}
+function updateProgress(el,obj,point){
+    const p=obj.progress;
+    let meter=el.querySelector('.meter');
+    el.classList.toggle('assistable',!!p);
+    el.onpointermove=p?help:null;
+    if(p)el.dataset.ticket=p.ticket;else delete el.dataset.ticket;
+    if(!p){meter?.remove();return}
+    if(!meter){
+        meter=document.createElement('span');meter.className='meter';
+        const icon=document.createElement('img');icon.alt='';icon.draggable=false;
+        meter.append(document.createElement('i'),icon);el.append(meter);
+    }
+    const icon=meter.lastChild;
+    if(icon.getAttribute('src')!==p.icon)icon.src=p.icon;
+    meter.classList.toggle('inside',point.y+obj.height/2+20>innerHeight);
+    meter.classList.toggle('flip',point.x<64);
+    const value=Math.max(0,Math.min(1,1-p.remaining/p.total));
+    const fill=meter.firstChild;
+    if(meter.dataset.remaining==p.remaining&&meter.dataset.total==p.total)return;
+    const helped=+meter.dataset.remaining-p.remaining>=p.total/6;
+    meter.dataset.remaining=p.remaining;meter.dataset.total=p.total;
+    if(helped)meter.animate([{filter:'brightness(1.8)',translate:'0 -2px'},{filter:'brightness(1)',translate:'0'}],180);
+    for(const animation of fill.getAnimations())animation.cancel();
+    fill.style.transform='scaleX('+value+')';
+    if(p.remaining>0)
+        fill.animate([{transform:fill.style.transform},{transform:'scaleX(1)'}],
+            {duration:p.remaining*1000,easing:'steps('+Math.max(1,Math.round(64*(1-value)))+')',fill:'forwards'});
+}
+function updateEntity(obj){
+    const el=nodes.get(obj.id)||createEntity(obj);
+    el.style.width=obj.width+'px';el.style.height=obj.height+'px';
+    el.classList.toggle('native',!!obj.native);el.dataset.kind=obj.kind;el.setAttribute('aria-label',obj.name);
+    if(!activeEffects.has(obj.id))art(el.querySelector('.sprite'),obj.icon);
+    updateActivity(el,obj);
+    el.classList.toggle('working',obj.recipes?.length===0&&!obj.need);
+    let bait=el.querySelector('.bait');
+    if(obj.bait){
+        if(!bait){bait=document.createElement('img');bait.className='bait';bait.alt='';el.append(bait)}
+        if(bait.getAttribute('src')!==obj.bait)bait.src=obj.bait;
+    }else bait?.remove();
+    const qty=el.querySelector('.qty');qty.hidden=obj.quantity<=1;qty.textContent=obj.quantity;
+    const pot=el.querySelector('.pot'),sprite=el.querySelector('.sprite');
+    pot.hidden=!obj.pot;sprite.hidden=!!obj.rest?.staged||!!obj.pot&&!obj.pot.planted;
+    if(obj.pot){
+        el.style.setProperty('--trim',obj.pot.trim+'px');
+        pot.classList.toggle('hydro',obj.pot.vessel==='hydro');
+        pot.style.setProperty('--soil',obj.pot.water>80?'#463223':obj.pot.water<15?'#a37b50':'#755037');
+        pot.style.setProperty('--level',obj.pot.water+'%');
+    }
+    const point=center(obj);
+    position(el,point);
+    updateNeed(el,obj,point);
+    updateProgress(el,obj,point);
+    if(pendingEffects.has(obj.id)){const effect=pendingEffects.get(obj.id);pendingEffects.delete(obj.id);playEffect(effect)}
+}
+function objectFor(id){return state.objects.find(o=>o.id===id)}
+function select(id,active){
+    if(active)selection.add(id);else selection.delete(id);
+    nodes.get(id).setAttribute('aria-pressed',active);
+}
+function tap(obj){
+    const time=performance.now(),id=obj.id;
+    if(lastTap?.id!==id||time-lastTap.time>450){
+        lastTap={id,time,selected:selection.has(id)};
+        select(id,!lastTap.selected);
+        return;
+    }
+    const tiles=state.objects.map(o=>({...center(o),id:o.id,width:o.width,height:o.height}));
+    const connected=new Set([tiles.find(t=>t.id===id)]);
+    for(const a of connected){
+        for(const b of tiles){
+            if(connected.has(b))continue;
+            const overlapX=(a.width+b.width)/2-Math.abs(a.x-b.x);
+            const overlapY=(a.height+b.height)/2-Math.abs(a.y-b.y);
+            if(overlapX>=-.5&&overlapY>=-.5&&Math.max(overlapX,overlapY)>.5)connected.add(b);
+        }
+    }
+    const clear=lastTap.selected&&[...connected].every(t=>t.id===id||selection.has(t.id));
+    for(const tile of connected)select(tile.id,!clear);
+    lastTap=null;
+}
+function render(data){
+    if(drag){
+        if(state.scene===data.scene&&data.objects.some(o=>o.id===drag.obj.id)){pendingState=data;return}
+        cancelDrag();
+    }
+    if(state?.scene!==data.scene){
+        for(const id of nodes.keys())stopEffect(id,false);
+        sweep=null;pendingEffects.clear();menu.close();selection.clear();lastTap=null;
+        entities.replaceChildren();nodes.clear();
+    }
+    const old=state?.scene===data.scene?new Map(state.objects.map(o=>[o.id,o])):null;
+    state=data;
+    const valid=new Set(data.objects.map(obj=>obj.id));
+    for(const [id,el] of nodes){
+        if(valid.has(id))continue;
+        selection.delete(id);
+        stopEffect(id,false);el.remove();nodes.delete(id);
+    }
+    for(const obj of data.objects){
+        updateEntity(obj);
+        if(!old||obj.kind==='animal')continue;
+        const prior=old.get(obj.id);
+        if(prior&&prior.x===obj.x&&prior.y===obj.y&&prior.quantity>=obj.quantity)continue;
+        const el=nodes.get(obj.id);
+        el.classList.add('settle');
+        el.onanimationend=e=>{if(e.animationName==='join'||e.animationName==='settle')el.classList.remove('settle')};
+    }
+    if(actions.dataset.target)menu.update(objectFor(actions.dataset.target));
+    regionSnapshot();
+}
+function startDrag(e,id){
+    if(document.hidden||drag||e.button!==0||!e.isPrimary)return;
+    e.preventDefault?.();
+    menu.close();
+    e.currentTarget?.setPointerCapture(e.pointerId);
+    const rect=nodes.get(id).getBoundingClientRect();
+    drag={obj:objectFor(id),pointer:e.pointerId,x:e.clientX,y:e.clientY,
+          dx:rect.left+rect.width/2-e.clientX,dy:rect.top+rect.height/2-e.clientY};
+    if(e.pointerType==='touch')drag.hold=setTimeout(()=>{drag.held=true;openActions(drag.obj)},500);
+}
+function beginPreview(){
+    clearTimeout(drag.hold);lastTap=null;
+    const grouped=selection.has(drag.obj.id);
+    const members=[],targets=[];
+    for(const obj of state.objects){
+        const point=center(obj);
+        if(obj.id===drag.obj.id||grouped&&selection.has(obj.id))members.push({obj,...point});
+        else targets.push({...point,width:obj.width,height:obj.height});
+    }
+    const left=Math.min(...members.map(m=>m.x-m.obj.width/2)),right=Math.max(...members.map(m=>m.x+m.obj.width/2));
+    const top=Math.min(...members.map(m=>m.y-m.obj.height/2)),bottom=Math.max(...members.map(m=>m.y+m.obj.height/2));
+    const ghost=document.createElement('div');
+    ghost.id='ghost';ghost.setAttribute('aria-hidden','true');
+    ghost.style.width=right-left+'px';ghost.style.height=bottom-top+'px';
+    for(const {obj,x,y} of members){
+        const copy=nodes.get(obj.id).cloneNode(true);
+        if(obj.rest?.staged)copy.querySelector('.sprite').hidden=false;
+        copy.removeAttribute('data-id');
+        position(copy,{x:x-left,y:y-top});
+        ghost.append(copy);
+    }
+    document.body.append(ghost);
+    const origin=center(drag.obj);
+    Object.assign(drag,{ghost,members,targets,width:right-left,height:bottom-top,cx:(left+right)/2,cy:(top+bottom)/2});
+    drag.dx+=drag.cx-origin.x;drag.dy+=drag.cy-origin.y;
+}
+function preview(e){
+    const {width,height,dx,dy,targets}=drag;
+    const x=Math.max(width/2,Math.min(innerWidth-width/2,e.clientX+dx));
+    const y=Math.max(height/2,Math.min(innerHeight-height/2,e.clientY+dy));
+    return snapDesktop(x,y,width,height,targets);
+}
+function movePointer(e){
+    if(drag?.pointer!==e.pointerId||drag.held)return;
+    if(!drag.ghost){
+        if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
+        beginPreview();
+    }
+    position(drag.ghost,preview(e));
+}
+document.addEventListener('pointermove',movePointer);
+function cancelDrag(){
+    clearTimeout(drag.hold);drag.ghost?.remove();drag=null;pendingState=null;
+}
+function finish(e){
+    if(drag?.pointer!==e.pointerId)return;
+    const {obj,ghost,held,members,cx,cy}=drag,data=pendingState;
+    const point=ghost&&e.type==='pointerup'?preview(e):null;
+    cancelDrag();
+    if(point&&members.length>1){
+        send('move',obj.id,{members:members.map(({obj,x,y})=>({
+            id:obj.id,fromX:obj.x,fromY:obj.y,x:(x+point.x-cx)/innerWidth,y:(y+point.y-cy)/innerHeight
+        }))});
+    }else if(point){
+        send('move',obj.id,{x:point.x/innerWidth,y:point.y/innerHeight,pointerX:e.clientX/innerWidth,pointerY:e.clientY/innerHeight});
+    }else if(e.type==='pointerup'&&!held)tap(obj);
+    if(data)render(data);
+}
+document.addEventListener('pointerup',finish);
+document.addEventListener('pointercancel',finish);
+document.addEventListener('lostpointercapture',finish);
+function reportViewport(){
+    if(profileWindow)return;
+    bridge.postMessage({type:'viewport',width:document.hidden?0:innerWidth,height:document.hidden?0:innerHeight});
+}
+window.onresize=()=>{
+    reportViewport();
+    if(!actions.hidden)menu.position();
+};
+function scenePointer(input){
+    const obj=state&&objectFor(input.id);
+    if(input.kind==='Down'&&!obj)return;
+    if(input.button===2){
+        if(input.kind==='Down'&&!drag)openActions(obj);
+        return;
+    }
+    const event={pointerId:-1,pointerType:input.touch?'touch':'mouse',isPrimary:true,button:0,clientX:input.x,clientY:input.y};
+    if(input.kind==='Down')startDrag(event,input.id);
+    else if(input.kind==='Move')movePointer(event);
+    else finish({...event,type:input.kind==='Up'?'pointerup':'pointercancel'});
+}
+// Android 重新排列悬浮窗时会短暂移除再挂回 WebView，合并这对可见性事件。
+let pendingHide;
+document.addEventListener('visibilitychange',()=>{
+    if(profileWindow)return;
+    clearTimeout(pendingHide);
+    if(document.hidden)pendingHide=setTimeout(hideScene,120);
+    else reportViewport();
+});
+function hideScene(){
+    reportViewport();
+    if(drag)finish({type:'pointercancel',pointerId:drag.pointer});
+    menu.close();
+    for(const id of [...activeEffects.keys()])stopEffect(id);
+}
+bridge.onMessage(message=>{
+    if(message.type==='state')render(message);
+    else if(message.type==='profile'){
+        state=message;
+        const obj=message.card;
+        if(message.reset||actions.dataset.target!==obj.id){
+            byId('notice').hidden=true;
+            nodes.clear();entities.replaceChildren();
+            menu.open(obj,createEntity(obj));
+        }
+        updateEntity(obj);
+        menu.update(obj);
+    }
+    else if(message.type==='pointer')scenePointer(message);
+    else if(message.type==='entityMenu'&&state?.scene===message.scene&&!drag)openActions(objectFor(message.id));
+    else if(message.type==='effect')playEffect(message.effect);
+    else if(message.type==='notice')showNotice(message.message);
+});
+if(profileWindow){
+    entities.hidden=true;
+    actions.classList.add('standalone');
+}
+bridge.postMessage({type:'ready'});
+reportViewport();
+</script>
+</body>
+</html>

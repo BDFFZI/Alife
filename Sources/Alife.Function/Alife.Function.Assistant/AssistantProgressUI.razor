@@ -1,0 +1,52 @@
+@namespace Alife.Function.Assistant
+@using System
+@using System.Threading
+@using System.Threading.Tasks
+@using Microsoft.AspNetCore.Components
+@using AntDesign
+@implements IDisposable
+
+@{
+    long now = Environment.TickCount64;
+    long elapsed = (now - StartedAt) / 1000;
+    long idle = (now - Math.Max(StartedAt, UpdatedAt)) / 1000;
+}
+<div class="support-progress">
+    <span role="status"><Icon Type="loading" />@Stage</span>
+    <span role="timer">
+        @if (idle < 10 || UpdatedAt - StartedAt >= 1000)
+        {
+            <span>已用 @elapsed 秒</span>
+        }
+        @if (idle >= 10)
+        {
+            <span class="support-idle">@idle 秒未收到更新</span>
+        }
+    </span>
+</div>
+@if (Excerpt != null)
+{
+    <aside class="support-hint">
+        <strong><Icon Type="@(Reasoning ? "bulb" : "tool")" />@(Reasoning ? "思考片段" : "处理进展")</strong>
+        <div>@Excerpt</div>
+    </aside>
+}
+
+@code {
+    [Parameter] public required string Stage { get; set; }
+    [Parameter] public long StartedAt { get; set; }
+    [Parameter] public long UpdatedAt { get; set; }
+    [Parameter] public bool Reasoning { get; set; }
+    [Parameter] public string? Excerpt { get; set; }
+
+    public void Dispose() => timer.Dispose();
+
+    readonly PeriodicTimer timer = new(TimeSpan.FromSeconds(1));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false) return;
+        while (await timer.WaitForNextTickAsync())
+            StateHasChanged();
+    }
+}

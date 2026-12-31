@@ -1,0 +1,64 @@
+@namespace Alife.Function.TableGame
+@using Microsoft.AspNetCore.Components.Web
+@inherits SceneSurface
+
+<div class="tg-world" data-game="@Game" data-preview="@(Preview ? "true" : "false")" @ref="Stage">
+    <canvas class="tg-canvas" aria-hidden="true"></canvas>
+    @ChildContent
+    <button type="button" class="tg-camera" data-top="@(overhead ? "true" : "false")"
+            title="@CameraTip" aria-label="@CameraTip" @onclick="() => overhead = !overhead">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+            @if (overhead)
+            {
+                <path d="M3 6h12v12H3zM15 10l6-3v10l-6-3z" />
+            }
+            else
+            {
+                <path d="M4 4h16v16H4zM4 12h16M12 4v16" />
+                <path d="M4 4h8v8H4zM12 12h8v8h-8z" fill="currentColor" stroke="none" />
+            }
+        </svg>
+    </button>
+</div>
+
+<style>
+    .tg-world {
+        position: absolute; inset: 0; isolation: isolate; overflow: hidden;
+        color: var(--alife-text-inverse); background: var(--alife-console-bg);
+    }
+    .tg-world > .tg-canvas {
+        position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1;
+        touch-action: none; visibility: hidden;
+    }
+    .tg-rendered > .tg-canvas { visibility: visible; }
+    .tg-world > .tg-camera {
+        display: none; position: absolute; z-index: 3; bottom: clamp(8px,1.6vmin,22px); right: clamp(8px,1.6vmin,22px);
+        width: 36px; height: 36px; padding: 7px; border-radius: 50%; cursor: pointer;
+        color: var(--tg-glint,var(--alife-text-inverse)); border: 1px solid var(--tg-edge,var(--alife-border));
+        background: color-mix(in srgb,var(--alife-console-bg) 82%,transparent);
+        box-shadow: var(--alife-shadow-float); transition: transform .2s;
+    }
+    .tg-world > .tg-camera svg { width: 100%; height: 100%; }
+    .tg-world > .tg-camera:hover { transform: scale(1.09); }
+    .tg-rendered[data-preview="false"] > .tg-camera { display: block; }
+    @@media (max-width: 740px), (max-height: 540px) {
+        .tg-world > .tg-camera { width: 30px; height: 30px; padding: 5px; }
+    }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public string Game { get; set; } = "";
+    [Parameter, EditorRequired] public bool Preview { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    protected override string[] Scripts => ["Rendering/Scene.js", Game + "/World.js"];
+
+    bool overhead;
+    string CameraTip => overhead ? "切换到电影视角" : "切换到俯视视角";
+
+    protected override void OnParametersSet()
+    {
+        if (Preview)
+            overhead = false;
+    }
+}

@@ -1,0 +1,93 @@
+@namespace Alife.Function.VirtualWorld
+@using Alife.Framework
+@using Alife.Client
+@using Microsoft.JSInterop
+@using System.IO
+@inject IJSRuntime Js
+@inject PluginSystem Plugins
+@inject CharacterSystem Characters
+@inject ClientDataStore Avatars
+@implements IDisposable
+
+<iframe @ref="frame" title="妙妙商店" style="display:block;width:100%;height:100%;border:0;background:#3b2c20"></iframe>
+
+@code {
+    [JSInvokable]
+    public void Reset() => world.CloseCounter(counter);
+
+    [JSInvokable]
+    public async Task<object> Ask(string text)
+    {
+        try
+        {
+            (string reply, WorldPlatform.Offer? offer) = await world.TalkAsync(null, text, counter);
+            if (receiver == null) world.CloseCounter(counter);
+            if (offer == null) return new { reply };
+            return new {
+                reply, offer.Id, offer.Products, offer.Costs,
+                icons = offer.Costs.Concat(offer.Products).Select(i => i.Name).Distinct().ToDictionary(name => name, world.GetIcon)
+            };
+        }
+        catch (InvalidOperationException error) { return new { reply = error.Message }; }
+    }
+
+    [JSInvokable]
+    public object ReadCards()
+    {
+        WorldPlatform.Offer? offer = world.GetOffer(null, counter);
+        if (offer == null) return new { error = "报价已变化，请重新询价。" };
+        string[] costs = offer.Costs.Select(i => i.Name).ToArray();
+        return new {
+            cards = Characters.GetAllCharacters().Where(c => c.Owner == null).Select(c => {
+                WorldCharacter person = world.GetCharacter(c.Name);
+                return new { c.Name, avatar = Avatars.GetAvatar(c), bag = costs.ToDictionary(name => name, person.StackCount) };
+            }).ToArray()
+        };
+    }
+
+    [JSInvokable]
+    public async Task<object> InsertCard(string name, string id)
+    {
+        try
+        {
+            (WorldPlatform.Offer offer, WorldCharacter before, WorldCharacter after) = await world.SettleAsync(name, id, counter);
+            return new {
+                changes = string.Join("、", offer.Costs.Concat(offer.Products).Select(i => i.Name).Distinct()
+                    .Select(item => $"{item} {before.Inventory.GetValueOrDefault(item)} → {after.Inventory.GetValueOrDefault(item)}"))
+            };
+        }
+        catch (InvalidOperationException error)
+        {
+            return new { error = error.Message, expired = world.GetOffer(null, counter) == null };
+        }
+    }
+
+    public void Dispose()
+    {
+        receiver?.Dispose();
+        receiver = null;
+        world.CloseCounter(counter);
+    }
+
+    readonly WorldPlatform world = WorldPlatform.Current;
+    readonly Guid counter = Guid.NewGuid();
+    ElementReference frame;
+    DotNetObjectReference<VendingUI>? receiver;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender == false) return;
+        receiver = DotNetObjectReference.Create(this);
+        string path = Path.Combine(Plugins.PluginContext.GetPluginDirectoryPath(WorldPlatform.Owner), "Resources", "Shop");
+        byte[] script = await File.ReadAllBytesAsync(Path.Combine(path, "shop.js"));
+        await using IJSObjectReference module = await Js.InvokeAsync<IJSObjectReference>("import",
+            "data:text/javascript;base64," + Convert.ToBase64String(script));
+        string html = await File.ReadAllTextAsync(Path.Combine(path, "machine.html"));
+        string css = await File.ReadAllTextAsync(Path.Combine(path, "shop.css"));
+        byte[] landscape = await File.ReadAllBytesAsync(Path.Combine(path, "Shop.png"));
+        byte[] portrait = await File.ReadAllBytesAsync(Path.Combine(path, "Portrait.png"));
+        byte[] icons = await File.ReadAllBytesAsync(Path.Combine(path, "items.png"));
+        if (receiver != null)
+            await module.InvokeVoidAsync("mount", frame, receiver, html, css, landscape, portrait, icons);
+    }
+}

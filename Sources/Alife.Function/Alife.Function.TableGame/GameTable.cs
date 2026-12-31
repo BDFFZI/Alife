@@ -43,14 +43,15 @@ public abstract class GameTable
             StartRoom(players.ToArray());
         }
     }
-    public void Stop()
+    public void Stop() => Stop(null);
+    internal void Stop(ChatBot? departing)
     {
         lock (TableRooms.Gate)
         {
             TableSeat[] activePlayers = TurnSeat == null ? [] : seats;
             seats = [];
             IsPaused = false;
-            Notify(activePlayers, StopNotice);
+            Notify(activePlayers, StopNotice, activePlayers.FirstOrDefault(seat => seat.ChatBot == departing));
             Commit();
         }
     }
@@ -119,7 +120,7 @@ public abstract class GameTable
         foreach (TableSeat seat in players)
         {
             if (seat != except)
-                seat.ChatBot?.Chat($"{ChatBot.PokeMessageTag}\n{message}");
+                seat.ChatBot?.Poke(message);
         }
     }
 

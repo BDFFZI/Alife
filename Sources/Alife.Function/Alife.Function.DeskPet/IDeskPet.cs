@@ -12,6 +12,7 @@ public interface IDeskPet
     public string[] SupportedExpressions { get; }
     public string[] SupportedMotions { get; }
     
+    public Task SetVisibleAsync(bool visible) => Task.CompletedTask;
     public Task ShowUsing(bool isUsing);
     public Task ShowSubtitle(string? subtitle);
     public Task ShowExpression(string? expression);

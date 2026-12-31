@@ -107,8 +107,7 @@
 
     async Task UninstallSelected()
     {
-        List<PluginPackage> installed = CartItems.Where(item => PluginSystem.IsInstalled(item.Id)).ToList();
-        if (installed.Count > 0 && await operation.UninstallAsync(installed))
+        if (await operation.UninstallAsync(CartItems.Select(item => item.Id)))
             await CompleteAsync();
     }
 

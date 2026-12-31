@@ -1,0 +1,195 @@
+@namespace Alife.Function.TableGame.Gomoku
+@using Microsoft.AspNetCore.Components.Web
+@attribute [TableGame("五子棋", "黑白交锋，先连五子者胜", typeof(GomokuIcon), 9)]
+@inherits TableGameUI
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(GomokuService)" Title="五子棋" Icon="typeof(GomokuIcon)"
+             Subtitle="GOMOKU" Music="Jade" ActionSound="Stone"
+             Guide="随机分色，黑先白后，轮流在空交叉点落子。横竖斜连五子或更多即胜，无禁手，满盘未胜则和棋。"
+             Roles="table.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="Gomoku" Preview="@(table.IsPlaying == false)">
+            @{
+                bool playing = table.IsPlaying;
+                int player = table.TurnSeat?.IsHuman == true && table.IsPaused == false ? table.TurnIndex : -1;
+            }
+            <div class="gomoku">
+                @if (playing)
+                {
+                    <div class="gomoku-move">
+                        <i class="@(table.MoveCount % 2 == 0 && table.MoveCount > 0 ? "gomoku-white" : "gomoku-black")"></i>
+                        @(table.MoveCount == 0 ? "黑棋先行" : $"第 {table.MoveCount} 手 · {table.LastMove}")
+                    </div>
+                }
+                <div class="gomoku-board" data-win="@(playing && table.WinningLine is { } win ? $"{win.X1},{win.Y1},{win.X2},{win.Y2}" : null)">
+                    <svg viewBox="0 0 168 168" aria-hidden="true" fill="currentColor">
+                        <rect x="2.8" y="2.8" width="162.4" height="162.4" rx="1.6" fill="none" stroke="currentColor" stroke-width=".25" opacity=".65"/>
+                        @for (int corner = 0; corner < 4; corner++)
+                        {
+                            <g transform="rotate(@(corner * 90) 84 84)">
+                                <path d="M2.8 13V8H5V5H8V2.8H13M2.8 6.6H7V2.8" fill="none" stroke="currentColor" stroke-width=".45"/>
+                                <path d="M9 6 12 9 9 12 6 9Z" />
+                            </g>
+                        }
+                        <rect x="14" y="14" width="140" height="140" fill="none" stroke="currentColor" stroke-width=".48" />
+                        @for (int i = 0; i < GomokuTable.Size; i++)
+                        {
+                            int point = 14 + i * 10;
+                            char file = (char)('a' + i);
+                            <g>
+                                @if (i > 0 && i < GomokuTable.Size - 1)
+                                {
+                                    <path d="@($"M14 {point}h140 M{point} 14v140")" stroke="currentColor" stroke-width=".26" opacity=".8" />
+                                }
+                                <text x="@point" y="7.8">@file</text>
+                                <text x="@point" y="163.8">@file</text>
+                                <text x="6" y="@(point + 1.2)">@(i + 1)</text>
+                                <text x="162" y="@(point + 1.2)">@(i + 1)</text>
+                            </g>
+                        }
+                        <circle cx="84" cy="84" r="1.25" />
+                        <circle cx="44" cy="44" r="1.05" /><circle cx="124" cy="44" r="1.05" />
+                        <circle cx="44" cy="124" r="1.05" /><circle cx="124" cy="124" r="1.05" />
+                    </svg>
+                    <div class="gomoku-grid @(player == table.BlackIndex ? "gomoku-black" : "gomoku-white")">
+                        @for (int y = 0; y < GomokuTable.Size; y++)
+                        {
+                            @for (int x = 0; x < GomokuTable.Size; x++)
+                            {
+                                string coordinate = GomokuTable.Coordinate(x, y);
+                                char stone = playing ? table[x, y] : default;
+                                string color = stone == 'X' ? "黑棋" : stone == 'O' ? "白棋" : "";
+                                <button type="button" aria-label="@(stone == default ? coordinate : $"{coordinate} {color}")" title="@coordinate"
+                                        data-stone="@(stone == default ? null : stone.ToString())"
+                                        class="@(playing && table.LastMove == coordinate ? "gomoku-last" : null)"
+                                        disabled="@(player < 0 || stone != default)" @onclick="() => table.Move(player, coordinate)">
+                                    @if (stone != default)
+                                    {
+                                        <i class="@(stone == 'X' ? "gomoku-black" : "gomoku-white")"></i>
+                                    }
+                                </button>
+                            }
+                        }
+                    </div>
+                    @if (playing && table.WinningLine is { } line)
+                    {
+                        <svg class="gomoku-win" viewBox="0 0 168 168" aria-hidden="true">
+                            <line x1="@(14 + line.X1 * 10)" y1="@(14 + line.Y1 * 10)" x2="@(14 + line.X2 * 10)" y2="@(14 + line.Y2 * 10)"
+                                  pathLength="1" stroke-width="1" stroke-linecap="round" />
+                        </svg>
+                    }
+                </div>
+            </div>
+        </TableScene>
+    </MatchUI>
+
+    <style>
+        .tg-match:has(.tg-world[data-game="Gomoku"]) {
+            --tg-gold: color-mix(in srgb, var(--alife-warning-badge) 63%, var(--alife-text-inverse));
+            --tg-night: color-mix(in srgb, var(--alife-warning-badge-text) 62%, var(--alife-console-bg));
+        }
+        .gomoku {
+            --wood: var(--alife-warning-badge);
+            --edge: var(--alife-warning-badge-text);
+            --pearl: var(--alife-text-inverse);
+            --shade: color-mix(in srgb, var(--tg-night) 52%, transparent);
+            --rim: color-mix(in srgb, var(--wood) 29%, var(--edge));
+            --mark: color-mix(in srgb, var(--alife-error) 80%, var(--edge));
+            position: absolute; inset: 0; display: grid; place-items: center;
+            container-type: size; pointer-events: none;
+        }
+        .gomoku-move {
+            position: absolute; left: 12px; bottom: 10px; display: flex; align-items: center;
+            gap: .6em; padding: .38em .95em; font-size: clamp(11px, 2cqh, 15px); border-radius: 2em;
+            background: var(--tg-pane); border: 1px solid var(--tg-edge); color: var(--tg-glint);
+        }
+        .gomoku-move i { width: 1em; height: 1em; }
+        .tg-rendered .gomoku-board { position: absolute; clip-path: inset(50%); pointer-events: none; }
+        .tg-world:not(.tg-rendered) .gomoku { inset: 60px 4px 42px; }
+        .tg-world:not(.tg-rendered) .gomoku-move { bottom: -36px; }
+        .tg-setup .tg-world:not(.tg-rendered) .gomoku { left: 45%; }
+        @@media (max-width: 740px) and (orientation: portrait) {
+            .tg-world:not(.tg-rendered) .gomoku { top: 96px; }
+            .tg-setup .tg-world:not(.tg-rendered) .gomoku { inset: 46px 4px 43%; }
+        }
+        .gomoku-board {
+            position: relative; width: 98cqmin; aspect-ratio: 1; pointer-events: auto; border-radius: 1.8%; color: var(--edge);
+            background:
+                repeating-radial-gradient(ellipse 120% 11% at 28% 39%, transparent 0 4%, color-mix(in srgb, var(--edge) 7%, transparent) 5%, transparent 7% 10%),
+                repeating-linear-gradient(178deg, transparent 0 2px, color-mix(in srgb, var(--pearl) 10%, transparent) 3px, transparent 5px 8px),
+                radial-gradient(ellipse at 66% 21%, color-mix(in srgb, var(--pearl) 39%, transparent), transparent 71%),
+                linear-gradient(118deg, color-mix(in srgb, var(--wood) 73%, var(--rim)), var(--tg-gold) 65%, color-mix(in srgb, var(--wood) 75%, var(--rim)));
+            box-shadow: inset 0 0 0 .27cqmin var(--rim), inset 0 0 0 .5cqmin var(--tg-gold),
+                        inset 0 0 0 .68cqmin var(--rim), inset 0 0 2.2cqmin var(--shade),
+                        0 .5cqmin var(--rim), 0 .66cqmin var(--wood), 0 1.52cqmin var(--rim), 0 1.85cqmin var(--tg-night),
+                        0 2.1cqmin 2.8cqmin var(--tg-night), 0 0 4cqmin var(--shade);
+        }
+        .gomoku-board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        .gomoku-board text { font: 600 3.7px system-ui, sans-serif; text-anchor: middle; }
+        @@container (max-width: 440px) or (max-height: 440px) {
+            .gomoku-board text { font-size: 4.6px; }
+        }
+        .gomoku-grid {
+            display: grid; grid-template: repeat(15, 1fr) / repeat(15, 1fr);
+            position: absolute; inset: calc(100% * 9 / 168);
+        }
+        .gomoku-grid button {
+            display: grid; place-items: center; padding: 0; border: 0; margin: 0;
+            background: transparent; opacity: 1; touch-action: manipulation;
+        }
+        .gomoku-grid button:enabled { cursor: pointer; border-radius: 50%; }
+        .gomoku-grid button:enabled:active { transform: scale(.86); }
+        .gomoku-black {
+            --stone: radial-gradient(ellipse 23% 13% at 59% 19%, var(--pearl), transparent 95%),
+                radial-gradient(ellipse at 62% 22%, color-mix(in srgb, var(--pearl) 46%, var(--alife-console-bg)), var(--alife-console-bg) 49%, var(--tg-night) 87%, var(--rim));
+        }
+        .gomoku-white {
+            --stone: radial-gradient(ellipse at 32% 22%, var(--pearl) 12%, color-mix(in srgb, var(--pearl) 90%, var(--alife-console-bg)) 58%, color-mix(in srgb, var(--pearl) 58%, var(--alife-console-bg)) 90%, var(--pearl));
+        }
+        .gomoku i, .gomoku-grid button:enabled::before {
+            display: block; border-radius: 50%; background: var(--stone);
+            box-shadow: inset 0 1px 1px color-mix(in srgb, var(--pearl) 60%, transparent),
+                        inset 0 -1px 2px var(--shade), .16cqmin .36cqmin .44cqmin var(--shade);
+        }
+        .gomoku-grid i.gomoku-black, .gomoku-black button:enabled::before { filter: grayscale(.78) brightness(.79); }
+        .gomoku-grid i, .gomoku-grid button:enabled::before { width: 91%; height: 91%; }
+        .gomoku-last { position: relative; }
+        .gomoku-last i { animation: gomoku-drop .28s ease-out; }
+        .gomoku-last::before {
+            content: ""; position: absolute; inset: 5%; border: 2px solid var(--pearl);
+            border-radius: 50%; animation: gomoku-ripple .6s ease-out both; pointer-events: none;
+        }
+        .gomoku-last::after {
+            content: ""; position: absolute; inset: 36%; border-radius: 50%;
+            background: var(--mark); box-shadow: 0 0 0 1px var(--pearl);
+            animation: gomoku-drop .24s ease-out;
+        }
+        .gomoku-win line {
+            stroke: var(--mark); stroke-dasharray: 1; animation: gomoku-connect .38s ease-out;
+            filter: drop-shadow(0 0 .34px var(--pearl));
+        }
+        @@media (hover: hover) {
+            .gomoku-grid button:enabled:hover::before { content: ""; opacity: .7; outline: 1px solid var(--pearl); }
+        }
+        .gomoku-grid button:enabled:focus-visible::before { content: ""; opacity: .56; }
+        @@keyframes gomoku-drop {
+            from { transform: translateY(-45%) scale(1.34); opacity: .25; }
+            72% { transform: scale(.94); }
+        }
+        @@keyframes gomoku-ripple {
+            0%, 30% { opacity: 0; }
+            38% { opacity: .86; }
+            100% { opacity: 0; transform: scale(1.85); }
+        }
+        @@keyframes gomoku-connect { from { stroke-dashoffset: 1; } }
+        @@media (prefers-reduced-motion: reduce) {
+            .gomoku-last::before { content: none; }
+            .gomoku-last i, .gomoku-last::after, .gomoku-win line { animation: none; }
+        }
+    </style>
+}
+
+@code {
+    readonly GomokuTable table = GomokuTable.Instance;
+}

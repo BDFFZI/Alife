@@ -22,6 +22,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     {
         this.theme = theme;
         this.options = options;
+        priority = options.TopMost ? 0 : null;
         WindowId = windowId;
         Context context = MainApplication.Instance!;
         manager = context.GetSystemService(Context.WindowService)!.JavaCast<IWindowManager>();
@@ -77,12 +78,10 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     public Task ShowAsync() => ShowWithPermissionAsync();
     public Task HideAsync() => RunOnUi(Hide);
     public Task SetBoundsAsync(Rectangle bounds) => RunOnUi(() => SetBounds(bounds, true));
-    public Task SetTopMostAsync(bool topMost) => RunOnUi(() => {
+    public Task SetTopMostAsync(bool topMost, int priority = 0) => RunOnUi(() => {
         ObjectDisposedException.ThrowIf(disposed, this);
-        // ApplicationOverlay already stays above activities (including after Home).
-        // There is no public Android API to reorder it like Win32 HWND_TOPMOST. In particular,
-        // never detach/re-add every 500ms: that resets pointer capture, focus and rendering.
-        if (visible) manager.UpdateViewLayout(view, layout);
+        this.priority = topMost ? priority : null;
+        Raise(force: topMost);
     });
     public Task SetInputRegionsAsync(Rectangle[]? regions)
     {
@@ -143,7 +142,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         manager.AddView(view, layout);
         visible = true;
         visibleWindows.Add(this);
-        topWindow = this;
+        Raise();
         UpdateOverlayOpacity();
         PublishGeometry();
         // Navigation starts only after Launch: callers can subscribe to MessageReceived first.
@@ -166,20 +165,39 @@ sealed class AndroidAlifeWindow : IAlifeWindow
         manager.RemoveViewImmediate(view);
         visible = false;
         visibleWindows.Remove(this);
-        if (topWindow == this) topWindow = null;
         UpdateOverlayOpacity();
+        ApplyOrder();
     }
 
-    void Raise()
+    void Raise(bool force = false)
     {
-        if (disposed || visible == false || topWindow == this) return;
-        // Overlay windows have no public raise API; re-adding moves this window above the others.
-        manager.RemoveViewImmediate(view);
-        manager.AddView(view, layout);
-        // Re-adding builds a new ViewTreeObserver, so the input-region listener must be re-attached.
-        inputRegion.Attach();
-        ApplyMouseInputRegions();
-        topWindow = this;
+        if (disposed || visible == false) return;
+        int previous = visibleWindows.IndexOf(this);
+        visibleWindows.RemoveAt(previous);
+        int index = visibleWindows.FindLastIndex(other => Nullable.Compare(other.priority, priority) <= 0) + 1;
+        visibleWindows.Insert(index, this);
+        // Explicit raises also clear native overlays added after the last WebView.
+        if (force || previous != index)
+        {
+            int start = force || previous < index ? index : index + 1;
+            for (int i = start; i < visibleWindows.Count; i++) visibleWindows[i].needsRaise = true;
+        }
+        ApplyOrder();
+    }
+
+    static void ApplyOrder()
+    {
+        // Android only raises an overlay by reattaching it. This cancels gestures and loses IME focus.
+        foreach (AndroidAlifeWindow window in visibleWindows)
+        {
+            if (window.needsRaise == false) continue;
+            if (window.view.Touching || window.keyboardFocus) return;
+            window.needsRaise = false;
+            window.manager.RemoveViewImmediate(window.view);
+            window.manager.AddView(window.view, window.layout);
+            window.inputRegion.Attach();
+            window.ApplyMouseInputRegions();
+        }
     }
 
     void SetBounds(Rectangle requested, bool remember)
@@ -320,6 +338,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
             keyboard?.ShowSoftInput(view, ShowFlags.Implicit);
         } else {
             keyboard?.HideSoftInputFromWindow(view.WindowToken, HideSoftInputFlags.None);
+            ApplyOrder();
         }
     }
 
@@ -388,7 +407,8 @@ sealed class AndroidAlifeWindow : IAlifeWindow
 
     sealed class OverlayWebView(Context context, AndroidAlifeWindow owner) : global::Android.Webkit.WebView(context)
     {
-        bool touching;
+        internal bool Touching { get; private set; }
+
         public override bool OnTouchEvent(MotionEvent? e)
         {
             if (e?.ActionMasked == MotionEventActions.Outside) {
@@ -397,13 +417,16 @@ sealed class AndroidAlifeWindow : IAlifeWindow
                 owner.BlurEditor();
                 return true;
             }
-            if (e?.ActionMasked == MotionEventActions.Down) touching = true;
+            if (e?.ActionMasked == MotionEventActions.Down) Touching = true;
             bool handled = base.OnTouchEvent(e);
-            if (e?.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel) touching = false;
             // Re-adding cancels the gesture in flight, so raise only after the touch ends,
             // and never while an editor holds the keyboard (re-adding drops window focus).
-            if (e?.ActionMasked == MotionEventActions.Up && owner.keyboardFocus == false)
-                Post(owner.Raise);
+            if (e?.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
+            {
+                Touching = false;
+                if (e.ActionMasked == MotionEventActions.Up) Post(() => owner.Raise());
+                else Post(ApplyOrder);
+            }
             if (e != null) {
                 var position = new System.Drawing.Point((int)Math.Round(e.RawX), (int)Math.Round(e.RawY));
                 bool pressed = e.ActionMasked == MotionEventActions.Down;
@@ -422,7 +445,7 @@ sealed class AndroidAlifeWindow : IAlifeWindow
 
         internal void UpdateHover(float x, float y)
         {
-            if (touching) return;
+            if (Touching) return;
             bool inside = x >= 0 && y >= 0 && x < Width && y < Height;
             using var pointer = new MotionEvent.PointerProperties { Id = 0, ToolType = MotionEventToolType.Mouse };
             using var coords = new MotionEvent.PointerCoords { X = inside ? x : -1, Y = inside ? y : -1 };
@@ -577,8 +600,9 @@ sealed class AndroidAlifeWindow : IAlifeWindow
     readonly OverlayWebView view;
     const int MinVisibleDip = 50;
     readonly AndroidInputRegion inputRegion;
-    static readonly HashSet<AndroidAlifeWindow> visibleWindows = [];
-    static AndroidAlifeWindow? topWindow;
+    static readonly List<AndroidAlifeWindow> visibleWindows = [];
+    int? priority;
+    bool needsRaise;
     readonly WindowManagerLayoutParams layout;
     readonly IScriptHandler? documentScript;
     Rectangle bounds;

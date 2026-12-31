@@ -1,0 +1,138 @@
+@namespace Alife.Function.TableGame.FlightChess
+
+<svg viewBox="0 0 800 800" aria-hidden="true" class="flight-map">
+    <defs>
+        <radialGradient id="fc-porcelain" cx=".5" cy=".38" r=".78">
+            <stop stop-color="#fffef3"/><stop offset=".62" stop-color="#dbf5ff"/><stop offset=".93" stop-color="#83c7f0"/><stop offset="1" stop-color="#207abf"/>
+        </radialGradient>
+        <linearGradient id="fc-brass" x2=".2" y2="1">
+            <stop stop-color="#fffacc"/><stop offset=".27" stop-color="#ffdb65"/><stop offset=".57" stop-color="#eda23a"/><stop offset=".86" stop-color="#ffd780"/><stop offset="1" stop-color="#bd6926"/>
+        </linearGradient>
+        <radialGradient id="fc-compass">
+            <stop stop-color="#46cde5"/><stop offset=".82" stop-color="#1776bb"/><stop offset="1" stop-color="#0b4073"/>
+        </radialGradient>
+        <linearGradient id="flight-glaze" x2="0" y2="1">
+            <stop stop-color="var(--alife-text-inverse)" stop-opacity=".7"/>
+            <stop offset=".5" stop-color="var(--alife-text-inverse)" stop-opacity=".04"/>
+            <stop offset="1" stop-color="var(--alife-console-bg)" stop-opacity=".32"/>
+        </linearGradient>
+        <linearGradient id="flight-body">
+            <stop stop-color="var(--alife-console-bg)" stop-opacity=".4"/>
+            <stop offset=".42" stop-color="var(--alife-text-inverse)" stop-opacity=".55"/>
+            <stop offset=".7" stop-color="var(--alife-text-inverse)" stop-opacity="0"/>
+            <stop offset="1" stop-color="var(--alife-console-bg)" stop-opacity=".5"/>
+        </linearGradient>
+        <g id="flight-jet" stroke-linejoin="round">
+            <path d="M-16 -5Q-13 -12 -10 -5V7H-16ZM10 -5Q13 -12 16 -5V7H10Z" fill="#314a6a"/>
+            <path d="M0 -12L21 -1Q25 2 23 8L0 4L-23 8Q-25 2 -21 -1ZM0 10L11 16V21L0 18L-11 21V16Z"
+                  fill="currentColor" stroke="#19334b" stroke-width="1.6"/>
+            <path d="M-20 3L0 -10L20 3V7L0 2L-20 7" fill="url(#flight-glaze)"/>
+            <path d="M-17 1V7M17 1V7" stroke="var(--alife-text-inverse)" stroke-width="3"/>
+            <path d="M0 -24C-9 -21 -5 10 -2 20Q0 23 2 20C5 10 9 -21 0 -24"
+                  fill="currentColor" stroke="var(--alife-console-bg)" stroke-width="1.6"/>
+            <path d="M0 -24C-9 -21 -5 10 -2 20Q0 23 2 20C5 10 9 -21 0 -24" fill="url(#flight-body)"/>
+            <path d="M-4.6 -9Q0 -13 4.6 -9L3.8 -15Q0 -19 -3.8 -15Z" fill="var(--alife-console-bg)"/>
+            <path d="M-3 -14Q-1 -16 2 -15" stroke="#91efff" stroke-width="1.2" fill="none"/>
+            <path d="M0 10V19" stroke="var(--alife-text-inverse)" stroke-width="2.5" stroke-linecap="round"/>
+        </g>
+        <g id="flight-cell">
+            <circle cy="4" r="23" fill="#2b679e" opacity=".35"/>
+            <circle cy="1" r="23" fill="#ecfaff" stroke="#639ac1"/>
+            <circle r="21" fill="currentColor"/>
+            <circle r="21" fill="url(#flight-glaze)"/>
+            <path d="M-15 -9Q-6 -22 10 -15" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>
+        </g>
+    </defs>
+    <rect width="800" height="800" rx="52" fill="url(#fc-porcelain)"/>
+    <rect x="6" y="6" width="788" height="788" rx="48" fill="none" stroke="#fff" stroke-width="5" opacity=".92"/>
+    <g transform="translate(400 400)">
+        <circle r="179" fill="#f9fdff" stroke="#5bb8dc" stroke-width="2"/>
+        <circle r="167" fill="#d2f2fe" stroke="#9ed4e7" stroke-width="4" stroke-dasharray="3 9"/>
+        <circle r="145" fill="#fffcee" stroke="#ffcf79" stroke-width="3"/>
+        <circle r="131" fill="url(#fc-porcelain)" stroke="#599ed1" stroke-width="8" stroke-dasharray="2 15.15"/>
+        @for (int i = 0; i < 4; i++)
+        {
+            <g transform="@($"rotate({i * 90})")">
+                <path d="M0 -30L-84 -84L-30 0Z" fill="#368bc3"/>
+                <path d="M0 -30L-84 -84L-8 -8Z" fill="#98dfed"/>
+                <path d="M-78 -107L-31 -58L-59 -109M-107 -78L-58 -31L-109 -59" fill="#8fcce4"/>
+                <path d="M-24 -167L0 -179L24 -167" stroke="#489ece" stroke-width="4" fill="none"/>
+            </g>
+        }
+    </g>
+    @for (int i = 0; i < 4; i++)
+    {
+        <g transform="@($"rotate({i * 90} 400 400)")">
+            <path d="M40 400V250L87 226H190L226 190V87L250 40H400" fill="none" stroke="#74b2d1" stroke-width="56" stroke-linejoin="round"/>
+            <path d="M40 400V250L87 226H190L226 190V87L250 40H400" fill="none" stroke="#faf7e4" stroke-width="52" stroke-linejoin="round"/>
+            <path d="M610 248V550" stroke="#fff" stroke-width="14" opacity=".85"/>
+            <path d="M258 249Q318 230 347 163L316 212L325 169Q304 217 258 249M257 159Q268 116 318 126Q280 87 257 159" fill="#fff" opacity=".68"/>
+            <path d="M253 137q7 -9 15 -1q0 -11 18 -18M289 157q8 -12 17 -4q5 -14 17 -14" stroke="#559dc9" fill="none" stroke-width="3" stroke-linecap="round"/>
+            <path d="M95 353Q111 317 149 330Q165 299 204 324Q234 320 239 347Q184 357 95 353" fill="#fff" opacity=".8"/>
+        </g>
+    }
+    @for (int side = 0; side < 4; side++)
+    {
+        <g class="@($"flight-{side}")" transform="@($"rotate({side * 90} 400 400)")">
+            <path d="M610 250V376M610 426V550" stroke="currentColor" stroke-dasharray="7 8" stroke-width="5"/>
+            <path d="M601 302l9 10 9 -10m-18 12 9 10 9 -10M601 488l9 10 9 -10" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"/>
+            <path d="M138 292H101Q75 292 56 270" stroke="currentColor" stroke-width="4" stroke-dasharray="5 5" fill="none"/>
+            <path d="M76 273L53 267L61 289Z" fill="currentColor"/>
+            <circle cx="128" cy="294" r="34" fill="#457eaa" opacity=".5"/>
+            <circle cx="128" cy="292" r="33" fill="currentColor" stroke="#fff9df" stroke-width="3"/>
+            <circle cx="128" cy="292" r="26" fill="url(#flight-glaze)" stroke="#ffffea" stroke-width="3" stroke-dasharray="6 5"/>
+            <path d="M109 292L139 278L132 292L139 306Z" fill="#fff"/>
+            <path d="M57 400H368" stroke="#366688" stroke-width="61"/>
+            <path d="M67 400H366" stroke="#ffedb8" stroke-width="56" stroke-dasharray="4 12"/>
+            <path d="M57 400H368" stroke="#29496a" stroke-width="48"/>
+            @for (int i = 0; i < 5; i++)
+            {
+                int x = Runway[i];
+                <g transform="@($"translate({x} 400)")">
+                    <rect x="-22" y="-21" width="44" height="42" rx="11" fill="currentColor" stroke="#f7ffff" stroke-width="1.6"/>
+                    <rect x="-22" y="-21" width="44" height="42" rx="11" fill="url(#flight-glaze)"/>
+                    <path d="M-5 -10L6 0L-5 10" fill="none" stroke="var(--alife-text-inverse)" stroke-width="5" stroke-linejoin="round"/>
+                </g>
+            }
+            <path d="M348 365L400 400L348 435Z" fill="currentColor"/>
+            @for (int i = 0; i < Quarter.Length; i++)
+            {
+                (int x, int y) = Quarter[i];
+                <g transform="@($"translate({x} {y})")" class="@($"flight-{(side + i) % 4}")">
+                    <use href="#flight-cell"/>
+                    @if (i == 7)
+                    {
+                        <path d="M-13 -9L-4 0L-13 9M0 -9L9 0L0 9" fill="none" stroke="var(--alife-text-inverse)" stroke-width="5"/>
+                    }
+                    else if (i == 0)
+                    {
+                        <path d="M-5 -9L5 0L-5 9" stroke="var(--alife-text-inverse)" stroke-width="5" fill="none"/>
+                    }
+                    else
+                    {
+                        <circle r="5" fill="#f5fcff" opacity=".9"/>
+                    }
+                </g>
+            }
+        </g>
+    }
+    <g transform="translate(400 400)">
+        <circle cy="5" r="69" fill="#16466d"/>
+        <circle r="68" fill="url(#fc-brass)" stroke="#fff1c3" stroke-width="3"/>
+        <circle r="58" fill="url(#fc-compass)" stroke="#a46522" stroke-width="2"/>
+        <circle r="51" fill="none" stroke="#fff3c4" stroke-width="4" stroke-dasharray="2 8"/>
+        <path d="M0 -45L13 -15L46 -13L21 9L28 42L0 25L-28 42L-21 9L-46 -13L-13 -15Z" fill="url(#fc-brass)" stroke="#ffedba" stroke-linejoin="round" stroke-width="3"/>
+        <path d="M0 -43L0 0L-13 -15ZM0 0L45 -13L14 -15ZM0 0L21 9L28 41ZM0 0L-27 41L0 25ZM0 0L-45 -13L-21 9Z" fill="#fff5ac"/>
+    </g>
+</svg>
+
+@code {
+    internal static readonly int[] Runway = [90, 140, 190, 247, 307];
+    internal static readonly (int X, int Y)[] Quarter =
+    [
+        (40,400), (40,350), (40,300), (40,250), (87,226), (138,226), (190,226),
+        (226,190), (226,138), (226,87), (250,40), (300,40), (350,40)
+    ];
+
+    protected override bool ShouldRender() => false;
+}

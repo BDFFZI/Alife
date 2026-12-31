@@ -1,0 +1,285 @@
+@namespace Alife.Function.TableGame.Go
+@using Microsoft.AspNetCore.Components.Web
+@attribute [TableGame("围棋", "九路对弈，围地争胜", typeof(GoIcon), 5)]
+@inherits TableGameUI
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(GoService)" Title="围棋" Icon="typeof(GoIcon)"
+             Subtitle="GO" Music="Jade" ActionSound="Stone"
+             VariationSound="Take" Variation="@(() => table.BlackCaptures + table.WhiteCaptures)"
+             Guide="@GoTable.Guide" Roles="GoTable.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="Go" Preview="@(table.IsPlaying == false)">
+            @{
+                TableSeat? turn = table.TurnSeat;
+                bool playable = turn?.IsHuman == true && table.IsPaused == false;
+                int player = table.TurnIndex;
+            }
+            <div class="go-game @(table.IsPlaying && table.MoveCount > 0 ? "go-started" : "")">
+                <div class="go-set">
+                    <div class="go-board">
+                        <svg viewBox="0 0 1000 1000" aria-hidden="true" fill="currentColor">
+                            <defs>
+                                <g id="go-inlay" fill="none" stroke="currentColor" stroke-width="3">
+                                    <path d="M16 90V16H90M30 65V30H65M44 78V44H78M16 56h14m26-40v14"/>
+                                    <path d="M58 70l12-12 12 12-12 12Z" fill="currentColor"/>
+                                </g>
+                            </defs>
+                            <use href="#go-inlay"/><use href="#go-inlay" transform="rotate(90 500 500)"/>
+                            <use href="#go-inlay" transform="rotate(180 500 500)"/><use href="#go-inlay" transform="rotate(270 500 500)"/>
+                            <rect x="100" y="100" width="800" height="800" fill="none" stroke="currentColor" stroke-width="4"/>
+                            @for (int i = 1; i <= 9; i++)
+                            {
+                                int offset = i * 100;
+                                <g>
+                                    @if (i is > 1 and < 9)
+                                    {
+                                        <path d="@($"M100 {offset}h800 M{offset} 100v800")" stroke="currentColor" stroke-width="2.5" opacity=".8"/>
+                                    }
+                                    <text x="@offset" y="42">@GoTable.Columns[i - 1]</text>
+                                    <text x="@offset" y="982">@GoTable.Columns[i - 1]</text>
+                                    <text x="30" y="@(offset + 12)">@(10 - i)</text>
+                                    <text x="970" y="@(offset + 12)">@(10 - i)</text>
+                                </g>
+                            }
+                            <circle cx="300" cy="300" r="10"/><circle cx="700" cy="300" r="10"/>
+                            <circle cx="500" cy="500" r="11"/>
+                            <circle cx="300" cy="700" r="10"/><circle cx="700" cy="700" r="10"/>
+                        </svg>
+                        <div class="go-grid @(player == 0 ? "go-black" : "go-white")" data-move="@table.MoveCount"
+                             data-black="@table.BlackCaptures" data-white="@table.WhiteCaptures">
+                            @for (int row = 9; row >= 1; row--)
+                            {
+                                @for (int column = 0; column < 9; column++)
+                                {
+                                    string coordinate = $"{GoTable.Columns[column]}{row}";
+                                    char value = table[(row - 1) * 9 + column];
+                                    string label = value switch { 'X' => "黑棋", 'O' => "白棋", 'x' => "黑空", 'o' => "白空", _ => "" };
+                                    bool last = table.IsPlaying && coordinate == table.LastMove;
+                                    <button type="button" class="go-point @(last ? "go-last" : "")" data-coord="@coordinate" data-value="@value"
+                                            title="@coordinate" aria-label="@($"{coordinate} {label}".TrimEnd())"
+                                            disabled="@(playable == false || value != '.')" @onclick="() => Act(player, coordinate)">
+                                        <i class="@(value == '.' ? "go-empty" : value is 'x' or 'o' ? "go-territory" : "go-stone") @(value == '.' ? "" : value is 'X' or 'x' ? "go-black" : "go-white")"></i>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    </div>
+                    <div class="go-controls">
+                        <div class="go-score">
+                            <span><i class="go-black"></i><b class="@(table.BlackCaptures > 0 ? "go-take" : null)" @key="table.BlackCaptures">@($"提 {(table.IsPlaying ? table.BlackCaptures : 0)}")</b></span>
+                            <strong role="status">
+                                @if (turn != null && turn == rejectedSeat)
+                                {
+                                    <span class="go-error">@error</span>
+                                }
+                                else if (table.IsPlaying == false || table.MoveCount == 0)
+                                {
+                                    @($"黑先 · 白加 {GoTable.Komi} 目")
+                                }
+                                else if (turn == null)
+                                {
+                                    @(table.Passed ? "双方停手 · 数子" : "认输终局")
+                                }
+                                else
+                                {
+                                    @($"第 {table.MoveCount} 手 · {(table.Passed ? "停一手" : table.LastMove)}")
+                                }
+                            </strong>
+                            <span><b class="@(table.WhiteCaptures > 0 ? "go-take" : null)" @key="table.WhiteCaptures">@($"提 {(table.IsPlaying ? table.WhiteCaptures : 0)}")</b><i class="go-white"></i></span>
+                        </div>
+                        <div class="go-actions">
+                            <button type="button" class="go-pass" disabled="@(playable == false)" @onclick='() => Act(player, "pass")'>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h8a7 7 0 1 1 0 14h-3M8 2 4 6l4 4"/></svg>停一手
+                            </button>
+                            <button type="button" class="go-resign" disabled="@(playable == false)" @onclick='() => Act(player, "resign")'>
+                                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 22V3m0 1q4-3 8 0t8 0v10q-4 3-8 0t-8 0"/></svg>认输
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </TableScene>
+    </MatchUI>
+
+    <style>
+        .tg-match:has(.go-game) {
+            --tg-gold: color-mix(in srgb, var(--alife-warning-badge) 48%, var(--alife-text-inverse));
+            --tg-night: color-mix(in srgb, var(--alife-console-bg) 87%, var(--alife-history-assistant));
+        }
+        .go-game {
+            --paper: var(--tg-ivory);
+            --inkstone: var(--alife-console-bg);
+            --grain: var(--alife-warning-badge-text);
+            --honey: color-mix(in srgb, var(--alife-warning-badge) 68%, var(--grain));
+            --maple: color-mix(in srgb, var(--honey) 54%, var(--paper));
+            --rosewood: color-mix(in srgb, var(--grain) 89%, var(--alife-error));
+            --shadow: color-mix(in srgb, var(--grain) 52%, transparent);
+            --glint: color-mix(in srgb, var(--paper) 62%, transparent);
+            --jade: color-mix(in srgb, var(--alife-history-assistant) 41%, var(--tg-night));
+            container-type: size; display: grid; place-items: center; position: absolute; inset: 0; pointer-events: none;
+        }
+        .go-set {
+            --size: min(90cqw, 100cqh - 158px);
+            display: grid; justify-items: center; align-items: center; gap: 26px; margin-top: 48px;
+            font: 500 clamp(13px, 2.5cqmin, 17px)/1.3 system-ui, sans-serif;
+            font-variant-numeric: tabular-nums;
+        }
+        .go-board, .go-actions button { pointer-events: auto; }
+        .go-board {
+            --depth: calc(var(--size) * .012);
+            position: relative; width: var(--size); aspect-ratio: 1; border-radius: 1.1%; color: var(--grain);
+            background:
+                radial-gradient(ellipse at 49% 51%, transparent 55%, color-mix(in srgb, var(--grain) 14%, transparent) 96%),
+                repeating-radial-gradient(ellipse 7% 83% at 23% 58%, transparent 0 5%, color-mix(in srgb, var(--grain) 7%, transparent) 6%, transparent 8% 13%),
+                repeating-radial-gradient(ellipse 10% 155% at 78% 22%, transparent 0 4%, color-mix(in srgb, var(--paper) 14%, transparent) 5%, transparent 6% 9%),
+                repeating-linear-gradient(91deg, transparent 0 2px, color-mix(in srgb, var(--grain) 6%, transparent) 3px, transparent 4px 8px),
+                radial-gradient(ellipse at 26% 24%, color-mix(in srgb, var(--paper) 34%, transparent), transparent 73%),
+                linear-gradient(108deg, var(--honey), var(--maple) 46%, color-mix(in srgb, var(--honey) 75%, var(--maple)));
+            box-shadow: inset 0 0 1.6cqmin var(--shadow), inset 0 2px 2px var(--glint),
+                0 0 0 1px var(--rosewood), 0 0 0 3px var(--tg-gold), 0 0 0 var(--depth) var(--rosewood),
+                0 var(--depth) 0 var(--depth) color-mix(in srgb, var(--rosewood) 65%, var(--honey)),
+                0 1.8cqmin .45cqmin var(--depth) var(--rosewood), 0 2cqmin 5cqmin 1cqmin var(--tg-shadow);
+        }
+        .go-board svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+        .go-board text { font: 600 32px Georgia, serif; text-anchor: middle; }
+        .go-grid { position: absolute; inset: 5%; display: grid; grid-template: repeat(9, 1fr) / repeat(9, 1fr); }
+        .go-point {
+            display: grid; position: relative; place-items: center; padding: 0; margin: 0;
+            border: none; background: transparent; opacity: 1; touch-action: manipulation;
+        }
+        .go-game button:enabled { cursor: pointer; }
+        .go-black {
+            --stone:
+                radial-gradient(ellipse 16% 8% at 32% 17%, var(--glint), transparent),
+                radial-gradient(ellipse at 36% 22%, color-mix(in srgb, var(--paper) 44%, var(--inkstone)), var(--inkstone) 47%,
+                    color-mix(in srgb, var(--inkstone) 58%, var(--grain)) 72%, color-mix(in srgb, var(--paper) 33%, var(--inkstone)) 90%, var(--inkstone));
+            --tone: grayscale(.68) brightness(.78);
+            --ring: var(--tg-glint);
+        }
+        .go-white {
+            --stone:
+                radial-gradient(ellipse at 36% 22%, var(--paper) 12%, color-mix(in srgb, var(--paper) 90%, transparent) 32%, transparent 70%),
+                repeating-radial-gradient(ellipse 132% 77% at 100% 0%, transparent 0 8%, color-mix(in srgb, var(--paper) 17%, transparent) 9%, transparent 11%),
+                radial-gradient(ellipse at 34% 24%, var(--paper), color-mix(in srgb, var(--paper) 89%, var(--jade)) 50%,
+                    color-mix(in srgb, var(--paper) 53%, var(--jade)) 79%, var(--paper) 94%);
+            --tone: none;
+            --ring: var(--tg-night);
+        }
+        .go-game i, .go-point::before {
+            display: block; border-radius: 50%; background: var(--stone); filter: var(--tone);
+            box-shadow: inset 0 1px 1px var(--glint), inset 0 -1px 2px var(--shadow),
+                .1cqmin .2cqmin .16cqmin var(--shadow), .28cqmin .55cqmin .7cqmin var(--shadow);
+        }
+        .go-point i, .go-point::before { position: absolute; inset: 3.5%; pointer-events: none; }
+        .go-last .go-stone::after { content: ""; position: absolute; inset: 33%; border: max(1.5px,.36cqmin) solid var(--ring); border-radius: 50%; }
+        .go-last::after {
+            content: ""; position: absolute; inset: 1%; border-radius: 50%; opacity: 0;
+            border: max(2px, .4cqmin) solid var(--tg-glint); pointer-events: none;
+        }
+        .go-game .go-territory { inset: 34%; border-radius: 10%; }
+        .go-empty { opacity: 0; transform: translateY(-46%) scale(.35); }
+        .go-point:enabled:focus-visible::before { content: ""; opacity: .62; }
+        @@media (hover: hover) {
+            .go-point:enabled:hover::before { content: ""; opacity: .62; }
+            .go-actions button:enabled:hover { box-shadow: inset 0 0 10px var(--tg-edge), 0 0 18px var(--tg-edge); }
+        }
+        @@media (prefers-reduced-motion: no-preference) {
+            .go-board { animation: go-arrive .5s ease-out backwards; }
+            .go-last .go-stone { animation: go-drop .31s ease-out; }
+            .go-last::after { animation: go-echo .58s .13s ease-out; }
+            .go-started .go-empty { transition: opacity .46s .11s, transform .46s .11s ease-out; }
+            .go-started .go-take { animation: go-take .75s ease-out; }
+            .go-territory { animation: go-arrive .45s ease-out; }
+            .go-actions button { transition: transform .15s, box-shadow .2s; }
+        }
+        @@keyframes go-arrive { from { opacity: 0; transform: translateY(12px) scale(.972); } }
+        @@keyframes go-drop {
+            from { opacity: .16; transform: translateY(-47%) scale(1.36); }
+            58% { transform: scale(.92); }
+            78% { transform: scale(1.04); }
+        }
+        @@keyframes go-echo {
+            from { opacity: .95; transform: scale(.85); }
+            to { opacity: 0; transform: scale(1.65); }
+        }
+        @@keyframes go-take {
+            32% { transform: translateY(-14%) scale(1.32); color: var(--tg-gold); text-shadow: 0 0 9px var(--tg-gold); }
+        }
+        .go-controls, .go-score, .go-score span, .go-actions button {
+            display: flex; align-items: center; justify-content: center;
+        }
+        .go-controls {
+            width: min(96cqw, 660px); gap: clamp(6px, 1.5cqw, 18px);
+            color: var(--tg-ivory); text-shadow: 0 1px 4px var(--tg-night);
+        }
+        .go-score, .go-actions button {
+            box-sizing: border-box; height: 46px; border: 1px solid var(--tg-edge);
+            background: linear-gradient(155deg, var(--tg-pane), var(--tg-night)); border-radius: 10px;
+            box-shadow: inset 0 0 0 3px var(--tg-shadow), inset 0 0 0 4px var(--tg-edge), 0 3px 9px var(--tg-shadow);
+        }
+        .go-score {
+            gap: .8em; padding: 0 1.1em; justify-content: space-between;
+            flex: 1; max-width: 356px; font-size: .93em;
+        }
+        .go-score span { gap: .42em; white-space: nowrap; }
+        .go-score i { width: 1.18em; height: 1.18em; outline: 1px solid var(--tg-edge); }
+        .go-score b { font-weight: 500; }
+        .go-score strong { font-weight: 600; color: var(--tg-glint); text-align: center; }
+        .go-score .go-error { color: color-mix(in srgb, var(--alife-error) 43%, var(--paper)); white-space: normal; }
+        .go-actions { display: contents; }
+        .go-actions button {
+            flex: none; gap: .52em; width: clamp(96px, 15cqw, 118px); color: var(--tg-glint);
+            font: 600 1.08em var(--tg-title); letter-spacing: .1em; touch-action: manipulation;
+        }
+        .go-actions svg { width: 1.08em; height: 1.08em; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+        .go-actions .go-pass { order: -1; background: linear-gradient(165deg, var(--jade), var(--tg-night)); }
+        .go-actions .go-resign { background: linear-gradient(165deg, var(--rosewood), var(--tg-night)); }
+        .go-actions button:enabled:active { transform: translateY(2px) scale(.96); }
+        .go-actions button:disabled { color: color-mix(in srgb, var(--paper) 53%, transparent); }
+        @@container (max-width: 620px) {
+            .go-set { --size: min(94cqw, 100cqh - 230px); gap: 20px; margin-top: 80px; }
+            .go-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(92cqw, 350px); }
+            .go-score { grid-column: 1/-1; height: 40px; font-size: 14px; }
+            .go-actions button { width: 100%; }
+            .go-actions .go-pass { order: 0; }
+        }
+        @@container (max-aspect-ratio: 3/4) {
+            .go-set { gap: clamp(22px, 100cqh - 96cqw - 238px, 82px); }
+        }
+        @@container (max-height: 490px) and (min-aspect-ratio: 6/5) {
+            .go-set { --size: min(75cqw, 100cqh - 112px); gap: 15px; margin-top: 36px; }
+            .go-controls { width: min(98cqw, 488px); display: flex; }
+            .go-score { height: 38px; padding: 0 .8em; font-size: 12px; }
+            .go-actions button { height: 38px; width: 84px; }
+            .go-actions .go-pass { order: -1; }
+        }
+        .tg-setup .go-controls { display: none; }
+        .tg-setup .go-set { --size: min(66cqw, 86cqh); transform: translateX(17cqw); margin: 0; }
+        @@media (max-width: 740px) and (orientation: portrait) {
+            .tg-setup .go-set { --size: min(88cqw, 84cqh); transform: translateY(-18cqh); }
+        }
+        .tg-rendered .go-board { display: none; }
+        .tg-rendered .go-controls {
+            position: absolute; bottom: clamp(8px, 1.6cqmin, 22px); left: 50%; transform: translateX(-50%);
+            max-width: calc(100cqw - 106px);
+        }
+        @@container (max-width: 620px) {
+            .tg-rendered .go-controls { max-width: calc(100cqw - 86px); gap: 6px; }
+            .tg-rendered .go-score { padding: 0 .65em; font-size: 12px; gap: .4em; }
+            .tg-rendered .go-actions button { height: 38px; }
+        }
+    </style>
+}
+
+@code {
+    readonly GoTable table = GoTable.Instance;
+    TableSeat? rejectedSeat;
+    string? error;
+
+    void Act(int player, string action)
+    {
+        error = table.Move(player, action);
+        rejectedSeat = error == null ? null : table.TurnSeat;
+    }
+}

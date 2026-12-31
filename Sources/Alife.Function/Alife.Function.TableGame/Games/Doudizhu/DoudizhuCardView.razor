@@ -3,7 +3,7 @@
 @using Microsoft.AspNetCore.Components.Web
 
 <div class="ddz-card @(Back ? "back" : "") @(Mini ? "mini" : "") @(Selected ? "selected" : "") @(IsRed ? "red" : "") @(IsJoker ? "joker" : "")"
-     style="@Style" @onclick="OnClick">
+     data-rank="@(Back ? 0 : Card)" data-ordinal="@Ordinal" style="@Style" @onclick="OnClick">
     @if (Back)
     {
         <span class="ddz-card-back-mark">斗</span>

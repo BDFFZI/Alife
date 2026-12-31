@@ -22,6 +22,10 @@ public sealed class DeskPetPluginLayoutTests
             Assert.That(live.GetName().Name, Is.EqualTo(Live2D));
             Assert.That(video.GetName().Name, Is.EqualTo(Video));
             Assert.That(typeof(VideoDeskPet).IsAssignableTo(typeof(IDeskPet)), Is.True);
+            Assert.That(typeof(VideoDeskPet).IsAssignableTo(typeof(IDeskPetAnimation)), Is.True);
+            Assert.That(typeof(IDeskPetAnimation).Assembly, Is.SameAs(core));
+            Assert.That(typeof(IDeskPetAnimation).IsAssignableTo(typeof(IDeskPet)), Is.False);
+            Assert.That(typeof(IDeskPet).IsAssignableTo(typeof(IDeskPetAnimation)), Is.False);
             Assert.That(typeof(Live2DDeskPet).IsAssignableTo(typeof(IDeskPet)), Is.True);
             Assert.That(core.GetTypes().Where(t => t.IsClass && t.IsAssignableTo(typeof(IDeskPet))), Is.Empty);
             Assert.That(core.GetReferencedAssemblies().Select(a => a.Name), Does.Not.Contain(Live2D).And.Not.Contain(Video));
@@ -42,19 +46,14 @@ public sealed class DeskPetPluginLayoutTests
     }
 
     [Test]
-    public void VideoPetPageHasNoTextComposerResources()
+    public void VideoUsesNativeRenderingWithoutAnEmbeddedPage()
     {
         string directory = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!, "..", "..",
-            "Sources", "Alife.Function", "Alife.Function.DeskPet.Video", "Resources", "VideoDeskPet"));
-        string html = File.ReadAllText(Path.Combine(directory, "index.html"));
-        string script = File.ReadAllText(Path.Combine(directory, "pet.js"));
-        string style = File.ReadAllText(Path.Combine(directory, "pet.css"));
-        Assert.Multiple(() => {
-            Assert.That(html, Does.Not.Contain("compose").And.Not.Contain("右键可输入文字").And.Not.Contain("id=\"message\""));
-            Assert.That(script, Does.Not.Contain("compose").And.Not.Contain("input-open").And.Not.Contain("input-close"));
-            Assert.That(script, Does.Not.Contain("post(\"input\""));
-            Assert.That(style, Does.Not.Contain("compose"));
-        });
+            "Sources", "Alife.Function", "Alife.Function.DeskPet.Video"));
+        string[] references = typeof(VideoDeskPet).Assembly.GetReferencedAssemblies().Select(a => a.Name!).ToArray();
+        Assert.That(references, Does.Contain("Alife.Function.Rendering").And.Not.Contain("Alife.Function.VirtualWorld"));
+        Assert.That(File.ReadAllText(Path.Combine(directory, "manifest.json")), Does.Contain("Alife.Function.Rendering"));
+        Assert.That(Directory.GetFiles(Path.Combine(directory, "Resources"), "*.html", SearchOption.AllDirectories), Is.Empty);
     }
 
     static string SourcePath([CallerFilePath] string path = "") => path;

@@ -1,9 +1,31 @@
 {
-  "Version": "5.2.0",
+  "Version": "5.3.0",
   "RequiresUI": true,
   "Dependencies": {
-    "Alife.Function.DeskPet": ">=5.4.0",
+    "Alife.Function.DeskPet": ">=5.5.0",
+    "Alife.Function.Rendering": "",
     "Alife.Function.Speech": ">=5.2.0",
     "Alife.Function.SystemEvent": ">=5.3.2"
+  },
+  "Environments": {
+    "nuget": {
+      "LibVpxFrameDecoder": ">=1.0.7",
+      "SkiaSharp": ">=3.119.1"
+    }
+  },
+  "Windows": {
+    "Environments": {
+      "nuget": {
+        "NAudio": ">=2.3.0",
+        "SkiaSharp.NativeAssets.Win32": ">=3.119.1"
+      }
+    }
+  },
+  "Android": {
+    "Environments": {
+      "nuget": {
+        "SkiaSharp.NativeAssets.Android": ">=3.119.1"
+      }
+    }
   }
 }

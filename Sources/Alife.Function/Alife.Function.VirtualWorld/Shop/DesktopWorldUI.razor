@@ -1,0 +1,46 @@
+@namespace Alife.Function.VirtualWorld
+@using Alife.Framework
+@using AntDesign
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Routing
+@attribute [SideBarItem]
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<Tooltip Title="妙妙商店" Placement="Placement.Right">
+    <button type="button" class="alife-rail-item vw-shop-entry @(visible ? "active" : "")" aria-label="妙妙商店" aria-expanded="@visible" @onclick="Toggle">
+        <Icon Type="@IconType.Outline.Shop"/>
+    </button>
+</Tooltip>
+@if (opened)
+{
+    <section hidden="@(!visible)" aria-label="妙妙商店" style="position:fixed;inset:0 0 0 var(--alife-sidebar-width);z-index:900">
+        <VendingUI />
+    </section>
+}
+
+<style>
+    .vw-shop-entry { background: transparent; border: 0; padding: 0; }
+</style>
+
+@code {
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+    bool opened;
+    bool visible;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    void Toggle()
+    {
+        opened = true;
+        visible = !visible;
+    }
+
+    void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        if (visible == false) return;
+        visible = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+}

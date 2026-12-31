@@ -17,7 +17,7 @@ sealed partial class WindowsAlifeWindow
     const int SWP_NOZORDER = 0x0004;
     const int SWP_NOACTIVATE = 0x0010;
     const int SWP_NOCOPYBITS = 0x0100;
-    static readonly nint HwndTopMost = -1;
+    static readonly nint HwndTop = 0;
 
     [DllImport("user32.dll")]
     static extern int GetWindowLong(nint hWnd, int nIndex);
@@ -166,15 +166,13 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         }
         return Task.CompletedTask;
     }
-    public Task SetTopMostAsync(bool topMost)
+    public Task SetTopMostAsync(bool topMost, int priority = 0)
     {
         if (InvokeRequired)
-        {
-            Invoke(new Action(() => TopMost = topMost));
-            return Task.CompletedTask;
-        }
-        TopMost = topMost;
-        return Task.CompletedTask;
+            return Invoke(() => SetTopMostAsync(topMost, priority));
+        topMostPriority = priority;
+        if (TopMost != topMost) TopMost = topMost;
+        return UpdateTopMostOrderAsync();
     }
     public Task SetInputRegionsAsync(Rectangle[]? regions)
     {
@@ -233,6 +231,9 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         return await tcs.Task;
     }
 
+    static readonly List<(nint Handle, int Priority)> TopWindows = [];
+    static readonly SemaphoreSlim RaiseGate = new(1);
+    int topMostPriority;
     readonly UIThemeSystem theme;
     readonly AlifeWindowOptions options;
     readonly float dpiScale;
@@ -342,11 +343,48 @@ sealed partial class WindowsAlifeWindow : Form, IAlifeWindow
         return ValueTask.CompletedTask;
     }
 
-    protected override void OnActivated(EventArgs e)
+    protected override async void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
-        if (TopMost)
-            SetWindowPos(Handle, HwndTopMost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if (TopMost) await UpdateTopMostOrderAsync();
+    }
+
+    protected override async void SetVisibleCore(bool value)
+    {
+        // VisibleChanged 早于原生窗口显示，需等 ShowWindow 完成后再按优先级排序。
+        base.SetVisibleCore(value);
+        if (TopMost && IsHandleCreated) await UpdateTopMostOrderAsync();
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        nint handle = Handle;
+        lock (TopWindows) TopWindows.RemoveAll(window => window.Handle == handle);
+        base.OnHandleDestroyed(e);
+    }
+
+    async Task UpdateTopMostOrderAsync()
+    {
+        nint handle = Handle;
+        lock (TopWindows)
+        {
+            TopWindows.RemoveAll(window => window.Handle == handle);
+            if (TopMost == false || Visible == false) return;
+            int index = TopWindows.FindLastIndex(window => window.Priority <= topMostPriority) + 1;
+            TopWindows.Insert(index, (handle, topMostPriority));
+        }
+
+        // 每窗独立 UI 线程，排序请求串行执行，跨线程调整 Z 序时不持列表锁。
+        await RaiseGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            nint[] raise;
+            lock (TopWindows)
+                raise = TopWindows.SkipWhile(window => window.Handle != handle).Select(window => window.Handle).ToArray();
+            foreach (nint window in raise)
+                SetWindowPos(window, HwndTop, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        finally { RaiseGate.Release(); }
     }
 
     protected override void OnMove(EventArgs e)

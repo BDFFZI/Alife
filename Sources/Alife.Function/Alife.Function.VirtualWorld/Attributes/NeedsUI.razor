@@ -1,0 +1,61 @@
+@namespace Alife.Function.VirtualWorld
+@using Microsoft.AspNetCore.Components.Web
+
+<div class="statusRows">
+    @Row("饱食度", "bread", Needs.Satiety, value => Needs with { Satiety = value })
+    @Row("水分", "water", Needs.Hydration, value => Needs with { Hydration = value })
+    @Row("清洁度", "soap", Needs.Cleanliness, value => Needs with { Cleanliness = value })
+    @Row("精力", "bolt", Needs.Energy, value => Needs with { Energy = value })
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Actor { get; set; } = null!;
+    [Parameter, EditorRequired] public WorldNeeds Needs { get; set; } = null!;
+
+    string? dragging;
+    int preview;
+    string? changed;
+    WorldNeeds? previous;
+    WorldNeeds? applied;
+
+    RenderFragment Row(string label, string icon, int value, Func<int, WorldNeeds> change)
+    {
+        int shown = label == dragging ? preview : value;
+        return @<div class="statusRow">
+            <i class="vw-glyph @icon"></i>
+            <span>
+                @label
+                @if (previous != null && Needs == applied && changed == label)
+                {
+                    <button class="undoNeed" aria-label="撤销上次调整" title="撤销上次调整" @onclick="Undo">↶</button>
+                }
+            </span>
+            <input type="number" aria-label="@label" min="0" max="100" @bind:get="shown" @bind:set="Commit" />
+            <input type="range" aria-label="@($"调整{label}")" min="0" max="100" class="needSlider" style="@($"--level:{shown}%")"
+                   @bind:get="value" @bind:set="Commit" @oninput="Preview" @onpointercancel="() => dragging = null" />
+        </div>;
+
+        void Preview(ChangeEventArgs input)
+        {
+            dragging = label;
+            preview = int.Parse((string)input.Value!);
+        }
+
+        void Commit(int next)
+        {
+            dragging = null;
+            next = Math.Clamp(next, 0, 100);
+            if (next == value) return;
+            changed = label;
+            previous = Needs;
+            applied = change(next);
+            WorldPlatform.Current.EditNeeds(Actor, previous, applied);
+        }
+    }
+
+    void Undo()
+    {
+        WorldPlatform.Current.EditNeeds(Actor, applied!, previous!);
+        previous = null;
+    }
+}
