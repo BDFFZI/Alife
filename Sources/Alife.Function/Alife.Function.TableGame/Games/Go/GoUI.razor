@@ -5,7 +5,7 @@
 
 @if (Opened)
 {
-    <MatchUI Table="table" Service="typeof(GoService)" Title="围棋" Icon="typeof(GoIcon)"
+    <MatchUI Table="table" Title="围棋" Icon="typeof(GoIcon)"
              Subtitle="GO" Music="Jade" ActionSound="Stone"
              VariationSound="Take" Variation="@(() => table.BlackCaptures + table.WhiteCaptures)"
              Guide="@GoTable.Guide" Roles="GoTable.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">

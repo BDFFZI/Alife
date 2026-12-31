@@ -98,7 +98,7 @@
             <button class="tg-primary" @onclick="Start">开始对局</button>
             @if (candidates.Length == 0)
             {
-                <small>@($"与 AI 同桌，请先为角色启用「{Title}」并激活")</small>
+                <small>与 AI 同桌，请在「角色设定」中勾选「桌游中心」，应用设定后激活角色</small>
             }
         </aside>
     }
@@ -418,7 +418,6 @@
     [Parameter] public Func<int>? Variation { get; set; }
     [Parameter] public string? VariationSound { get; set; }
     [Parameter, EditorRequired] public GameTable Table { get; set; } = null!;
-    [Parameter, EditorRequired] public Type Service { get; set; } = null!;
     [Parameter, EditorRequired] public Type Icon { get; set; } = null!;
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter, EditorRequired] public string Guide { get; set; } = "";
@@ -495,7 +494,7 @@
     void RefreshPlayers()
     {
         candidates = Activities.GetAllChatActivities()
-            .Where(activity => activity.ChatBot.LanguageModel != null && activity.Container.Instances.Any(Service.IsInstanceOfType))
+            .Where(TableGameService.IsEnabled)
             .ToArray();
     }
 

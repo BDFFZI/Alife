@@ -1,11 +1,9 @@
-using Alife.Framework;
 using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.TableGame.BluffDice;
 
-[Module("吹牛骰", "让角色与用户或其他角色同桌摇骰、叫点和质疑。", defaultCategory: "Alife 官方/创意娱乐")]
-public sealed class BluffDiceService(XmlFunctionCaller functionCaller)
-    : TableGameService(functionCaller, BluffDiceTable.Instance, 3)
+public sealed class BluffDiceService(TableGameService center)
+    : TableGameActions(center, BluffDiceTable.Instance, 3, "吹牛骰")
 {
     [XmlFunction(FunctionMode.OneShot)]
     public void BluffBid(int count, int face)

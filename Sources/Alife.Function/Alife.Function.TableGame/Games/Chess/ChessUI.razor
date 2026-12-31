@@ -6,7 +6,7 @@
 @if (Opened)
 {
     <div class="chess-game">
-        <MatchUI Table="table" Service="typeof(ChessService)" Title="国际象棋" Icon="typeof(ChessIcon)"
+        <MatchUI Table="table" Title="国际象棋" Icon="typeof(ChessIcon)"
                  Subtitle="CHESS" Music="Crown" ActionSound="Wood"
                  VariationSound="Take" Variation="@(() => System.Linq.Enumerable.Count(table.Position.Board, piece => piece != '.'))"
                  Guide="白先，点选棋子再点标记格，将死对方即胜。拖动环视，滚轮或双指缩放，双击空白处复位。右下角可切换俯视。易位点王再点目标格，兵到底线可升变，逼和、子力不足、三次重复或双方各走 50 步未动兵或吃子自动和棋。"

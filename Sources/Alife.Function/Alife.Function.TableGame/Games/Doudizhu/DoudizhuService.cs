@@ -1,16 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Alife.Framework;
 using Alife.Function.FunctionCaller;
 using Alife.Function.TableGame;
 
 namespace Alife.Function.Doudizhu;
 
-[Module("斗地主",
-    "让角色可以与用户或其他角色同桌斗地主，轮到自己时通过工具叫地主、出牌或不出。",
-    defaultCategory: "Alife 官方/创意娱乐")]
-public class DoudizhuService(XmlFunctionCaller functionCaller, ChatActivitySystem chatActivitySystem) : TableGameService(functionCaller, DoudizhuTable.Instance, 3)
+public class DoudizhuService(TableGameService center) : TableGameActions(center, DoudizhuTable.Instance, 3, "斗地主")
 {
     [XmlFunction(FunctionMode.OneShot, "DoudizhuCall")]
     public void Call()
@@ -77,11 +73,10 @@ public class DoudizhuService(XmlFunctionCaller functionCaller, ChatActivitySyste
                 return;
             }
 
-            ChatActivity? activity = chatActivitySystem.GetAllChatActivities()
-                .FirstOrDefault(activity => activity.Character.Name == name && activity.Container.Instances.OfType<DoudizhuService>().Any());
+            ChatActivity? activity = FindOpponent(name);
             if (activity == null)
             {
-                Report($"找不到已启用斗地主功能的角色“{name}”。");
+                Report($"找不到玩家“{name}”。请为该角色启用「桌游中心」并激活角色。");
                 return;
             }
             seats.Add(new TableSeat { Name = activity.Character.Name, Character = activity.Character, ChatBot = activity.ChatBot });

@@ -6,50 +6,9 @@ using Alife.Function.FunctionCaller;
 
 namespace Alife.Function.TableGame;
 
-sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
+sealed class TableRooms(TableGameService owner, TableGameActions[] games)
 {
     internal static readonly object Gate = new();
-
-    internal static void Register(TableGameService game, XmlFunctionCaller caller)
-    {
-        lock (Gate)
-        {
-            if (Online.TryGetValue(game.ChatBot, out TableRooms? tools) == false)
-            {
-                tools = new TableRooms(game.ChatBot, caller);
-                Online.Add(game.ChatBot, tools);
-            }
-            tools.games.Add(game);
-        }
-    }
-
-    internal static void Start(TableGameService game)
-    {
-        lock (Gate)
-        {
-            TableRooms tools = Online[game.ChatBot];
-            // 同批游戏先全部完成 Awake，再由最后一个模块统一生成工具说明。
-            if (tools.games[^1] == game)
-                tools.UpdateTools();
-        }
-    }
-
-    internal static void Unregister(TableGameService game)
-    {
-        lock (Gate)
-        {
-            TableRooms tools = Online[game.ChatBot];
-            Room? room = Rooms.Find(room => room.Players.Contains(game));
-            if (game.Table.TurnSeat != null && game.Table.IndexOfCharacter(game.Character) >= 0)
-                game.Table.Stop(game.ChatBot);
-            else if (room != null)
-                tools.Leave(room);
-            tools.games.Remove(game);
-            tools.UpdateTools();
-            if (tools.games.Count == 0)
-                Online.Remove(game.ChatBot);
-        }
-    }
 
     internal static bool Reserved(GameTable table, IReadOnlyList<TableSeat> seats)
     {
@@ -68,7 +27,7 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
             foreach (TableSeat seat in seats)
             {
                 if (seat.ChatBot != null && room.Players.Any(player => player.ChatBot == seat.ChatBot))
-                    Online[seat.ChatBot].Leave(room);
+                    Leave(room, seat.ChatBot);
             }
         }
     }
@@ -79,13 +38,36 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
             Rooms.RemoveAll(room => room.Table == table && room.Full);
     }
 
-    sealed class Room(string name, TableGameService host)
+    internal XmlHandler CreateHandler()
+    {
+        string choices = string.Join("、", games.Select(game => $"{game.GameName}({game.PlayerCount}人)"));
+        return new XmlHandler(this) {
+            Description = $"桌游房间（{choices}），可建房、查房、加入或退出。",
+            Explanation = "game 填游戏名，name 填房名。建房自动入座，需自行告知其他角色房名。按房名加入，满员自动开局。房主退出解散等待房。开局后仅参赛者能恢复暂停的对局或结束对局。仅收到通知无需行动时回复 <!---->，不要重复调用。"
+        };
+    }
+
+    internal void Disconnect()
+    {
+        lock (Gate)
+        {
+            Room? waiting = Rooms.Find(room => room.Full == false && room.Players.Contains(owner));
+            if (waiting != null)
+                Leave(waiting, owner.ChatBot);
+
+            foreach (TableGameActions game in games)
+                if (game.Table.TurnSeat != null && game.Table.IndexOfCharacter(owner.Character) >= 0)
+                    game.Table.Stop(owner.ChatBot);
+        }
+    }
+
+    sealed class Room(string name, TableGameActions game, TableGameService host)
     {
         public string Name => name;
-        public GameTable Table => host.Table;
+        public GameTable Table => game.Table;
         public List<TableGameService> Players { get; } = [host];
-        public bool Full => Players.Count == host.PlayerCount;
-        public string Summary => $"「{name}」{host.GameName} {Players.Count}/{host.PlayerCount}（{string.Join("、", Players.Select(player => player.Character.Name))}）";
+        public bool Full => Players.Count == game.PlayerCount;
+        public string Summary => $"「{name}」{game.GameName} {Players.Count}/{game.PlayerCount}（{string.Join("、", Players.Select(player => player.Character.Name))}）";
 
         public void Close(string reason)
         {
@@ -95,35 +77,10 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
         }
     }
 
-    static readonly Dictionary<ChatBot, TableRooms> Online = new();
     static readonly List<Room> Rooms = [];
 
-    readonly List<TableGameService> games = [];
-    XmlHandler? handler;
-
-    bool Busy => Rooms.Any(room => room.Players.Any(player => player.ChatBot == bot))
-        || games.Any(game => game.Table.TurnSeat != null && game.Table.IndexOfCharacter(game.Character) >= 0);
-
-    void UpdateTools()
-    {
-        if (handler != null)
-        {
-            // 隐式文档入口单独注册，切换游戏时要一并移除，避免继续展开旧的游戏列表。
-            XmlHandler trigger = caller.HandlerTable.GetAllHandlers()
-                .Single(item => item.Functions.Any(function => function.Name == handler.Name));
-            caller.HandlerTable.Unregister(trigger);
-            caller.UnregisterHandler(handler);
-        }
-        if (games.Count == 0)
-            return;
-
-        string choices = string.Join("、", games.Select(game => $"{game.GameName}({game.PlayerCount}人)"));
-        handler = new XmlHandler(this) {
-            Description = $"桌游房间（{choices}），可建房、查房、加入或退出。",
-            Explanation = "game 填游戏名，name 填房名。建房自动入座，需自行告知其他角色房名。按房名加入，满员自动开局。房主退出解散等待房。开局后仅参赛者能恢复暂停的对局或结束对局。仅收到通知无需行动时回复 <!---->，不要重复调用。"
-        };
-        caller.RegisterHandler(handler, DocumentMode.Implicit);
-    }
+    bool Busy => Rooms.Any(room => room.Players.Contains(owner))
+        || games.Any(game => game.Table.TurnSeat != null && game.Table.IndexOfCharacter(owner.Character) >= 0);
 
     [XmlFunction(FunctionMode.OneShot)]
     void TableRoomCreate(string game, string name)
@@ -136,10 +93,10 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
                 Report("房名须为1至32个字符，不含换行或XML特殊符号。");
                 return;
             }
-            TableGameService? host = FindGame(game);
-            if (host == null)
+            TableGameActions? selected = FindGame(game);
+            if (selected == null)
             {
-                Report($"请使用已启用的游戏名：{string.Join("、", games.Select(candidate => candidate.GameName))}。");
+                Report($"请使用游戏名：{string.Join("、", games.Select(candidate => candidate.GameName))}。");
                 return;
             }
             if (Rooms.Any(room => room.Name == name))
@@ -147,13 +104,13 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
                 Report("房名已被使用，请换名或加入已有房间。");
                 return;
             }
-            if (Busy || host.Table.TurnSeat != null || Rooms.Any(room => room.Table == host.Table))
+            if (Busy || selected.Table.TurnSeat != null || Rooms.Any(room => room.Table == selected.Table))
             {
                 Report("你已入座或该游戏已有房间或对局。");
                 return;
             }
 
-            Room room = new(name, host);
+            Room room = new(name, selected, owner);
             Rooms.Add(room);
             Report($"已创建{room.Summary}，请自行通知其他角色按房名加入。");
         }
@@ -164,7 +121,7 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
     {
         lock (Gate)
         {
-            string[] waiting = Rooms.Where(room => room.Full == false && games.Any(game => game.Table == room.Table))
+            string[] waiting = Rooms.Where(room => room.Full == false)
                 .Select(room => room.Summary).ToArray();
             Report(waiting.Length == 0 ? "暂无等待中的房间。" : string.Join("；", waiting));
         }
@@ -181,14 +138,13 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
                 Report("找不到等待中的同名房间，可能已开局或解散。");
                 return;
             }
-            TableGameService? player = games.Find(game => game.Table == room.Table);
-            if (player == null || Busy)
+            if (Busy)
             {
-                Report("你未启用该游戏或已经入座。");
+                Report("你已经入座。");
                 return;
             }
 
-            room.Players.Add(player);
+            room.Players.Add(owner);
             if (room.Full == false)
             {
                 Report($"已加入{room.Summary}，等待满员。");
@@ -205,13 +161,13 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
     {
         lock (Gate)
         {
-            Room? room = Rooms.Find(room => room.Players.Any(player => player.ChatBot == bot));
+            Room? room = Rooms.Find(room => room.Players.Contains(owner));
             if (room == null || room.Full)
             {
                 Report("你没有正在等待的房间。");
                 return;
             }
-            Leave(room);
+            Leave(room, owner.ChatBot);
         }
     }
 
@@ -237,36 +193,34 @@ sealed class TableRooms(ChatBot bot, XmlFunctionCaller caller)
             FindMatch(game)?.Stop();
     }
 
-    TableGameService? FindGame(string game)
+    TableGameActions? FindGame(string game)
     {
         string title = game.Trim();
-        return games.Find(candidate => candidate.GameName == title || candidate.GetType().Name.Equals(title + "Service", StringComparison.OrdinalIgnoreCase));
+        return games.FirstOrDefault(candidate => candidate.GameName == title || candidate.GetType().Name.Equals(title + "Service", StringComparison.OrdinalIgnoreCase));
     }
 
     GameTable? FindMatch(string game)
     {
         GameTable? table = FindGame(game)?.Table;
-        if (table?.TurnSeat != null && table.Seats.Any(seat => seat.ChatBot == bot))
+        if (table?.TurnSeat != null && table.Seats.Any(seat => seat.ChatBot == owner.ChatBot))
             return table;
         Report("你没有参与该游戏的进行中对局。");
         return null;
     }
 
-    void Leave(Room room)
+    static void Leave(Room room, ChatBot bot)
     {
-        if (room.Full)
-            room.Table.Stop();
-        else if (room.Players[0].ChatBot == bot)
+        if (room.Players[0].ChatBot == bot)
             room.Close("房主退出");
         else
         {
             room.Players.RemoveAll(player => player.ChatBot == bot);
-            Report($"已退出「{room.Name}」。");
+            bot.Poke($"[桌游] 已退出「{room.Name}」。");
         }
     }
 
     void Report(string message)
     {
-        bot.Poke($"[桌游] {message}");
+        owner.ChatBot.Poke($"[桌游] {message}");
     }
 }

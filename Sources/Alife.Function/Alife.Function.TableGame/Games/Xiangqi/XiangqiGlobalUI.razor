@@ -212,7 +212,7 @@
                         <p class="xq-setup-desc">选择红方和黑方的座位，开局随机决定先手。可以选你自己与一个角色对弈，也可以让两个角色自行对弈。</p>
                         @if (CandidateActivities.Count == 0)
                         {
-                            <div class="xq-empty">没有启用“中国象棋”功能的角色。请在角色的功能检视中为它启用该模块。</div>
+                            <div class="xq-empty">暂无可选角色。请在「角色设定」中勾选「桌游中心」，应用设定后激活角色。</div>
                         }
                         <div class="xq-setup-row">
                             <span class="xq-setup-label"><span class="xq-seat-dot red"></span>红方</span>
@@ -1529,7 +1529,7 @@
     bool IsMyTurn => HumanIndex >= 0 && table.TurnSeat == table.Seats[HumanIndex];
     bool CanStart => redKey != null && blackKey != null && redKey != blackKey;
     List<ChatActivity> CandidateActivities => ChatActivitySystem.GetAllChatActivities()
-        .Where(activity => activity.Container.Instances.OfType<XiangqiService>().Any())
+        .Where(TableGameService.IsEnabled)
         .ToList();
     string StatusText => table.Winner is { } winner
         ? $"{XiangqiTable.SideName(winner)}获胜"

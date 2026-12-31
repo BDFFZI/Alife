@@ -284,7 +284,7 @@
                     <p class="ddz-setup-desc">选择三位玩家。可以自己入场，也可以让三位角色自行对战。开局随机决定谁先叫地主。</p>
                     @if (CandidateActivities.Count < 2)
                     {
-                        <div class="ddz-empty">至少需要两位启用“斗地主”功能的角色，才能凑齐一桌。请在角色的功能检视中启用该模块。</div>
+                        <div class="ddz-empty">请在「角色设定」中为至少两位角色勾选「桌游中心」，应用设定后激活角色。</div>
                     }
                     <div class="ddz-setup-slots">
                         <div class="ddz-slot">
@@ -1922,7 +1922,7 @@
         && seatOneKey != seatTwoKey && seatOneKey != seatThreeKey && seatTwoKey != seatThreeKey;
     bool HumanWon => HumanIndex >= 0 && (table.WinnerIndex == table.LandlordIndex) == (HumanIndex == table.LandlordIndex);
     List<ChatActivity> CandidateActivities => ChatActivitySystem.GetAllChatActivities()
-        .Where(activity => activity.Container.Instances.OfType<DoudizhuService>().Any())
+        .Where(TableGameService.IsEnabled)
         .ToList();
     IEnumerable<int> OpponentIndices => Enumerable.Range(0, table.Seats.Count).Where(index => index != HumanIndex || HumanIndex < 0);
     string PhaseVerb => table.Phase == DoudizhuPhase.Bidding ? "叫牌中" : "思考中";
