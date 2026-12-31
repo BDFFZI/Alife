@@ -21,9 +21,16 @@
         @((MarkupString)ClientUpgrade.NewVersion.ReleaseNotes!.Replace("\n", "<br/>"))
         </Body>
         <Actions>
-            <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="@UpdateClient">
-                立即升级
-            </Button>
+            @if (ClientUpgrade.IsSelfUpdateDisabled)
+            {
+                <span class="alife-hint">请通过发行平台更新客户端。</span>
+            }
+            else
+            {
+                <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="@UpdateClient">
+                    立即升级
+                </Button>
+            }
             <Button Size="@ButtonSize.Small" OnClick="@(() => showAppUpdate = false)">
                 下次再说
             </Button>
@@ -67,7 +74,8 @@ else if (showPluginUpgrade)
     protected override void OnInitialized()
     {
         CheckClientUpgrade();
-        CheckPluginUpdates();
+        if (!showAppUpdate)
+            CheckPluginUpdates();
 
         void CheckClientUpgrade()
         {

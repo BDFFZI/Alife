@@ -11,6 +11,12 @@ public static class ClientUpgrade
 {
     public const string ReleasesApiUrl = "https://api.github.com/repos/BDFFZI/Alife/releases";
     public const string ReleasesDownloadUrl = "https://github.com/BDFFZI/Alife/releases/download";
+    public static bool IsSelfUpdateDisabled { get; } =
+#if DISABLE_CLIENT_UPGRADE
+        true;
+#else
+        false;
+#endif
     public static string CurrentVersion => AlifeContext.AppVersion;
     public static UpdateInfo? NewVersion { get; private set; }
 

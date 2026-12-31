@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 .SYNOPSIS
     Builds the Alife Client for Android and emits an APK.
@@ -25,7 +25,8 @@ param(
     # Android 打包需要 JDK 与 NDK clang（编 sdk-launcher），默认读环境变量，可显式覆盖。
     [string]$JavaSdkDirectory = $env:JAVA_HOME,
 
-    [string]$AlifeAndroidClang = $env:ALIFE_ANDROID_CLANG
+    [string]$AlifeAndroidClang = $env:ALIFE_ANDROID_CLANG,
+    [switch]$ExternalDistribution
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,8 +44,14 @@ if (-not $OutputDir) {
 }
 
 $OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
-$ApkDest = Join-Path $OutputDir "Alife.Client.Android.apk"
+$ApkDest = Join-Path $OutputDir $(if ($ExternalDistribution) { "Alife.Client.Android.External.apk" } else { "Alife.Client.Android.apk" })
 $LegacyTarget = Join-Path $OutputDir "Alife.Client.Android"
+$SigningDirectory = Join-Path $env:LOCALAPPDATA "Alife\Signing"
+$SigningKeyStore = Join-Path $SigningDirectory "alife-release.p12"
+$SigningPasswordFile = Join-Path $SigningDirectory "password.dpapi"
+if (!(Test-Path -LiteralPath $SigningKeyStore -PathType Leaf) -or !(Test-Path -LiteralPath $SigningPasswordFile -PathType Leaf)) {
+    throw "Alife 所有者的本地正式签名密钥未配置。拒绝使用调试证书发布。"
+}
 
 function Invoke-DotnetPublish {
     param(
@@ -91,13 +98,25 @@ Write-Host ""
 Write-Host "[2/2] Publishing Alife for Android..." -ForegroundColor Yellow
 
 $PublishArguments = @("-c", "Release", "--nologo", "--verbosity", "minimal")
+if ($ExternalDistribution) { $PublishArguments += "-p:DisableClientUpgrade=true" }
 if ($JavaSdkDirectory) {
     $PublishArguments += @("-p:JavaSdkDirectory=$JavaSdkDirectory")
 }
 if ($AlifeAndroidClang) {
     $PublishArguments += @("-p:AlifeAndroidClang=$AlifeAndroidClang")
 }
-Invoke-DotnetPublish -Project $ClientProject -Arguments $PublishArguments
+$PublishArguments += @("-p:AndroidKeyStore=true", "-p:AndroidSigningKeyStore=$SigningKeyStore", "-p:AndroidSigningKeyAlias=alife-release",
+    "-p:AndroidSigningStorePass=env:ALIFE_ANDROID_SIGNING_PASSWORD", "-p:AndroidSigningKeyPass=env:ALIFE_ANDROID_SIGNING_PASSWORD")
+$previousSigningPassword = $env:ALIFE_ANDROID_SIGNING_PASSWORD
+$signingPassword = ConvertTo-SecureString ((Get-Content -LiteralPath $SigningPasswordFile -Raw).Trim())
+try {
+    $env:ALIFE_ANDROID_SIGNING_PASSWORD = [Net.NetworkCredential]::new("", $signingPassword).Password
+    Invoke-DotnetPublish -Project $ClientProject -Arguments $PublishArguments
+}
+finally {
+    $env:ALIFE_ANDROID_SIGNING_PASSWORD = $previousSigningPassword
+    $signingPassword.Dispose()
+}
 
 # 输出目录由根 Directory.Build.props 统一到 Outputs/Alife.Client.Android 下
 $apk1 = "$Root\Outputs\Alife.Client.Android\Release\net10.0-android\android-arm64\com.alife.client-Signed.apk"

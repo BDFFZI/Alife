@@ -105,42 +105,45 @@
                     <span class="alife-hint">修改后，请同步更新外部程序的连接端口。</span>
                 </div>
             </section>
-            <section class="alife-panel">
-                <h3><Icon Type="@IconType.Outline.InfoCircle"/> 版本信息</h3>
-                <Descriptions Column="1" Size="@DescriptionsSize.Small" Bordered>
-                    <DescriptionsItem Title="当前版本">
-                        <Text Code Style="font-size: 12px;">v@(ClientUpgrade.CurrentVersion)</Text>
-                    </DescriptionsItem>
-                    @if (ClientUpgrade.NewVersion != null)
-                    {
-                        <DescriptionsItem Title="最新版本">
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <Text Code Style="font-size: 12px; color: var(--alife-success);">v@(ClientUpgrade.NewVersion.Version)</Text>
-                                @if (isUpgradeDownloading)
-                                {
-                                    <Progress Percent="@upgradeDownloadProgress" Status="ProgressStatus.Active"
-                                              Style="flex: 1;"></Progress>
-                                }
-                                else
-                                {
-                                    <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="@StartClientUpdate">立即升级
-                                    </Button>
-                                }
-                            </div>
+            @if (!ClientUpgrade.IsSelfUpdateDisabled)
+            {
+                <section class="alife-panel">
+                    <h3><Icon Type="@IconType.Outline.InfoCircle"/> 版本信息</h3>
+                    <Descriptions Column="1" Size="@DescriptionsSize.Small" Bordered>
+                        <DescriptionsItem Title="当前版本">
+                            <Text Code Style="font-size: 12px;">v@(ClientUpgrade.CurrentVersion)</Text>
                         </DescriptionsItem>
-                    }
-                </Descriptions>
-                <div style="margin-top: 8px;">
-                    @if (isUpgradeChecking)
-                    {
-                        <span class="alife-hint">正在检查更新...</span>
-                    }
-                    else if (ClientUpgrade.NewVersion == null)
-                    {
-                        <Button Size="@ButtonSize.Small" OnClick="@CheckClientUpdate">检查更新</Button>
-                    }
-                </div>
-            </section>
+                        @if (ClientUpgrade.NewVersion != null)
+                        {
+                            <DescriptionsItem Title="最新版本">
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <Text Code Style="font-size: 12px; color: var(--alife-success);">v@(ClientUpgrade.NewVersion.Version)</Text>
+                                    @if (isUpgradeDownloading)
+                                    {
+                                        <Progress Percent="@upgradeDownloadProgress" Status="ProgressStatus.Active"
+                                                  Style="flex: 1;"></Progress>
+                                    }
+                                    else
+                                    {
+                                        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Small" OnClick="@StartClientUpdate">立即升级
+                                        </Button>
+                                    }
+                                </div>
+                            </DescriptionsItem>
+                        }
+                    </Descriptions>
+                    <div style="margin-top: 8px;">
+                        @if (isUpgradeChecking)
+                        {
+                            <span class="alife-hint">正在检查更新...</span>
+                        }
+                        else if (ClientUpgrade.NewVersion == null)
+                        {
+                            <Button Size="@ButtonSize.Small" OnClick="@CheckClientUpdate">检查更新</Button>
+                        }
+                    </div>
+                </section>
+            }
             <MirrorSettingsUI/>
         </div>
     </div>

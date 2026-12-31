@@ -2,6 +2,7 @@
     <PropertyGroup>
         <ImplicitUsings>enable</ImplicitUsings>
         <RootNamespace>Alife.Client</RootNamespace>
+        <DefineConstants Condition="'$(DisableClientUpgrade)' == 'true'">$(DefineConstants);DISABLE_CLIENT_UPGRADE</DefineConstants>
         <!--不禁用的话会生成一段前缀导致资源路径不固定，进而导致引用项目无法导入静态资源-->
         <StaticWebAssetFingerprintingEnabled>false</StaticWebAssetFingerprintingEnabled>
     </PropertyGroup>
