@@ -113,9 +113,6 @@ public class XmlHandler
             throw new NotSupportedException("不支持的参数类型！");
         }
 
-        //函数参数缓冲区
-        object?[] parameterValuesBuffer = new object?[rawParameters.Length];
-
         Task Invoker(XmlContext context, CancellationToken cancellationToken)
         {
             //验证调用模式
@@ -131,6 +128,7 @@ public class XmlHandler
             }
 
             //填充函数参数
+            object?[] parameterValuesBuffer = new object?[rawParameters.Length];
             for (int index = 0; index < rawParameters.Length; index++)
             {
                 ParameterInfo parameterInfo = rawParameters[index];

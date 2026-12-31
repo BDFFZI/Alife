@@ -11,7 +11,8 @@ namespace Alife.Function.FunctionCaller;
 public class XmlStreamParser
 {
     public ImmutableList<string> TagStack => tagStack;
-    public ImmutableDictionary<string, string> TagParameters => parsedAttributes;
+    public ImmutableDictionary<string, string> TagParameters => parameterStack.Count == 0 ? emptyParameters : parameterStack[^1];
+    internal ImmutableDictionary<string, string> GetTagParameters(int index) => parameterStack[index];
     public Func<Task>? TagOpened { get; set; }
     public Func<Task>? TagClosed { get; set; }
     public Func<Task>? TagShotted { get; set; }
@@ -177,13 +178,12 @@ public class XmlStreamParser
         {
             if (TagClosed != null)
                 await TagClosed.Invoke();
-            tagStack = tagStack.RemoveAt(tagStack.Count - 1);
+            PopTag();
         }
 
         ClearAnnotation();
         ClearEscaping();
         ClearTag();
-        parsedAttributes = parsedAttributes.Clear();
     }
 
     public XmlStreamParser(IEnumerable<string>? plainAreas = null)
@@ -217,7 +217,9 @@ public class XmlStreamParser
     int tagMode;
 
     ImmutableList<string> tagStack = ImmutableList.Create<string>();
-    ImmutableDictionary<string, string> parsedAttributes = ImmutableDictionary.Create<string, string>(StringComparer.OrdinalIgnoreCase);
+    static readonly ImmutableDictionary<string, string> emptyParameters = ImmutableDictionary.Create<string, string>(StringComparer.OrdinalIgnoreCase);
+    readonly List<ImmutableDictionary<string, string>> parameterStack = new();
+    ImmutableDictionary<string, string> parsedAttributes = emptyParameters;
 
     async Task HandleContentChar(char ch)
     {
@@ -313,7 +315,7 @@ public class XmlStreamParser
             {
                 case 0:
                     contentBuffer.Clear();
-                    tagStack = tagStack.Add(currentTagName);
+                    PushTag(currentTagName);
                     if (TagOpened != null)
                         await TagOpened.Invoke();
                     break;
@@ -330,36 +332,45 @@ public class XmlStreamParser
                         Error?.Invoke(tagStack.Last(), new Exception($"检测到无效的孤儿开标签：{tagStack.Last()}"));
                         if (TagClosed != null)
                             await TagClosed.Invoke(); //因为入栈且调用过函数，所以要回调
-                        tagStack = tagStack.RemoveAt(tagStack.Count - 1);
+                        PopTag();
                     }
 
                     if (TagClosed != null)
                         await TagClosed.Invoke();
-                    tagStack = tagStack.RemoveAt(tagStack.Count - 1);
-                    parsedAttributes = parsedAttributes.SetItem(currentTagName, contentBuffer.ToString());
+                    PopTag();
+                    if (parameterStack.Count != 0)
+                        parameterStack[^1] = parameterStack[^1].SetItem(currentTagName, contentBuffer.ToString());
                     contentBuffer.Clear();
                     break;
                 case 2:
-                    tagStack = tagStack.Add(currentTagName);
+                    PushTag(currentTagName);
                     if (TagShotted != null)
                         await TagShotted.Invoke();
-                    tagStack = tagStack.RemoveAt(tagStack.Count - 1);
+                    PopTag();
                     break;
             }
         }
 
-        isTagParsing = false;
-        currentTagName = null;
-        currentTagAttributeName = null;
-        if (tagStack.Count == 0) //由于没有记录每层级下的参数信息，所以没法进行参数的按层推入推出，存在污染其他标签参数的问题
-            parsedAttributes = parsedAttributes.Clear();
-        tagMode = 0;
+        ClearTag();
+    }
+
+    void PushTag(string name)
+    {
+        parameterStack.Add(TagParameters.SetItems(parsedAttributes));
+        tagStack = tagStack.Add(name);
+    }
+
+    void PopTag()
+    {
+        tagStack = tagStack.RemoveAt(tagStack.Count - 1);
+        parameterStack.RemoveAt(parameterStack.Count - 1);
     }
 
     void ClearTag()
     {
         isTagParsing = false;
         tagBuffer.Clear();
+        parsedAttributes = emptyParameters;
         currentTagName = null;
         currentTagAttributeName = null;
         isValueParsing = false;
