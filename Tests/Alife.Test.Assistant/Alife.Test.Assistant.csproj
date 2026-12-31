@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+    <ItemGroup>
+        <None Include="../../README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" />
+        <PackageReference Include="Markdig" Version="1.8.0" />
+        <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.0" />
+        <PackageReference Include="NUnit" Version="4.3.2" />
+        <PackageReference Include="NUnit3TestAdapter" Version="5.0.0" />
+        <Compile Include="../../Sources/Alife.Function/Alife.Function.Assistant/*.cs" Link="%(Filename)%(Extension)" />
+        <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.Execution\Alife.Function.Execution.csproj" />
+        <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.Developer\Alife.Function.Developer.csproj" />
+        <ProjectReference Include="..\..\Sources\Alife.Function\Alife.Function.Memory\Alife.Function.Memory.csproj" />
+    </ItemGroup>
+</Project>

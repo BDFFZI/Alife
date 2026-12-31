@@ -40,13 +40,14 @@ public interface IAlifeClient
         "Alife.Function.Developer",
         "Alife.Function.Memory",
         "Alife.Function.MessageFilter",
+        "Alife.Function.Neighbor",
         "Alife.Function.SystemEvent",
         "Alife.Function.TimedTask",
-        "Alife.Function.VirtualWorld",
         //客户端
+        "Alife.Function.Assistant",
         "Alife.Function.CharacterPresets",
-        "Alife.Function.ChatWindow",
         "Alife.Function.ChatHistory",
+        "Alife.Function.ChatWindow",
         "Alife.Function.TokenStatistics",
         //功能接口
         "Alife.Function.FunctionCaller",
@@ -76,8 +77,11 @@ public interface IAlifeClient
     /// 获取按需安装的可选插件 Id 列表。
     /// </summary>
     IReadOnlyList<string> GetOptionalPluginIds() => [
+        "Alife.Function.QChat",
         "Alife.Function.GameCompanion",
-        "Alife.Function.TableGame"
+        "Alife.Function.McAgent",
+        "Alife.Function.TableGame",
+        "Alife.Function.VirtualWorld",
     ];
 
     #endregion

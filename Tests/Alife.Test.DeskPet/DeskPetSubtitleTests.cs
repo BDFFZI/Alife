@@ -216,6 +216,7 @@ public class DeskPetSubtitleTests
             lock (gate) subtitles.Add(subtitle);
             return Task.CompletedTask;
         }
+        public Task SetVisibleAsync(bool visible) => Task.CompletedTask;
         public Task ShowUsing(bool isUsing) => Task.CompletedTask;
         public Task ShowExpression(string? expression) => Task.CompletedTask;
         public Task ShowMotion(string? motion) => Task.CompletedTask;

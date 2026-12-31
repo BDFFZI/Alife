@@ -1,0 +1,438 @@
+@namespace Alife.Function.TableGame.BluffDice
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using Microsoft.AspNetCore.Components.Web
+
+@{
+    TableSeat? turn = Table.TurnSeat;
+    bool finished = Table.Result.Length > 0;
+    bool canAct = turn?.IsHuman == true && Table.IsPaused == false;
+    int viewerIndex = Array.IndexOf(players, viewer);
+    BluffDiceTable.Bid? last = Table.LastBid;
+}
+<div class="bd-board" data-finished="@(finished ? "true" : "false")" data-bid="@last?.Face">
+    <div class="bd-layout">
+        <div class="bd-felt">
+            <div class="bd-call" aria-live="polite" @key="last">
+                @if (last != null)
+                {
+                    <span>上家</span><b title="@last.Player">@last.Player</b>
+                    <strong>@last.Count 个 @last.Face 点</strong>
+                }
+                else if (turn != null)
+                {
+                    <b>@turn.Name</b><span>先叫</span>
+                }
+            </div>
+            <div class="bd-cups">
+                @for (int i = 0; i < players.Length; i++)
+                {
+                    TableSeat player = players[i];
+                    <div class="bd-seat @(player == turn ? "bd-current" : "")" data-seat="@i">
+                        <div class="bd-stand">
+                            <div class="bd-cup @(finished ? "bd-lift" : "bd-shake")" aria-hidden="true">@(new string('Ⅰ', i + 1))</div>
+                            @if (finished)
+                            {
+                                <div class="bd-open">
+                                    @foreach (int face in Table.VisibleDice(i, null))
+                                    {
+                                        <span class="@(face == last!.Face ? "bd-hit" : "")">@Die(face)</span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <b title="@player.Name"><span>@player.Name</span></b>
+                    </div>
+                }
+            </div>
+            @if (finished == false && viewerIndex >= 0)
+            {
+                <div class="bd-hand" data-seat="@viewerIndex">
+                    <b>@viewer!.Name 的骰子</b>
+                    @foreach (int face in Table.VisibleDice(viewerIndex, viewer))
+                    {
+                        @Die(face)
+                    }
+                </div>
+            }
+        </div>
+        @if (last != null)
+        {
+            <div class="bd-history">
+                <b>叫点记录</b>
+                <div tabindex="0">
+                    @foreach (BluffDiceTable.Bid bid in Table.History.Reverse())
+                    {
+                        <span title="@bid"><b>@bid.Player</b>@bid.Count 个 @bid.Face 点</span>
+                    }
+                </div>
+            </div>
+        }
+        @if (canAct)
+        {
+            <div class="bd-actions">
+                @if (viewer != turn)
+                {
+                    <button class="bd-primary bd-pass" @onclick="() => viewer = turn">@($"交给 {turn!.Name} · 点击看骰")</button>
+                }
+                else
+                {
+                    @if (Table.MinimumBid.Count <= 15)
+                    {
+                        <div class="bd-picker">
+                            <button aria-label="减少个数" disabled="@(count == Table.MinimumBid.Count)" @onclick="() => SetCount(count - 1)">−</button>
+                            <b>@count 个</b>
+                            <button aria-label="增加个数" disabled="@(count == 15)" @onclick="() => SetCount(count + 1)">+</button>
+                            <div class="bd-faces">
+                                @for (int i = 1; i <= 6; i++)
+                                {
+                                    int face = i;
+                                    <button data-face="@face" aria-label="@($"{face} 点")" aria-pressed="@(face == selectedFace ? "true" : "false")"
+                                            disabled="@(face < MinimumFace)" @onclick="() => selectedFace = face">@Die(face)</button>
+                                }
+                            </div>
+                        </div>
+                        <button class="bd-primary" @onclick="() => Table.Raise(viewerIndex, count, selectedFace)">叫 @count 个 @selectedFace 点</button>
+                    }
+                    @if (last != null)
+                    {
+                        <button class="bd-challenge" @onclick="() => Table.Challenge(viewerIndex)">质疑开骰</button>
+                    }
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<style>
+    .bd-board {
+        --bd-ink: var(--alife-warning-badge-text);
+        --bd-amber: var(--alife-warning-badge);
+        --bd-ruby: color-mix(in srgb, var(--alife-error) 62%, var(--bd-ink));
+        --bd-gilt: linear-gradient(114deg, var(--alife-warning), var(--tg-gold) 17%, var(--tg-glint) 34%, var(--bd-amber) 66%, var(--tg-gold) 88%, var(--alife-warning));
+        --bd-glaze: linear-gradient(to bottom, var(--tg-edge), transparent 50%, var(--tg-shadow)), var(--tg-night);
+        position: absolute; inset: 64px 0 12px; container-type: size; pointer-events: none;
+        text-align: center; color: var(--tg-ivory);
+    }
+    .bd-board * { box-sizing: border-box; }
+    .tg-rendered .bd-cups, .tg-rendered .bd-hand { display: none; }
+    .bd-actions button, .bd-history > div { pointer-events: auto; }
+    .tg-rendered .bd-layout { grid-template-rows: max-content 1fr auto auto auto; row-gap: 6px; }
+    .tg-rendered .bd-actions, .tg-rendered .bd-history { max-width: calc(100% - 108px); }
+    .tg-rendered .bd-call { font-size: clamp(13px, 2.5cqh, 27px); }
+    .bd-board .bd-pass { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @@media (max-width: 740px) and (orientation: portrait) {
+        .bd-board { inset: 90px 0 8px; }
+    }
+    @@media (max-height: 580px) and (orientation: landscape) {
+        .bd-board { inset: 45px 0 6px; }
+    }
+    @@media (max-width: 740px), (max-height: 580px) {
+        .tg-rendered .bd-actions, .tg-rendered .bd-history { max-width: calc(100% - 56px); margin-right: 36px; }
+    }
+    .bd-layout {
+        --cup: min(27cqw, 39cqh);
+        --gap: clamp(6px, 1.1cqw, 22px);
+        position: relative; height: 100%; display: grid; justify-items: center; align-items: center;
+        grid-template: 14% minmax(0,1fr) 16% max(26px,7%) max(54px,13%) / minmax(0,1fr);
+    }
+    .bd-felt { display: contents; }
+    .bd-call, .bd-hand, .bd-actions, .bd-picker, .bd-faces, .bd-history, .bd-history > div, .bd-history span {
+        display: flex; align-items: center; justify-content: center; gap: var(--gap);
+    }
+    .bd-call {
+        grid-row: 1; max-width: 97%; position: relative; white-space: nowrap; padding: .3em 2em;
+        color: var(--tg-glint); text-shadow: 0 2px 4px var(--tg-night);
+        font: bold clamp(16px, 3.3cqh, 44px)/1.35 var(--tg-title);
+        background: linear-gradient(90deg, transparent, var(--tg-pane) 14% 86%, transparent);
+        border-block: 2px solid; border-image: linear-gradient(90deg,transparent,var(--tg-gold),transparent) 1;
+        animation: bd-bid .36s ease-out;
+    }
+    .bd-call::before, .bd-call::after {
+        content: ""; position: absolute; width: .6em; height: .6em; transform: rotate(45deg);
+        background: var(--bd-gilt); box-shadow: 0 0 12px var(--tg-edge);
+    }
+    .bd-call::before { left: .55em; }
+    .bd-call::after { right: .55em; }
+    .bd-call strong { color: var(--tg-gold); font-size: 1.45em; }
+    .bd-felt b, .bd-seat b span, .bd-history span b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .bd-cups {
+        grid-row: 2; width: min(96%, 178cqh); height: 100%; display: grid; align-items: center;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .bd-seat {
+        --lag: 0s; color: color-mix(in srgb, var(--alife-history-user) 40%, var(--tg-night));
+        position: relative; display: grid; justify-items: center; grid-template-columns: minmax(0, 1fr);
+    }
+    .bd-seat:nth-child(2) {
+        --lag: .09s; color: var(--bd-ruby); top: 3%;
+    }
+    .bd-seat:nth-child(3) {
+        --lag: .18s; color: color-mix(in srgb, var(--alife-history-assistant) 44%, var(--tg-night));
+    }
+    .bd-stand { position: relative; width: var(--cup); aspect-ratio: 300/320; }
+    .bd-seat:nth-child(2) .bd-stand { width: calc(var(--cup) * 1.04); }
+    .bd-stand::before, .bd-stand::after {
+        content: ""; position: absolute; inset: 65% -17% -5%; border-radius: 50%; pointer-events: none;
+    }
+    .bd-stand::before {
+        background: radial-gradient(ellipse, var(--tg-night) 12%, var(--tg-shadow) 44%, transparent 71%);
+        transform: translate(7%,3%) skewX(-21deg);
+    }
+    .bd-stand::after {
+        inset: 71% -6% -3%; background: radial-gradient(ellipse, var(--tg-night) 40%, transparent 69%);
+    }
+    .bd-current .bd-stand::before {
+        background: radial-gradient(ellipse, var(--tg-night) 40%, var(--bd-amber) 53%, var(--tg-glint) 54%, var(--bd-amber) 55%, var(--tg-edge) 59%, transparent 71%);
+        transform: none; animation: bd-breathe 2.8s ease infinite alternate;
+    }
+    .bd-current::before {
+        content: ""; position: absolute; inset: -42% 0 9%; pointer-events: none; opacity: .86;
+        background: conic-gradient(from 160deg at 50% 0, transparent, var(--tg-edge) 18deg, transparent 40deg);
+        mask-image: linear-gradient(transparent, var(--tg-gold) 80%, transparent);
+    }
+    .bd-cup {
+        position: relative; z-index: 1; width: 100%; height: 100%; display: grid; place-items: center;
+        background: linear-gradient(90deg, var(--tg-night), currentColor 34%, var(--tg-night)),
+                    var(--bd-gilt);
+        border-block: .21em solid var(--tg-gold); border-radius: 27% 27% 36% 36% / 9%;
+        clip-path: polygon(17% 0,83% 0,100% 100%,0 100%);
+        font: bold calc(var(--cup) * .22) var(--tg-title); text-shadow: 0 1px var(--tg-night);
+        -webkit-text-stroke: 1px var(--tg-gold);
+        transform-origin: 50% 84%; backface-visibility: hidden;
+    }
+    .bd-shake { animation: bd-rock .92s var(--lag) cubic-bezier(.36,.03,.61,.95); }
+    .bd-lift { animation: bd-lift .74s var(--lag) ease-in-out both; }
+    .bd-seat b {
+        display: flex; align-items: center; justify-content: center; gap: .55em;
+        font: bold clamp(13px, 2.6cqh, 34px)/1.4 var(--tg-title); letter-spacing: .05em;
+        max-width: 94%; padding: .12em .9em; margin-top: .15em; color: var(--tg-glint);
+        background: var(--bd-glaze); border: 1px solid var(--tg-edge); border-radius: 4px;
+        box-shadow: inset 0 0 0 2px var(--tg-night), 0 3px 5px var(--tg-shadow); text-shadow: 0 1px 3px var(--tg-night);
+    }
+    .bd-seat b::before, .bd-seat b::after {
+        content: ""; flex: none; width: .34em; height: .34em; background: var(--bd-gilt); border-radius: 50%;
+    }
+    .bd-current b { background: var(--bd-gilt); color: var(--bd-ink); text-shadow: none; border-color: var(--tg-glint); }
+    .bd-current b::before, .bd-current b::after { background: var(--bd-ink); }
+    .bd-hand {
+        grid-row: 3; flex-direction: row; max-width: 98%; --die: min(8cqh, 7.6cqw);
+        gap: calc(.63 * var(--die)); position: relative;
+    }
+    .bd-hand b {
+        max-width: 25cqw; color: var(--tg-glint);
+        font-size: clamp(12px, 1.9cqh, 24px); text-shadow: 0 2px 3px var(--tg-night);
+    }
+    .bd-open {
+        --die: calc(var(--cup) * .23);
+        position: absolute; inset: 0; display: flex; gap: 8%; flex-wrap: wrap;
+        align-content: center; justify-content: center; z-index: 1;
+        animation: bd-deal .52s calc(.22s + var(--lag)) backwards;
+    }
+    .bd-cups:has(.bd-open) { top: 9cqh; position: relative; }
+    .bd-seat:has(.bd-open) .bd-stand::before {
+        inset: 4% -7% 5%; background: radial-gradient(ellipse, var(--bd-ruby), var(--tg-night));
+        transform: none; border: 2px solid var(--tg-gold);
+        box-shadow: inset 0 0 0 4px var(--tg-night), inset 0 0 0 5px var(--tg-edge), 0 6px 0 var(--bd-ink), 0 12px 18px var(--tg-shadow);
+        animation: bd-deal .45s var(--lag) backwards;
+    }
+    .bd-seat:has(.bd-open) .bd-stand::after { display: none; }
+    .bd-hit .bd-die { box-shadow: 0 0 .4em .19em var(--bd-amber); border-radius: 16%; }
+    .bd-hit .bd-plane:first-child { outline: .055em solid var(--bd-amber); }
+    .bd-die {
+        display: inline-block; flex: none; width: 1em; height: 1em; position: relative;
+        vertical-align: middle; font-size: var(--die); perspective: 6em;
+    }
+    .bd-cube {
+        display: block; width: 100%; height: 100%; transform-style: preserve-3d;
+        transform: rotateZ(var(--tilt, 0deg)) rotateX(-16deg) rotateY(-16deg) scale3d(.87,.87,.87);
+    }
+    .bd-hand .bd-die::before, .bd-open .bd-die::before {
+        content: ""; position: absolute; inset: 62% -20% -22% -10%; background: radial-gradient(ellipse, var(--tg-night) 20%, transparent 70%);
+    }
+    .bd-hand .bd-die:nth-child(2), .bd-open span:nth-child(2) > .bd-die { --tilt: -11deg; }
+    .bd-hand .bd-die:nth-child(3), .bd-open span:nth-child(3) > .bd-die { --tilt: 8deg; }
+    .bd-hand .bd-die:nth-child(5), .bd-open span:nth-child(5) > .bd-die { --tilt: -6deg; }
+    .bd-hand .bd-die:nth-child(6) { --tilt: 12deg; }
+    .bd-hand .bd-cube { animation: bd-roll .64s ease-out backwards; }
+    .bd-hand .bd-die:nth-child(odd) .bd-cube { animation-delay: .09s; }
+    .bd-plane {
+        position: absolute; inset: 0; display: grid; grid-template: repeat(3,1fr) / repeat(3,1fr);
+        place-items: center; padding: .09em; border-radius: 16%; backface-visibility: hidden;
+        color: var(--tg-night); background: linear-gradient(145deg, var(--tg-ivory) 12%, var(--tg-glint));
+        box-shadow: inset .035em .04em .04em var(--tg-ivory), inset -.04em -.045em .08em var(--tg-edge);
+    }
+    .bd-plane:first-child { transform: translateZ(.475em); }
+    .bd-plane:nth-child(2) { transform: rotateX(90deg) translateZ(.475em); background: var(--tg-ivory); }
+    .bd-plane:nth-child(3) { transform: rotateY(90deg) translateZ(.475em); background: var(--tg-gold); }
+    .bd-plane:nth-child(4) { transform: rotateY(180deg) translateZ(.475em); }
+    .bd-plane:nth-child(5) { transform: rotateX(-90deg) translateZ(.475em); }
+    .bd-plane:nth-child(6) { transform: rotateY(-90deg) translateZ(.475em); }
+    .bd-plane i { width: 74%; height: 74%; border-radius: 50%; background: currentColor; box-shadow: inset 0 .04em .05em var(--tg-shadow), 0 .02em var(--tg-ivory); }
+    .bd-pips-1 i, .bd-pips-4 i { color: var(--bd-ruby); }
+    .bd-pips-1 i { width: 144%; height: 144%; }
+    .bd-history {
+        grid-row: 4; max-width: 94%; min-width: 0; font-size: clamp(12px, 2cqh, 22px);
+        padding: 0 .8em; color: var(--tg-glint); text-shadow: 0 2px 3px var(--tg-night);
+        background: linear-gradient(90deg, transparent, var(--tg-shadow) 20% 80%, transparent);
+    }
+    .bd-history > b, .bd-history span { flex: none; white-space: nowrap; }
+    .bd-history > div { justify-content: start; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--tg-edge) transparent; }
+    .bd-history span { gap: .4em; border-left: 1px solid var(--tg-edge); padding-left: .7em; }
+    .bd-history span b { max-width: 8em; }
+    .bd-history span:first-child { color: var(--tg-gold); font-weight: 600; }
+    .bd-actions {
+        grid-row: 5; width: min(100%, 146cqh); font-size: clamp(14px, 2.45cqh, 28px);
+        padding: .5em 1em; background: linear-gradient(90deg, transparent, var(--tg-pane) 12% 88%, transparent);
+        border-block: 1px solid; border-image: linear-gradient(90deg, transparent, var(--tg-gold), transparent) 1;
+    }
+    .bd-board button {
+        appearance: none; cursor: pointer; font: inherit; font-weight: 700; min-height: clamp(42px, 8cqh, 86px);
+        color: var(--tg-glint); padding: 0 .95em; background: var(--bd-glaze);
+        border: 1px solid var(--tg-edge); border-radius: .5em; touch-action: manipulation;
+        box-shadow: inset 0 0 0 2px var(--tg-shadow), 0 3px var(--tg-night), 0 5px 9px var(--tg-shadow);
+        transition: transform .16s, box-shadow .16s, border-color .16s; overflow-wrap: anywhere;
+    }
+    .bd-board button:disabled { opacity: .42; cursor: default; }
+    .bd-board button:enabled:hover, .bd-board button:focus-visible {
+        transform: translateY(-3px); border-color: var(--tg-gold); box-shadow: 0 0 14px var(--tg-edge);
+    }
+    .bd-board button:enabled:active { transform: translateY(2px) scale(.96); }
+    .bd-picker { gap: .4em; flex: 1; max-width: 36em; }
+    .bd-picker > button { padding: 0; width: 2.7em; }
+    .bd-picker b { width: 3em; white-space: nowrap; }
+    .bd-faces { flex: 1; gap: .32em; --die: min(4cqw, 5.4cqh); }
+    .bd-faces button { flex: 1; padding: 0; }
+    .bd-faces .bd-cube { transform: rotateX(-8deg) rotateY(-6deg) scale3d(.91,.91,.91); }
+    .bd-faces button[aria-pressed=true] {
+        background: var(--bd-ruby); border-color: var(--tg-glint);
+        box-shadow: inset 0 0 0 2px var(--bd-amber), 0 0 15px var(--tg-edge);
+    }
+    .bd-faces button[aria-pressed=true] .bd-cube { animation: bd-select .24s ease-out; }
+    .bd-board .bd-primary { background: var(--bd-gilt); color: var(--bd-ink); border-color: var(--tg-glint); min-width: 8em; }
+    .bd-board .bd-challenge {
+        background: linear-gradient(165deg, var(--alife-error), var(--bd-ruby) 53%, var(--tg-night) 150%);
+        color: var(--tg-ivory); border-color: var(--tg-gold); text-shadow: 0 1px 3px var(--tg-night);
+    }
+    @@container (max-aspect-ratio: 9/10) {
+        .bd-layout { --cup: min(39cqw, 21.5cqh); }
+        .bd-call { font-size: min(4.5cqw, 3.2cqh); }
+        .bd-cups { width: 98%; grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: 48% 52%; }
+        .bd-cups:has(.bd-open) { top: 5cqh; }
+        .bd-seat:nth-child(2) { grid-row: 2; grid-column: 1 / 3; top: 0; }
+        .bd-seat:nth-child(2) .bd-stand { width: calc(var(--cup) * 1.1); }
+        .bd-seat b { font-size: min(3.9cqw, 2.3cqh); }
+        .bd-hand { --die: min(12cqw,7.4cqh); gap: 6cqw; padding-top: 1.1em; }
+        .bd-hand b { position: absolute; max-width: 100%; top: -.45em; }
+    }
+    @@container ((max-width: 690px) or (max-aspect-ratio: 9/10)) and (min-height: 450px) {
+        .bd-layout { grid-template-rows: 11% minmax(0,1fr) 14% 6% max(98px,17%); }
+        .bd-actions { flex-wrap: wrap; padding: 4px 0; font-size: clamp(13px, 3.5cqw, 18px); }
+        .bd-actions > button { flex: 1; }
+        .bd-board button { min-height: clamp(40px, 6.6cqh, 54px); }
+        .bd-picker { flex: 1 0 100%; gap: 4px; }
+        .bd-picker > button { width: 9cqw; }
+        .bd-faces { --die: min(7.2cqw, 4.6cqh); gap: 3px; }
+    }
+    @@container (max-aspect-ratio: 9/10) and (max-height: 575px) {
+        .bd-layout { --cup: min(34cqw, 18.5cqh); }
+        .bd-hand { padding: 0; gap: 3cqw; --die: min(10cqw, 7cqh); }
+        .bd-hand b { position: static; max-width: 34cqw; }
+    }
+    @@container (max-height: 449px) {
+        .bd-layout { --cup: min(24cqw, 35cqh); grid-template-rows: 14% minmax(0,1fr) 16% 26px 48px; }
+        .bd-call { padding-block: 0; }
+        .bd-seat b { margin: 0; padding-block: 0; }
+        .bd-hand { --die: 10cqh; }
+        .bd-hand b { position: static; max-width: 30cqw; }
+        .bd-actions { width: min(100%, 810px); padding: 3px 0; }
+        .bd-board button { min-height: 38px; padding: 0 .45em; }
+        .bd-board .bd-primary { min-width: 0; }
+        .bd-faces { --die: min(4.8cqw, 26px); }
+        .bd-picker > button { padding: 0; width: 2.5em; }
+    }
+    @@keyframes bd-rock {
+        0%, 100% { transform: none; }
+        12%, 47% { transform: translate3d(-8%, -10%, 12px) rotate(-14deg); }
+        28%, 62% { transform: translate3d(9%, -13%, 6px) rotate(13deg); }
+        74% { transform: translateY(-7%) rotate(-5deg); }
+        88% { transform: scale(1.025,.95); }
+        94% { transform: translateY(-2%); }
+    }
+    @@keyframes bd-lift {
+        0% { transform: none; }
+        18% { transform: translateY(1%) rotate(-4deg); }
+        64% { opacity: 1; transform: translate3d(8%,-72%,50px) rotate(14deg); }
+        100% { opacity: 0; transform: translate3d(18%,-110%,65px) rotate(24deg); }
+    }
+    @@keyframes bd-roll {
+        from { transform: translate3d(-1em,-1.8em,-1em) rotateX(-235deg) rotateY(122deg) scale3d(.1,.1,.1); }
+        55% { transform: translateY(.06em) rotateX(-68deg) rotateY(26deg); }
+        76% { transform: translateY(-.28em) rotateX(-6deg) rotateY(-18deg); }
+    }
+    @@keyframes bd-breathe { from { opacity: .65; } to { opacity: 1; } }
+    @@keyframes bd-deal { from { opacity: 0; transform: translateY(22%) scale(.72); } }
+    @@keyframes bd-select { 50% { transform: translateY(-12%) rotateY(-35deg); } }
+    @@keyframes bd-bid { from { opacity: 0; transform: translateY(-16%) scale(.96); } }
+    @@media (prefers-reduced-motion: reduce) {
+        .bd-board * { animation: none; transition: none; }
+        .bd-lift { opacity: 0; }
+    }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public BluffDiceTable Table { get; set; } = null!;
+
+    static readonly int[][] Pips = [[], [5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]];
+
+    static readonly (int Top, int Right)[] Sides = [(0, 0), (2, 3), (3, 1), (1, 2), (1, 5), (3, 6), (2, 4)];
+
+    static RenderFragment Die(int face) => @<span class="bd-die" data-face="@face" role="img" aria-label="@($"{face} 点")">
+        <span class="bd-cube" aria-hidden="true">
+            @Plane(face)
+            @Plane(Sides[face].Top)
+            @Plane(Sides[face].Right)
+            @Plane(7 - face)
+            @Plane(7 - Sides[face].Top)
+            @Plane(7 - Sides[face].Right)
+        </span>
+    </span>;
+
+    static RenderFragment Plane(int face) => @<span class="bd-plane bd-pips-@face">
+        @foreach (int pip in Pips[face])
+        {
+            <i style="@($"grid-area:{(pip - 1) / 3 + 1}/{(pip - 1) % 3 + 1}")"></i>
+        }
+    </span>;
+
+    IReadOnlyList<TableSeat> seats = [];
+    TableSeat[] players = [];
+    TableSeat? viewer;
+    BluffDiceTable.Bid? previous;
+    int count = 1;
+    int selectedFace = 1;
+    int MinimumFace => count == Table.MinimumBid.Count ? Table.MinimumBid.Face : 1;
+
+    protected override void OnParametersSet()
+    {
+        if (seats == Table.Seats && previous == Table.LastBid)
+            return;
+        if (seats != Table.Seats)
+        {
+            seats = Table.Seats;
+            players = seats.ToArray();
+            viewer = players.Count(player => player.IsHuman) == 1 ? players.Single(player => player.IsHuman) : null;
+        }
+        else if (players.Count(player => player.IsHuman) > 1)
+            viewer = null;
+        previous = Table.LastBid;
+        (count, selectedFace) = Table.MinimumBid;
+    }
+
+    void SetCount(int value)
+    {
+        count = value;
+        selectedFace = Math.Max(selectedFace, MinimumFace);
+    }
+}

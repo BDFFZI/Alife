@@ -4,13 +4,13 @@
 @inject ModuleSystem ModuleSystem
 @inject CharacterSystem CharacterSystem
 
-<div class="step-content">
+<div class="step-content preset-download">
     <PluginOperationUI @ref="operation"/>
     <ErrorWindowUI @bind-Value="@cleanupException"/>
     <div class="step-icon" style="background:var(--alife-warning-bg);color:var(--alife-warning);">
         <Icon Type="@IconType.Outline.Appstore" Style="font-size:28px;"/>
     </div>
-    <h2 class="step-title">安装官方推荐插件</h2>
+    <h2 class="step-title">安装插件</h2>
     <p class="step-desc">选择伙伴需要的能力。之后也能在插件市场随时调整。</p>
 
     <Alert ShowIcon="true" Type="AlertType.Info" Class="step-alert"
@@ -78,38 +78,96 @@
     }
     else
     {
-        <div class="plugin-columns">
-            @foreach ((string title, string hint, List<PluginPackage> plugins) in PluginColumns)
-            {
-                <div class="plugin-column">
-                    <div class="plugin-column-title">
-                        <span>@title</span>
-                        <span class="plugin-column-hint">@hint</span>
-                    </div>
-                    <div class="plugin-checklist">
-                        @if (plugins.Count == 0)
+        int installedRecommended = recommendedPlugins.Count(plugin => PluginSystem.IsInstalled(plugin.Id));
+        List<PluginPackage> available = [];
+        List<PluginPackage> installedOrPending = [];
+        foreach (PluginPackage plugin in optionalPlugins)
+        {
+            if (PluginSystem.IsInstalled(plugin.Id) || selectedOptionalIds.Contains(plugin.Id))
+                installedOrPending.Add(plugin);
+            else
+                available.Add(plugin);
+        }
+
+        <div class="preset-recommended">
+            <label>
+                <input type="checkbox" @bind="includeRecommended"
+                       disabled="@(pageBusy || installedRecommended == recommendedPlugins.Count)"/>
+                <span>
+                    推荐插件
+                    <small>@(installedRecommended == 0 ? $"共 {recommendedPlugins.Count} 个" : $"已装 {installedRecommended} / {recommendedPlugins.Count}")</small>
+                    <span class="preset-summary">为你提供最基础的桌宠能力。</span>
+                </span>
+            </label>
+            <Button Type="@ButtonType.Link" Disabled="@(recommendedPlugins.Count == 0)"
+                    OnClick="@(() => showRecommended = true)">
+                查看详情 <Icon Type="@IconType.Outline.Right"/>
+            </Button>
+        </div>
+        <Modal @bind-Visible="showRecommended" Title="推荐插件" Footer="null" Centered="true"
+               Width="@("min(540px, 94vw)")">
+            <div class="preset-details">
+                @foreach (PluginPackage plugin in recommendedPlugins)
+                {
+                    <div>
+                        <strong>@plugin.Name</strong>
+                        @if (PluginSystem.IsInstalled(plugin.Id))
                         {
-                            <div class="plugin-empty">暂无可选插件</div>
+                            <span class="preset-installed">已装</span>
                         }
-                        @foreach (PluginPackage plugin in plugins)
-                        {
-                            <label class="plugin-check-item @(PluginSystem.IsInstalled(plugin.Id) ? "installed" : "")">
-                                <input type="checkbox" checked="@(selectedIds.Contains(plugin.Id))"
-                                       disabled="@(PluginSystem.IsInstalled(plugin.Id))"
-                                       @onchange="@((e) => ToggleSelect(plugin.Id, (bool)e.Value!))"/>
-                                <span class="pc-text">
-                                    <span class="pc-name" title="@plugin.Name">@plugin.Name</span>
-                                    <span class="pc-id" title="@plugin.Id">@plugin.Id</span>
-                                </span>
-                                @if (PluginSystem.IsInstalled(plugin.Id))
-                                {
-                                    <Tag Color="@("green")" Style="margin:0;flex-shrink:0;">已安装</Tag>
-                                }
-                            </label>
-                        }
+                        <small>@plugin.Id</small>
+                        @plugin.Description
                     </div>
+                }
+            </div>
+        </Modal>
+
+        <strong class="preset-optional">可选插件</strong>
+        <div class="preset-columns">
+            <Button Type="@ButtonType.Link" Class="preset-add-all" Disabled="@(pageBusy || available.Count == 0)"
+                    OnClick="@(() => selectedOptionalIds.UnionWith(available.Select(plugin => plugin.Id)))">
+                全部加入待装 <Icon Type="@IconType.Outline.DoubleRight"/>
+            </Button>
+            <section>
+                <header>未装 <span>@available.Count</span></header>
+                <div class="preset-list">
+                    @foreach (PluginPackage plugin in available)
+                    {
+                        <button @key="plugin.Id" type="button" disabled="@pageBusy"
+                                aria-label="@($"将{plugin.Name}加入待装")"
+                                @onclick="@(() => selectedOptionalIds.Add(plugin.Id))">
+                            <span class="preset-name">@plugin.Name <Icon Type="@IconType.Outline.ArrowRight"/></span>
+                            <span class="preset-description" title="@plugin.Description">@plugin.Description</span>
+                        </button>
+                    }
+                    @if (available.Count == 0)
+                    {
+                        <div class="preset-empty">@(optionalPlugins.Count == 0 ? "暂无可选插件" : "已全部加入")</div>
+                    }
                 </div>
-            }
+            </section>
+            <section>
+                <header>已装或待装 <span>@installedOrPending.Count</span></header>
+                <div class="preset-list preset-chosen">
+                    @foreach (PluginPackage plugin in installedOrPending)
+                    {
+                        bool installed = PluginSystem.IsInstalled(plugin.Id);
+                        <button @key="plugin.Id" type="button" disabled="@(pageBusy || installed)"
+                                aria-label="@(installed ? $"{plugin.Name}已装" : $"取消待装{plugin.Name}")"
+                                @onclick="@(() => selectedOptionalIds.Remove(plugin.Id))">
+                            <span class="preset-name">
+                                <Icon Type="@(installed ? IconType.Outline.Check : IconType.Outline.ArrowLeft)"/>
+                                @plugin.Name
+                            </span>
+                            <span class="@(installed ? "preset-installed" : "preset-pending")">@(installed ? "已装" : "待装")</span>
+                        </button>
+                    }
+                    @if (installedOrPending.Count == 0)
+                    {
+                        <div class="preset-empty">@(optionalPlugins.Count == 0 ? "暂无插件" : "点击左侧插件加入待装")</div>
+                    }
+                </div>
+            </section>
         </div>
     }
 
@@ -125,7 +183,7 @@
                     跳过
                 </Button>
                 <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" OnClick="@OnInstall"
-                        Loading="@(busy)" Disabled="@(selectedIds.Count == 0 || cleanupBusy)">
+                        Disabled="@(pageBusy || PendingPlugins.Any() == false)">
                     一键安装
                     <Icon Type="@IconType.Outline.ArrowRight"/>
                 </Button>
@@ -153,7 +211,9 @@
 
     readonly List<PluginPackage> recommendedPlugins = new();
     readonly List<PluginPackage> optionalPlugins = new();
-    readonly HashSet<string> selectedIds = new();
+    readonly HashSet<string> selectedOptionalIds = [];
+    bool includeRecommended = true;
+    bool showRecommended;
     readonly List<CleanupPlugin> cleanupPlugins = new();
     readonly HashSet<string> cleanupSelection = new(StringComparer.OrdinalIgnoreCase);
     PluginOperationUI operation = null!;
@@ -171,11 +231,9 @@
     (string Step, float? Fraction) CleanupProgress =>
         (cleanupMessage, cleanupTotal > 0 ? (float)cleanupCompleted / cleanupTotal : null);
 
-    (string Title, string Hint, List<PluginPackage> Plugins)[] PluginColumns =>
-    [
-        ("推荐插件", "建议全部安装", recommendedPlugins),
-        ("可选插件", "按需勾选", optionalPlugins),
-    ];
+    IEnumerable<PluginPackage> PendingPlugins => (includeRecommended ? recommendedPlugins : [])
+        .Concat(optionalPlugins.Where(plugin => selectedOptionalIds.Contains(plugin.Id)))
+        .Where(plugin => PluginSystem.IsInstalled(plugin.Id) == false);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -187,18 +245,16 @@
 
             LoadCleanupPlugins();
             IReadOnlyDictionary<string, PluginPackage> allPlugins = PluginSystem.GetAllOnlinePlugins();
-            AddPlugins(AlifeClient.GetRecommendedPluginIds(), recommendedPlugins, true);
-            AddPlugins(AlifeClient.GetOptionalPluginIds(), optionalPlugins, false);
+            AddPlugins(AlifeClient.GetRecommendedPluginIds(), recommendedPlugins);
+            AddPlugins(AlifeClient.GetOptionalPluginIds(), optionalPlugins);
 
-            void AddPlugins(IReadOnlyList<string> ids, List<PluginPackage> target, bool isSelectedByDefault)
+            void AddPlugins(IReadOnlyList<string> ids, List<PluginPackage> target)
             {
                 foreach (string id in ids)
                 {
                     if (allPlugins.TryGetValue(id, out PluginPackage? plugin) == false)
                         continue;
                     target.Add(plugin);
-                    if (isSelectedByDefault && PluginSystem.IsInstalled(id) == false)
-                        selectedIds.Add(id);
                 }
             }
         }
@@ -316,16 +372,9 @@
         }
     }
 
-    void ToggleSelect(string id, bool selected)
-    {
-        if (selected) selectedIds.Add(id);
-        else selectedIds.Remove(id);
-    }
-
     async Task OnInstall()
     {
-        installedCount = await operation.InstallLatestAsync(recommendedPlugins.Concat(optionalPlugins)
-            .Where(plugin => selectedIds.Contains(plugin.Id)));
+        installedCount = await operation.InstallLatestAsync(PendingPlugins);
         installDone = installedCount > 0;
     }
 
@@ -372,81 +421,187 @@
         gap: 12px;
     }
 
-    .plugin-columns {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 12px;
-        align-items: start;
-    }
+    .welcome-page .preset-download .step-alert { margin-inline: 0; }
 
-    .plugin-column {
+    .preset-recommended, .preset-columns header, .preset-name {
         display: flex;
-        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
         gap: 6px;
-        min-width: 0;
-    }
-
-    .plugin-column-title {
-        display: flex;
-        align-items: baseline;
-        gap: 6px;
-        padding: 0 2px;
-        font-size: 13px;
         font-weight: 600;
         color: var(--alife-text);
     }
 
-    .plugin-column-hint {
-        font-size: 11px;
+    .preset-recommended {
+        padding: 0 12px;
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius);
+    }
+
+    .preset-recommended:has(:checked) {
+        border-color: var(--alife-primary-border);
+    }
+
+    .preset-recommended label {
+        display: flex;
+        align-items: flex-start;
+        flex: 1;
+        gap: 10px;
+        padding: 12px 0;
+    }
+
+    .preset-recommended input {
+        width: 17px;
+        height: 17px;
+        margin: 2px 0 0;
+        flex: none;
+        accent-color: var(--alife-action);
+    }
+
+    .preset-recommended label:has(:enabled), .preset-recommended input:enabled {
+        cursor: pointer;
+    }
+
+    .preset-recommended small, .preset-details small, .preset-columns header span, .preset-empty {
+        font-size: 12px;
         font-weight: 400;
         color: var(--alife-text-tertiary);
     }
 
-    .plugin-checklist {
+    .preset-recommended small { margin-left: 6px; white-space: nowrap; }
+    .preset-summary {
+        display: block;
+        margin-top: 3px;
+        text-wrap: balance;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--alife-text-secondary);
+    }
+
+    .preset-details {
+        max-height: 65dvh;
+        overflow-y: auto;
+        overflow-wrap: anywhere;
+        color: var(--alife-text-secondary);
+    }
+
+    .preset-details strong { color: var(--alife-text); }
+    .preset-details small { display: block; margin: 2px 0 4px; }
+    .preset-details .preset-installed { margin-left: 8px; }
+    .preset-details > div + div {
+        margin-top: 12px;
+        padding-top: 12px;
+        border-top: 1px solid var(--alife-split);
+    }
+
+    .preset-optional {
+        display: block;
+        margin: 16px 0 8px;
+        color: var(--alife-text);
+    }
+
+    .welcome-page :is(.preset-columns, .preset-recommended) .ant-btn-link {
+        border: 0;
+        padding-inline: 0;
+        height: 40px;
+    }
+    .preset-recommended .ant-btn-link { font-size: 13px; }
+    .welcome-page :is(.preset-columns, .preset-recommended) .ant-btn-link:disabled {
+        color: var(--alife-text-disabled);
+    }
+
+    .welcome-page .preset-columns .preset-add-all.ant-btn {
+        grid-column: 1 / -1;
+        border-radius: 0;
+        height: 44px;
+        font-weight: 600;
+        background: var(--alife-primary-bg);
+    }
+
+    .preset-add-all:enabled:hover { filter: brightness(0.96); }
+
+    .preset-columns {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius);
+        overflow: hidden;
+    }
+
+    .preset-columns section {
         display: flex;
         flex-direction: column;
-        gap: 2px;
-        height: 300px;
-        padding: 4px;
-        overflow-y: auto;
-        border: 1px solid var(--alife-border);
-        border-radius: 8px;
     }
 
-    .plugin-empty {
-        padding: 12px 6px;
-        font-size: 12px;
-        color: var(--alife-text-disabled);
-        text-align: center;
-    }
+    .preset-columns section + section { border-left: 1px solid var(--alife-split); }
 
-    .plugin-check-item {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 5px 6px;
-        border-radius: 6px;
-        cursor: pointer;
+    .preset-columns header {
+        padding: 9px 12px;
+        background: var(--alife-bg-subtle);
+        border-bottom: 1px solid var(--alife-split);
         font-size: 13px;
     }
 
-    .plugin-check-item:hover {
-        background: var(--alife-bg-subtle);
+    .preset-list {
+        flex: 1;
+        min-height: 164px;
+        max-height: clamp(180px, 32dvh, 320px);
+        overflow-y: auto;
     }
 
-    .plugin-check-item.installed {
-        opacity: .55;
-        cursor: default;
+    .preset-list button {
+        display: block;
+        width: 100%;
+        padding: 12px;
+        text-align: left;
+        background: transparent;
+        border: 0;
+        color: var(--alife-text-secondary);
+        overflow-wrap: anywhere;
     }
 
-    .plugin-check-item input[type="checkbox"] {
-        margin: 0;
-        flex-shrink: 0;
-        cursor: pointer;
+    .preset-list button + button { border-top: 1px solid var(--alife-split); }
+    .preset-list button:enabled { cursor: pointer; }
+    .preset-list button:enabled:hover { background: var(--alife-bg-hover); }
+    .preset-list button:focus-visible { outline: 2px solid var(--alife-primary); outline-offset: -2px; }
+    .preset-name { margin-bottom: 4px; }
+    .preset-list .anticon { flex: none; color: var(--alife-primary-text); font-size: 16px; }
+    .preset-chosen .preset-name { justify-content: start; }
+    .preset-chosen .preset-name + span { margin-left: 22px; }
+    .preset-pending { color: var(--alife-primary-text); font-size: 12px; }
+    .preset-installed { color: var(--alife-success); font-size: 12px; }
+    .preset-list button:has(.preset-installed) .anticon { color: var(--alife-success); }
+
+    .preset-description {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        font-size: 12px;
+        line-height: 1.55;
     }
 
-    .plugin-check-item.installed input[type="checkbox"] {
-        cursor: default;
+    .preset-empty {
+        display: grid;
+        place-content: center;
+        height: 100%;
+        text-align: center;
+        padding: 12px;
+    }
+
+    @@media (max-height: 760px) {
+        .welcome-page .preset-download .step-icon { display: none; }
+        .welcome-page .preset-download .step-desc { margin-bottom: 12px; }
+    }
+
+    @@media (max-width: 520px) {
+        .preset-list { min-height: 200px; }
+        .preset-columns header, .preset-list button { padding: 10px; }
+        .preset-description { -webkit-line-clamp: 3; }
+    }
+
+    @@media (max-width: 359px) {
+        .preset-download .step-nav .ant-btn { padding-inline: 8px; }
     }
 
     .cleanup-notice {
@@ -539,74 +694,5 @@
         align-items: center;
         flex-wrap: wrap;
         gap: 8px;
-    }
-
-    .pc-text {
-        display: flex;
-        flex-direction: column;
-        flex: 1;
-        min-width: 0;
-        line-height: 1.35;
-    }
-
-    .pc-name,
-    .pc-id {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .pc-name {
-        font-weight: 500;
-        color: var(--alife-text);
-    }
-
-    .pc-id {
-        font-size: 11px;
-        color: var(--alife-text-tertiary);
-    }
-
-    @@media (max-width: 560px) {
-        .plugin-columns {
-            gap: 8px;
-        }
-
-        .plugin-check-item {
-            gap: 6px;
-            padding: 5px 4px;
-        }
-
-        .plugin-column-title {
-            flex-direction: column;
-            gap: 0;
-        }
-
-        .pc-id {
-            display: none;
-        }
-    }
-
-    @@media (max-width: 450px) {
-        .plugin-columns {
-            gap: 6px;
-        }
-
-        .plugin-column-hint {
-            font-size: 10px;
-        }
-
-        .plugin-checklist {
-            height: auto;
-            max-height: 132px;
-            padding: 4px;
-        }
-
-        .plugin-check-item {
-            padding: 6px 5px;
-        }
-
-        .plugin-check-item:has(input:checked) {
-            background: var(--alife-primary-bg);
-        }
     }
 </style>

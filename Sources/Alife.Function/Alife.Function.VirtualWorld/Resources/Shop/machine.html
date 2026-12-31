@@ -1,0 +1,47 @@
+<main id="machine" aria-label="妙妙商店">
+ <button id="history" title="对话和交易记录" aria-label="对话和交易记录"></button>
+ <button id="reset" title="重置本次对话和报价" aria-label="重置本次对话和报价">
+  <svg viewBox="0 0 20 20" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
+   <path d="M1 6h1V5h1V4h1V3h1V2h1V1h2v4h6v1h2v1h1v2h1v6h-1v2h-2v1h-2v1H7v-1H5v-1H4v-2H3v-2h3v1h1v1h2v1h4v-1h1v-1h1v-4h-1V9h-1V8H8v4H6v-1H5v-1H4V9H3V8H2V7H1z"/>
+  </svg>
+ </button>
+ <section id="shelf" aria-label="商品展示">
+   <div id="product"></div>
+   <i></i><i></i><i></i>
+ </section>
+ <div id="plaque">等你许愿</div>
+ <section id="screen" aria-live="polite" aria-label="售货机屏幕">
+  <div id="intro">
+   <svg viewBox="0 0 42 15" shape-rendering="crispEdges" fill="currentColor" aria-hidden="true">
+    <path d="M9 2h4v6H9zm20 0h4v6h-4z" class="eyes"/>
+    <path d="M15 8h2v2h2v1h4v-1h2V8h2v3h-2v2h-8v-2h-2z"/>
+    <path d="M4 8h5v2H4zm29 0h5v2h-5z" fill="#ff9968"/>
+   </svg>
+   <h1>你好呀！</h1>
+   <p>今天想要点什么？<i></i></p>
+  </div>
+  <div id="conversation" hidden>
+   <div id="details">
+    <div id="inputEcho"></div>
+    <div id="answer"></div>
+    <div id="terms"></div>
+   </div>
+   <div id="notice" role="status" hidden></div>
+  </div>
+ </section>
+ <form id="chat" autocomplete="off">
+   <input id="ask" aria-label="告诉售货机你需要什么" placeholder="用两根木材和金币换斧头、苹果…" required>
+   <button id="send" aria-label="发送" title="发送"></button>
+ </form>
+ <div id="bin"></div>
+ <button id="slot" aria-expanded="false" aria-controls="drawer" disabled><span id="insert">角色卡插口</span><span id="slit"></span></button>
+ <dialog id="log" aria-label="对话和交易记录">
+   <div class="rackHead"><b>对话和交易记录</b><button type="button" aria-label="关闭记录" id="close">×</button></div>
+   <div id="lines"></div>
+ </dialog>
+</main>
+<aside id="drawer" aria-label="角色卡" hidden>
+  <button class="step" id="prev" aria-label="向左查看角色卡"></button>
+  <div id="cards" role="list" aria-label="按住并拖动角色卡"></div>
+  <button class="step" id="next" aria-label="向右查看角色卡"></button>
+</aside>

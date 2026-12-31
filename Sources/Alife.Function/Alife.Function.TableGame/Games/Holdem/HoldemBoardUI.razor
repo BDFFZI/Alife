@@ -1,0 +1,569 @@
+@namespace Alife.Function.TableGame.Holdem
+@using System
+@using System.Linq
+@using Microsoft.AspNetCore.Components.Web
+
+@{
+    TableSeat? turn = Table.TurnSeat;
+    bool human = turn?.IsHuman == true && Table.IsPaused == false;
+    bool finished = Table.Result.Length > 0;
+    Card[] board = Table.IsPlaying ? Table.Board : Preview;
+    int index = Table.TurnIndex;
+}
+<div class="holdem @(Table.IsPlaying ? "holdem-live" : "holdem-preview") @(finished ? "holdem-finished" : "")">
+    <HoldemDeck />
+    <div class="holdem-layout">
+        <div class="holdem-felt">
+            <div class="holdem-rail" aria-hidden="true">
+                <div class="holdem-walnut"></div>
+                <div class="holdem-leather"></div>
+            </div>
+            <div class="holdem-stamp" aria-hidden="true">
+                @foreach (char suit in "♠♥♣♦")
+                {
+                    <svg viewBox="-50 -50 100 100">
+                        <use href="#hp-star" transform="scale(1.3)"/>
+                        <use href="@($"#hp-{suit}")" fill="url(#hp-foil)" transform="scale(.36)"/>
+                    </svg>
+                }
+            </div>
+            @for (int i = 0; i < Roles.Length; i++)
+            {
+                TableSeat? seat = Table.IsPlaying ? Table.Seats[i] : null;
+                HoldemTable.Player? player = Table.IsPlaying ? Table.Players[i] : null;
+                string name = seat?.Name ?? Roles[i];
+                Card[] hand = Table.VisibleHand(i, viewer);
+                bool winner = finished && player!.Action.StartsWith("赢得", StringComparison.Ordinal);
+
+                <div data-stack="@(player?.Stack ?? HoldemTable.InitialStack)" class="holdem-seat holdem-seat-@i @(turn != null && seat == turn ? "holdem-current" : "") @(player?.Folded == true ? "holdem-folded" : "") @(winner ? "holdem-winner" : "")">
+                    <div class="holdem-hand">
+                        @if (hand.Length == 2)
+                        {
+                            @Face(hand[0])
+                            @Face(hand[1])
+                        }
+                        else
+                        {
+                            @for (int back = 0; back < 2; back++)
+                            {
+                                <span class="holdem-card holdem-back">
+                                    <svg viewBox="0 0 100 140" aria-hidden="true"><use href="#hp-back-art" /></svg>
+                                </span>
+                            }
+                        }
+                    </div>
+                    <div class="holdem-info">
+                        <b title="@name">@name</b>
+                        <span>
+                            @if (seat != null)
+                            {
+                                <small class="@(i == Table.Dealer ? "holdem-dealer" : "")">@Table.Position(i)</small>
+                            }
+                            <i class="holdem-chip"></i>@(player?.Stack ?? HoldemTable.InitialStack)
+                        </span>
+                        @if (player?.Action.Length > 0)
+                        {
+                            <strong>@player.Action</strong>
+                        }
+                    </div>
+                    @if (player?.Stack != 0)
+                    {
+                        <svg class="holdem-bank" viewBox="0 -8 130 86" aria-hidden="true"><use href="#hp-stack"/></svg>
+                    }
+                </div>
+                @if (winner)
+                {
+                    <div class="holdem-payout holdem-payout-@i" aria-hidden="true">
+                        <svg viewBox="0 -8 130 86"><use href="#hp-stack"/></svg>
+                    </div>
+                }
+            }
+            <div class="holdem-center">
+                <div class="holdem-pot" @key="Table.Pot" data-pot="@Table.Pot">
+                    <svg class="holdem-pile" viewBox="0 -8 130 86" aria-hidden="true"><use href="#hp-stack"/></svg>
+                    @if (Table.IsPlaying == false)
+                    {
+                        <b>无限注 · 5 / 10</b>
+                    }
+                    else if (finished)
+                    {
+                        <b>@(Table.Showdown ? "摊牌" : "收池")</b>
+                    }
+                    else
+                    {
+                        <span>@Table.Street</span><b>底池 @Table.Pot</b>
+                    }
+                </div>
+                <div class="holdem-board">
+                    @foreach (Card card in board)
+                    {
+                        @Face(card)
+                    }
+                    @for (int i = board.Length; i < 5; i++)
+                    {
+                        <span class="holdem-card holdem-slot">
+                            <svg viewBox="-50 -50 100 100" aria-hidden="true">
+                                <use href="#hp-star"/>
+                                <use href="#hp-♠" transform="scale(.29)" fill="url(#hp-foil)"/>
+                            </svg>
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+        @if (Table.IsPlaying && finished == false)
+        {
+            <div class="holdem-controls">
+                @if (human && viewer != turn)
+                {
+                    <button type="button" class="holdem-look" @onclick="() => viewer = turn">@($"交给 {turn!.Name} · 点击看牌")</button>
+                }
+                else if (human)
+                {
+                    bool canRaise = Table.MinimumRaise < Table.Maximum;
+                    string call = Table.ToCall == 0 ? "过牌" : "跟注";
+                    <div class="holdem-bet">
+                        @if (canRaise)
+                        {
+                            <label>本轮加至
+                                <input type="number" inputmode="numeric" min="@Table.MinimumRaise" max="@(Table.Maximum - 1)"
+                                       @bind="amount" @bind:event="oninput" />
+                            </label>
+                            <input type="range" class="holdem-amount" aria-label="本轮加至" min="@Table.MinimumRaise"
+                                   max="@(Table.Maximum - 1)" @bind="amount" @bind:event="oninput" />
+                        }
+                        else
+                        {
+                            <span>@(Table.ToCall == Table.Players[index].Stack ? "跟注需全下" : "加注需全下")</span>
+                        }
+                    </div>
+                    <div class="holdem-actions" @key="turn">
+                        <button type="button" class="holdem-fold" @onclick='() => Play(index, "弃牌")'>弃牌</button>
+                        <button type="button" class="holdem-call" @onclick="() => Play(index, call)">@(Table.ToCall == 0 ? call : $"跟注 {Table.ToCall}")</button>
+                        @if (canRaise)
+                        {
+                            <button type="button" class="holdem-raise" disabled="@(amount < Table.MinimumRaise || amount >= Table.Maximum)"
+                                    @onclick='() => Play(index, $"加注 {amount}")'>加注</button>
+                        }
+                        @if (Table.ToCall < Table.Players[index].Stack)
+                        {
+                            <button type="button" class="holdem-allin" @onclick='() => Play(index, "全下")'>全下</button>
+                        }
+                    </div>
+                }
+                else if (Table.IsPaused == false)
+                {
+                    <span class="holdem-thinking">@($"{turn!.Name} 正在考虑…")</span>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<style>
+    .holdem {
+        --paper: var(--alife-text-inverse);
+        --night: var(--tg-night);
+        --gold: var(--tg-gold);
+        --shade: color-mix(in srgb, var(--night) 77%, transparent);
+        --shine: color-mix(in srgb, var(--gold) 58%, var(--paper));
+        --bronze: color-mix(in srgb, var(--alife-warning) 62%, var(--night));
+        --hide: color-mix(in srgb, var(--alife-history-system) 23%, var(--night));
+        --wine: color-mix(in srgb, var(--alife-error) 60%, var(--alife-warning-badge-text));
+        --felt: color-mix(in srgb, var(--alife-history-assistant) 53%, var(--alife-console-bg));
+        --metal: linear-gradient(109deg, var(--bronze), var(--shine) 13%, var(--bronze) 26%, var(--gold) 38%, var(--bronze) 50%, var(--shine) 65%, var(--bronze) 82%, var(--gold));
+        container-type: size;
+        width: 100%; height: 100%; display: grid; place-items: center; color: var(--paper); pointer-events: none;
+        font-variant-numeric: tabular-nums;
+    }
+    .holdem-layout {
+        --card: min(10cqw, 13.5cqh);
+        --controls: clamp(58px, 10cqh, 92px);
+        --edge: min(4.2cqh, 2.6cqw);
+        width: min(76cqw, 149cqh); height: 100cqh;
+        padding: 17cqh 0 1cqh; display: flex; flex-direction: column;
+        gap: calc(var(--edge) * 2.1); box-sizing: border-box;
+    }
+    .holdem-preview .holdem-layout, .holdem-finished .holdem-layout { padding-bottom: 10cqh; }
+    .holdem-felt {
+        flex: 1; min-height: 0; position: relative; isolation: isolate;
+        display: grid; grid-template: 1fr auto 1fr / repeat(2,minmax(0,1fr)); place-items: center;
+        border-radius: 38% / 49%; border: 1px solid var(--bronze);
+    }
+    .holdem-rail, .holdem-walnut, .holdem-leather, .holdem-felt::before, .holdem-felt::after {
+        content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    }
+    .holdem-rail {
+        z-index: -3; inset: calc(-1 * var(--edge)); background: var(--metal);
+        box-shadow: 0 .45cqh var(--bronze), 0 1cqh var(--hide), 0 1.25cqh var(--bronze),
+                    0 1.6cqh var(--alife-warning-badge-text), 0 2cqh var(--night), 0 3cqh 4cqh var(--night);
+    }
+    .holdem-walnut {
+        inset: calc(var(--edge) * .09);
+        background:
+            repeating-radial-gradient(ellipse 80% 42% at 51% 23%, transparent 0 3px, color-mix(in srgb,var(--night) 28%, transparent) 4px, transparent 6px),
+            linear-gradient(112deg,var(--hide),var(--bronze) 15%,var(--hide) 27%,var(--bronze) 57%,var(--hide) 77%,var(--bronze));
+        box-shadow: inset 0 0 .6cqh var(--night);
+    }
+    .holdem-leather {
+        inset: calc(var(--edge) * .46);
+        background: repeating-linear-gradient(43deg, transparent 0 2px, color-mix(in srgb, var(--night) 26%, transparent) 2px 3px),
+                    linear-gradient(165deg, var(--bronze), var(--hide) 18%, var(--night) 46%, var(--hide) 80%, var(--bronze));
+        box-shadow: 0 0 0 1px var(--gold), 0 0 0 3px var(--hide), inset 0 2px 3px var(--bronze), inset 0 -.5cqh 1cqh var(--night);
+        outline: 1px dashed color-mix(in srgb, var(--gold) 55%, transparent); outline-offset: calc(var(--edge) * -.26);
+    }
+    .holdem-felt::before {
+        z-index: -2; background:
+            repeating-linear-gradient(49deg, transparent 0 2px, color-mix(in srgb,var(--night) 9%,transparent) 2px 3px),
+            repeating-linear-gradient(-49deg, transparent 0 2px, color-mix(in srgb,var(--paper) 3%,transparent) 2px 3px),
+            radial-gradient(ellipse, var(--felt) 12%, color-mix(in srgb, var(--felt) 68%, var(--night)) 74%, var(--night));
+        box-shadow: inset 0 1cqh 4cqh var(--shade), 0 0 0 2px var(--gold), 0 0 0 4px var(--hide);
+    }
+    .holdem-felt::after {
+        z-index: -1; inset: 5% 3%; border: 1px solid var(--gold);
+        opacity: .38; outline: 1px solid var(--gold); outline-offset: 4px;
+    }
+    .holdem-stamp {
+        position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr;
+        align-content: center; padding: 0 6%; pointer-events: none; opacity: .55;
+    }
+    .holdem-stamp svg { width: min(6cqw, 10cqh); }
+    .holdem-stamp svg:nth-child(even) { justify-self: end; }
+    .holdem-seat {
+        --from-x: 19cqw; --from-y: 17cqh;
+        display: flex; align-items: center; justify-content: center; gap: min(1.2cqw, 2cqh);
+        width: 77%; min-width: 0; box-sizing: border-box; position: relative;
+        transition: opacity .28s ease;
+    }
+    .holdem-seat-0 { grid-area: 1 / 1; }
+    .holdem-seat-1 { grid-area: 1 / 2; }
+    .holdem-seat-2 { grid-area: 3 / 2; }
+    .holdem-seat-3 { grid-area: 3 / 1; }
+    .holdem-seat-0, .holdem-seat-3 { transform: translateX(8%); flex-direction: row-reverse; }
+    .holdem-seat-1, .holdem-seat-2 { --from-x: -19cqw; transform: translateX(-8%); }
+    .holdem-seat-2, .holdem-seat-3 { --from-y: -17cqh; }
+    .holdem-folded { opacity: .48; }
+    .holdem-info {
+        min-width: 0; position: relative;
+        font-size: clamp(13px, min(1.58cqw, 2.7cqh), 28px); line-height: 1.4;
+        padding: .32em .62em; border-radius: .65em; text-shadow: 0 2px 3px var(--night);
+        border: 1px solid transparent;
+    }
+    .holdem-info b, .holdem-look, .holdem-thinking { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .holdem-info span, .holdem-pot, .holdem-board, .holdem-hand { display: flex; align-items: center; justify-content: center; }
+    .holdem-info span { gap: .33em; justify-content: start; font-size: .94em; }
+    .holdem-info small { font-size: .87em; white-space: nowrap; }
+    .holdem-dealer { color: var(--night); background: var(--gold); border-radius: .4em; padding: 0 .24em; text-shadow: none; }
+    .holdem-info strong { color: var(--gold); font-size: .91em; white-space: nowrap; }
+    .holdem-current .holdem-info, .holdem-winner .holdem-info {
+        background: linear-gradient(130deg, var(--shade), var(--night));
+        border-color: var(--gold); box-shadow: 0 2px 6px var(--shade), 0 0 1.3em color-mix(in srgb, var(--gold) 32%,transparent);
+    }
+    .holdem-current .holdem-info::before {
+        content: ""; position: absolute; width: .56em; height: .56em; transform: rotate(45deg);
+        top: -.28em; left: calc(50% - .28em); background: var(--shine); box-shadow: 0 0 .6em var(--gold);
+    }
+    .holdem-bank { width: min(6cqw, 8.5cqh); flex: none; }
+    .holdem-center { grid-area: 2 / 1 / 3 / 3; display: grid; justify-items: center; gap: 1.1cqh; }
+    .holdem-pot {
+        gap: .65em; font-size: clamp(14px, min(2cqw, 3.1cqh), 32px); line-height: 1;
+        text-shadow: 0 2px 4px var(--night); animation: holdem-pay .38s ease-out;
+    }
+    .holdem-pot b { color: var(--gold); }
+    .holdem-chip {
+        flex: none; border-radius: 50%; width: .93em; height: .93em;
+        background: radial-gradient(circle, var(--gold) 35%, var(--bronze) 37% 52%, transparent 54%),
+                    repeating-conic-gradient(var(--alife-warning-badge) 0 30deg, var(--paper) 30deg 45deg);
+        box-shadow: 0 2px var(--night);
+    }
+    .holdem-pile { width: 2.7em; }
+    .holdem-board { gap: min(1cqw, 1.6cqh); }
+    .holdem-card {
+        width: var(--card); aspect-ratio: 5/7; box-sizing: border-box; flex: none;
+        display: block; border-radius: calc(var(--card) * .085);
+        box-shadow: 0 1px var(--paper), 0 2px var(--bronze), 0 .8cqh 1.2cqh var(--shade);
+        font-family: Arial, sans-serif;
+    }
+    .holdem-card svg { width: 100%; height: 100%; display: block; }
+    .holdem-hand { --card: min(7.4cqw, 10cqh); flex: none; }
+    .holdem-hand .holdem-card { --tilt: -10deg; transform: rotate(var(--tilt)); }
+    .holdem-hand .holdem-card + .holdem-card { --tilt: 8deg; margin-left: calc(var(--card) * -.28); }
+    .holdem-back {
+        border: max(1px, calc(var(--card) * .038)) solid var(--shine);
+        background: repeating-linear-gradient(45deg, transparent 0 3px, var(--shade) 3px 4px),
+                    radial-gradient(ellipse, var(--wine), var(--night));
+    }
+    .holdem-slot {
+        border: 1px solid color-mix(in srgb, var(--gold) 39%, transparent); box-shadow: inset 0 3px 9px var(--shade);
+        background: color-mix(in srgb, var(--night) 22%, transparent);
+    }
+    .holdem-slot svg { opacity: .36; }
+    .holdem-face {
+        color: var(--night); background: linear-gradient(114deg, var(--paper) 33%, color-mix(in srgb, var(--paper) 78%, var(--gold)));
+        animation: holdem-flip .45s cubic-bezier(.16,.72,.3,1) backwards;
+    }
+    .holdem-red { color: var(--wine); }
+    .holdem-live .holdem-hand { animation: holdem-deal .54s cubic-bezier(.2,.7,.31,1) backwards; }
+    .holdem-seat-1 .holdem-hand { animation-delay: .09s; }
+    .holdem-seat-2 .holdem-hand { animation-delay: .18s; }
+    .holdem-seat-3 .holdem-hand { animation-delay: .27s; }
+    .holdem-board .holdem-face:nth-child(2), .holdem-hand .holdem-face:nth-child(2) { animation-delay: .09s; }
+    .holdem-board .holdem-face:nth-child(3) { animation-delay: .18s; }
+    .holdem-board .holdem-face:nth-child(4) { animation-delay: .22s; }
+    .holdem-board .holdem-face:nth-child(5) { animation-delay: .27s; }
+    .holdem-payout {
+        position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 2;
+        animation: holdem-sweep 1s .52s ease-in-out both;
+    }
+    .holdem-payout svg { width: min(10cqw, 15cqh); }
+    .holdem-payout-0 { --x: -21%; --y: -32%; }
+    .holdem-payout-1 { --x: 21%; --y: -32%; }
+    .holdem-payout-2 { --x: 21%; --y: 32%; }
+    .holdem-payout-3 { --x: -21%; --y: 32%; }
+    .holdem-winner .holdem-info { animation: holdem-win .7s 1.16s ease-out; }
+    .holdem-finished .holdem-pile { animation: holdem-collect .2s .54s forwards; }
+    .holdem-controls {
+        align-self: center; display: flex; align-items: center; justify-content: center;
+        flex: 0 0 var(--controls); gap: 1.6cqw; max-width: 100%; font-size: clamp(14px, 2.5cqh, 23px);
+        padding: 0 min(1.3cqw, 18px); box-sizing: border-box; border-radius: 1.25em;
+        background: linear-gradient(168deg, var(--hide), var(--night) 56%, var(--hide));
+        border: 1px solid var(--bronze); box-shadow: 0 .4em 1em var(--shade), inset 0 1px var(--gold);
+    }
+    .holdem-controls:empty { visibility: hidden; }
+    .holdem-controls button, .holdem-controls input { pointer-events: auto; }
+    .holdem-amount { touch-action: none; }
+    .holdem-actions, .holdem-bet { display: flex; gap: .55em; align-items: center; justify-content: center; }
+    .holdem-bet { min-width: 0; white-space: nowrap; }
+    .holdem-bet input[type=number] {
+        width: 4.6em; height: 2.12em; padding: 0 3px; box-sizing: border-box; font: inherit; font-weight: bold;
+        background: var(--night); color: var(--gold); text-align: center;
+        border: 1px solid var(--bronze); border-radius: .48em;
+    }
+    .holdem-bet input:invalid { border-color: var(--alife-error); }
+    .holdem-amount { width: 15cqw; min-width: 0; height: 32px; accent-color: var(--gold); cursor: pointer; }
+    .holdem-controls button {
+        padding: 0 1.2em; height: clamp(40px, 6.6cqh, 68px); border: 1px solid var(--bronze);
+        box-shadow: 0 3px var(--night), inset 0 1px color-mix(in srgb, var(--paper) 28%, transparent);
+        background: linear-gradient(170deg, var(--hide), var(--night)); color: var(--paper);
+        border-radius: .7em; cursor: pointer; font: inherit; font-weight: 650;
+        white-space: nowrap; touch-action: manipulation; transition: transform .14s, border-color .14s;
+    }
+    .holdem-controls .holdem-look, .holdem-controls .holdem-call {
+        background: linear-gradient(160deg, var(--felt), var(--night)); border-color: var(--gold);
+    }
+    .holdem-controls .holdem-look { min-width: min(42cqw, 360px); max-width: 100%; }
+    .holdem-controls .holdem-raise { color: var(--night); background: linear-gradient(156deg, var(--shine), var(--gold) 52%, var(--alife-warning-badge)); }
+    .holdem-controls .holdem-allin { background: linear-gradient(160deg, var(--wine), var(--hide)); }
+    .holdem-controls button:disabled { opacity: .5; cursor: default; }
+    .holdem-controls button:enabled:hover { transform: translateY(-2px); border-color: var(--shine); }
+    .holdem-controls button:active { transform: translateY(2px); }
+    @@container (max-aspect-ratio: 3/2) {
+        .holdem-bank { display: none; }
+        .holdem-seat { width: 80%; }
+    }
+    @@container (max-aspect-ratio: 6/5) {
+        .holdem-layout { width: 86cqw; --card: min(12.5cqw, 13cqh); --controls: clamp(94px, 15cqh, 115px); }
+        .holdem-info { font-size: clamp(12px, 2.35cqw, 18px); }
+        .holdem-felt { border-radius: 28% / 36%; }
+        .holdem-hand { --card: min(10cqw, 10cqh); }
+        .holdem-seat { gap: 1.2cqw; width: 88%; }
+        .holdem-seat-0, .holdem-seat-3 { transform: translateX(4%); }
+        .holdem-seat-1, .holdem-seat-2 { transform: translateX(-4%); }
+        .holdem-controls { width: min(100%, 540px); flex-direction: column; gap: 5px; padding: 0 10px; font-size: clamp(14px, 3cqw, 17px); }
+        .holdem-controls button { padding: 0 .52em; height: 40px; }
+        .holdem-bet, .holdem-actions { width: 100%; gap: 5px; }
+        .holdem-actions button, .holdem-amount { flex: 1; }
+        .holdem-controls .holdem-call { flex: 1.6; }
+        .holdem-controls .holdem-look { width: 95%; }
+    }
+    @@container (max-width: 540px) and (orientation: portrait) {
+        .holdem-layout { width: 90cqw; --card: 15cqw; --edge: 3.1cqw; padding-top: 15cqh; }
+        .holdem-preview .holdem-layout { padding-top: 22cqh; padding-bottom: 10cqh; }
+        .holdem-felt { border-radius: 24% / 20%; }
+        .holdem-seat { flex-direction: column; gap: 1.4cqh; transform: none; }
+        .holdem-hand { --card: min(15cqw, 9.5cqh); }
+        .holdem-info { padding: .26em .6em; text-align: center; font-size: clamp(13px, 3.8cqw, 17px); max-width: 95%; }
+        .holdem-info span { justify-content: center; }
+        .holdem-info strong { font-size: .85em; }
+        .holdem-stamp { display: none; }
+        .holdem-pot { font-size: 4.2cqw; }
+        .holdem-payout svg { width: 18cqw; }
+    }
+    @@container (max-height: 600px) and (orientation: portrait) {
+        .holdem-layout { padding-top: 10cqh; --card: min(14.6cqw, 11cqh); }
+        .holdem-seat { gap: .8cqh; }
+        .holdem-hand { --card: min(12cqw, 8cqh); }
+        .holdem-info { line-height: 1.23; font-size: 12px; }
+    }
+    @@container (max-height: 500px) and (orientation: landscape) {
+        .holdem-layout { --card: min(10cqw, 12.6cqh); --controls: 54px; --edge: 3.6cqh; width: min(79cqw, 166cqh); padding-top: 12cqh; }
+        .holdem-felt { border-radius: 28% / 44%; }
+        .holdem-seat { width: 81%; gap: 1.3cqh; }
+        .holdem-info { line-height: 1.2; font-size: 12px; padding: .25em .45em; }
+        .holdem-center { gap: .7cqh; }
+        .holdem-pot { font-size: 13px; }
+        .holdem-controls { font-size: 13px; gap: 1.2cqw; padding: 0 9px; max-width: 94cqw; flex-direction: row; }
+        .holdem-actions { gap: .35em; }
+        .holdem-controls button { padding: 0 .8em; }
+        .holdem-amount { width: 12cqw; }
+    }
+    .tg-rendered .holdem-layout {
+        --top: clamp(55px, 10cqh, 96px);
+        --bottom: clamp(68px, 13cqh, 110px);
+        position: absolute; inset: 0; width: auto; height: auto; padding: 0;
+    }
+    .tg-rendered .holdem-felt, .tg-rendered .holdem-center { display: contents; }
+    .tg-rendered .holdem-preview, .tg-rendered .holdem-felt::before, .tg-rendered .holdem-felt::after,
+    .tg-rendered .holdem-rail, .tg-rendered .holdem-stamp, .tg-rendered .holdem-hand,
+    .tg-rendered .holdem-board, .tg-rendered .holdem-payout, .tg-rendered .holdem-bank, .tg-rendered .holdem-pile { display: none; }
+    .tg-rendered .holdem-seat {
+        position: absolute; width: min(16cqw, 216px); display: block; transform: none;
+    }
+    .tg-rendered .holdem-seat-0, .tg-rendered .holdem-seat-3 { left: 2cqw; }
+    .tg-rendered .holdem-seat-1, .tg-rendered .holdem-seat-2 { right: 2cqw; }
+    .tg-rendered .holdem-seat-0, .tg-rendered .holdem-seat-1 { top: calc(var(--top) + 7cqh); }
+    .tg-rendered .holdem-seat-3, .tg-rendered .holdem-seat-2 { bottom: var(--bottom); }
+    .tg-rendered .holdem-info {
+        box-sizing: border-box; width: 100%; max-width: none; font-size: clamp(12px, min(1.4cqw, 2.2cqh), 22px);
+        background-color: var(--shade); border-color: var(--tg-edge); text-align: left;
+        display: grid; grid-template-columns: 1fr auto; padding: .45em .75em;
+    }
+    .tg-rendered .holdem-info span { grid-column: 1/-1; justify-content: start; }
+    .tg-rendered .holdem-info strong { grid-area: 1/2; margin-left: .4em; }
+    .tg-rendered :is(.holdem-current, .holdem-winner) .holdem-info { border-color: var(--gold); }
+    .tg-rendered .holdem-pot {
+        position: absolute; top: var(--top); left: 50%; translate: -50% 0; border-radius: 2em;
+        padding: .5em 1em; background: var(--shade); border: 1px solid var(--tg-edge);
+        font-size: clamp(14px, 2.3cqh, 24px); white-space: nowrap;
+    }
+    .tg-rendered .holdem-controls {
+        position: absolute; bottom: 1.5cqh; min-height: var(--controls); max-width: calc(100cqw - 190px);
+    }
+    @@container (max-width: 1000px) {
+        .tg-rendered .holdem-info { grid-template-columns: auto; padding: .3em .55em; }
+        .tg-rendered .holdem-info strong { grid-area: auto; margin: 0; }
+        .tg-rendered .holdem-seat { width: max(96px, 15cqw); }
+    }
+    @@container (max-aspect-ratio: 6/5) {
+        .tg-rendered .holdem-layout { --top: max(94px, 13cqh); --bottom: max(120px, 20cqh); }
+        .tg-rendered .holdem-info { font-size: clamp(12px, 3.4cqw, 16px); }
+        .tg-rendered .holdem-seat { width: 29cqw; }
+        .tg-rendered .holdem-controls { max-width: calc(100cqw - 100px); }
+    }
+    @@container (max-height: 580px) and (orientation: landscape) {
+        .tg-rendered .holdem-layout { --top: 44px; --bottom: 64px; --controls: 50px; }
+        .tg-rendered .holdem-controls { max-width: calc(100cqw - 102px); font-size: 13px; flex-direction: row; }
+        .tg-rendered .holdem-actions, .tg-rendered .holdem-bet { width: auto; }
+        .tg-rendered .holdem-controls button { padding: 0 .6em; }
+    }
+    @@container (max-width: 600px) {
+        .tg-rendered .holdem-controls {
+            max-width: calc(100cqw - 52px); margin-right: 38px; width: auto; bottom: 6px; min-height: 46px;
+            padding: 5px; flex-direction: column; font-size: 14px; gap: 4px;
+        }
+        .tg-rendered .holdem-amount { width: 35cqw; flex: auto; }
+        .tg-rendered .holdem-actions, .tg-rendered .holdem-bet { width: 100%; }
+        .tg-rendered .holdem-controls button { padding: 0 .6em; }
+        .tg-rendered .holdem-look { width: auto; }
+        .tg-rendered .holdem-pot { padding: .5em .65em; font-size: 13px; }
+    }
+    @@keyframes holdem-deal {
+        from { opacity: 0; transform: translate(var(--from-x), var(--from-y)) rotate(-60deg) scale(.48); }
+        72% { opacity: 1; transform: translateY(-5%) rotate(4deg); }
+    }
+    @@keyframes holdem-flip {
+        from { opacity: 0; transform: translateY(-40%) perspective(420px) rotateY(89deg); }
+        74% { opacity: 1; transform: translateY(3%) rotate(var(--tilt, 0deg)); }
+    }
+    @@keyframes holdem-pay { from { transform: translateY(-14%) scale(.85); } }
+    @@keyframes holdem-sweep {
+        0% { opacity: 0; transform: translateY(-16%) scale(.6); }
+        20% { opacity: 1; transform: translateY(-14%); }
+        80% { opacity: 1; transform: translate(var(--x), var(--y)) scale(.8); }
+        100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(.45); }
+    }
+    @@keyframes holdem-win { 40% { transform: scale(1.11); } }
+    @@keyframes holdem-collect { to { opacity: 0; transform: scale(.25); } }
+    @@media (prefers-reduced-motion: reduce) {
+        .holdem * { animation: none !important; transition: none !important; }
+        .holdem-payout { display: none; }
+    }
+</style>
+
+@code {
+    [Parameter, EditorRequired] public HoldemTable Table { get; set; } = null!;
+    [Parameter, EditorRequired] public string[] Roles { get; set; } = [];
+
+    static readonly Card[] Preview = [new(10, '♣'), new(11, '♦'), new(12, '♠'), new(13, '♥'), new(14, '♠')];
+
+    static readonly (int X, int Y)[][] Pips =
+    [
+        [], [], [(0,-37),(0,37)], [(0,-40),(0,0),(0,40)],
+        [(-18,-40),(18,-40),(-18,40),(18,40)],
+        [(-18,-40),(18,-40),(0,0),(-18,40),(18,40)],
+        [(-18,-42),(18,-42),(-18,0),(18,0),(-18,42),(18,42)],
+        [(-18,-42),(18,-42),(0,-21),(-18,0),(18,0),(-18,42),(18,42)],
+        [(-18,-42),(18,-42),(0,-21),(-18,0),(18,0),(0,21),(-18,42),(18,42)],
+        [(-18,-42),(18,-42),(-18,-14),(18,-14),(0,0),(-18,14),(18,14),(-18,42),(18,42)],
+        [(-18,-42),(18,-42),(0,-28),(-18,-14),(18,-14),(-18,14),(18,14),(0,28),(-18,42),(18,42)]
+    ];
+
+    static RenderFragment Face(Card card) => @<span class="holdem-card holdem-face @(card.Suit is '♦' or '♥' ? "holdem-red" : "")"
+                                                  @key="card" role="img" aria-label="@card.ToString()">
+        <svg viewBox="-50 -70 100 140" fill="currentColor" aria-hidden="true">
+            @if (card.Rank == 14)
+            {
+                <use href="#hp-star" transform="scale(1.18)"/>
+                <use href="@($"#hp-{card.Suit}")" transform="scale(.46)"/>
+            }
+            else if (card.Rank >= 11)
+            {
+                <rect x="-30" y="-63" width="60" height="126" fill="none" stroke="url(#hp-foil)" stroke-width="2"/>
+                <use href="@($"#hp-{card.Label}")"/>
+                <use href="@($"#hp-{card.Label}")" transform="rotate(180)"/>
+            }
+            else
+            {
+                @foreach ((int x, int y) in Pips[card.Rank])
+                {
+                    <use href="@($"#hp-{card.Suit}")" transform="@($"translate({x} {y}) rotate({(y > 0 ? 180 : 0)}) scale(.21)")"/>
+                }
+            }
+            @for (int i = 0; i < 2; i++)
+            {
+                <g transform="rotate(@(i * 180))">
+                    <text x="-38" y="-43" text-anchor="middle" font-weight="bold" font-size="27"
+                          textLength="19" lengthAdjust="spacingAndGlyphs">@card.Label</text>
+                    <use href="@($"#hp-{card.Suit}")" transform="translate(-39 -31) scale(.18)"/>
+                </g>
+            }
+        </svg>
+    </span>;
+
+    TableSeat? viewer;
+    bool shared;
+    int amount;
+
+    protected override void OnInitialized()
+    {
+        int humans = Table.Seats.Count(seat => seat.IsHuman);
+        shared = humans > 1;
+        if (humans == 1)
+            viewer = Table.Seats.Single(seat => seat.IsHuman);
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (Table.TurnSeat?.IsHuman == true)
+            amount = Table.MinimumRaise;
+    }
+
+    void Play(int index, string action)
+    {
+        if (Table.TurnSeat?.IsHuman != true || viewer != Table.TurnSeat)
+            return;
+        if (shared)
+            viewer = null;
+        Table.Move(index, action);
+    }
+}

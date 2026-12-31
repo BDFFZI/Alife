@@ -31,7 +31,8 @@ public interface IAlifeWindow : IAsyncDisposable
     Task HideAsync();
 
     Task SetBoundsAsync(Rectangle bounds) => throw new NotSupportedException();
-    Task SetTopMostAsync(bool topMost) => throw new NotSupportedException();
+    /// <summary>置顶窗口中优先级高的在前，同级最近置顶的在前。</summary>
+    Task SetTopMostAsync(bool topMost, int priority = 0) => throw new NotSupportedException();
     /// <summary>
     /// 设置接收鼠标/触摸输入的区域，采用客户区内的 DPI 逻辑坐标。
     /// null 表示整窗接收输入，空数组表示整窗穿透，否则仅指定区域接收输入。

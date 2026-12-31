@@ -1,0 +1,267 @@
+@namespace Alife.Function.TableGame.FlightChess
+@using System
+@using System.Linq
+@using Microsoft.AspNetCore.Components.Web
+@attribute [TableGame("飞行棋", "四队竞速，飞跃归航", typeof(FlightChessIcon), 2)]
+@inherits TableGameUI
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(FlightChessService)" Title="飞行棋" Icon="typeof(FlightChessIcon)"
+             Subtitle="AEROPLANE CHESS" Music="Sky" ActionSound="Flight"
+             VariationSound="Dice" Variation="@(() => table.RollCount)"
+             Guide="@FlightChessTable.Guide" Roles="FlightChessTable.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="FlightChess" Preview="@(table.IsPlaying == false)">
+            @{
+                int turn = table.TurnIndex;
+                bool human = table.TurnSeat?.IsHuman == true && table.IsPaused == false;
+                bool choosing = human && table.Picking;
+                int face = table.IsPlaying && table.Face != 0 ? table.Face : 6;
+            }
+            <div class="flight-stage @(table.IsPlaying ? "" : "flight-preview")" data-turn="@(table.TurnSeat == null ? -1 : turn)"
+                 data-roll="@table.RollCount" data-face="@face">
+                <div class="flight-set">
+                    <div class="flight-board">
+                        <FlightMap />
+                        @for (int i = 0; i < 4; i++)
+                        {
+                            int seat = i;
+                            int finished = Enumerable.Range(0, 4).Count(p => table[seat, p] == FlightChessTable.Finish);
+                            <div class="flight-hangar flight-@seat @(table.TurnSeat != null && turn == seat ? "flight-active" : "")">
+                                <span>@FlightChessTable.Roles[seat] <b>@finished/4</b></span>
+                                @for (int j = 0; j < 4; j++)
+                                {
+                                    <i>
+                                        @if (table[seat, j] == FlightChessTable.Finish)
+                                        {
+                                            <span>★</span>
+                                        }
+                                    </i>
+                                }
+                            </div>
+                            @for (int j = 0; j < 4; j++)
+                            {
+                                int plane = j;
+                                int step = table[seat, plane];
+                                bool movable = choosing && seat == turn && table.CanMove(plane);
+                                int count = step is < 0 or FlightChessTable.Finish ? 1 : Enumerable.Range(0, 4).Count(p => table[seat, p] == step);
+                                bool covered = count > 1 && Enumerable.Range(0, plane).Any(p => table[seat, p] == step);
+                                <button type="button" class="flight-plane flight-@seat" data-seat="@seat" data-plane="@(plane + 1)" data-step="@step" data-count="@count"
+                                        style="@Position(seat, plane, step)" hidden="@covered"
+                                        aria-label="@($"{FlightChessTable.Roles[seat]} {plane + 1} 号")" disabled="@(movable == false || covered)"
+                                        @onclick="() => table.Move(seat, plane)">
+                                    <span @key="step" class="flight-airframe" aria-hidden="true">
+                                        <svg viewBox="-26 -26 52 52"><use href="#flight-jet"/></svg>
+                                    </span>
+                                    @if (count > 1 || movable)
+                                    {
+                                        <b>@(count > 1 ? $"×{count}" : $"{plane + 1}")</b>
+                                    }
+                                </button>
+                            }
+                        }
+                    </div>
+                    <div class="flight-deck">
+                        @if (choosing == false)
+                        {
+                            <button type="button" class="flight-roll" disabled="@(human == false)" @onclick="() => table.Roll(turn)">
+                                @(human && table.Face == 6 ? "再掷" : "掷骰")
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="flight-options">
+                                @for (int j = 0; j < 4; j++)
+                                {
+                                    int plane = j;
+                                    <button type="button" class="flight-choice" disabled="@(table.CanMove(plane) == false)" @onclick="() => table.Move(turn, plane)">
+                                        @(plane + 1)<small>@(table[turn, plane] switch { -1 => "起飞", FlightChessTable.Finish => "到站", _ => "前进" })</small>
+                                    </button>
+                                }
+                            </div>
+                        }
+                        <span class="flight-status" role="status" @key="(table.RollCount, table.Picking)">@(table.Picking ? $"{FlightChessTable.Roles[turn]} {face} 点 · 选飞机" : table.LastAction.Length == 0 ? "红队先行" : table.LastAction)</span>
+                    </div>
+                </div>
+            </div>
+        </TableScene>
+    </MatchUI>
+
+    <style>
+        .tg-match:has(.flight-stage) {
+            --tg-gold: color-mix(in srgb,var(--alife-warning-badge) 75%,var(--alife-text-inverse));
+            --tg-night: color-mix(in srgb,var(--alife-console-bg) 85%,var(--alife-primary));
+        }
+        .flight-stage {
+            container: flight / size;
+            position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
+            --light: var(--alife-text-inverse);
+            --shadow: color-mix(in srgb,var(--tg-night) 45%,transparent);
+            --marine: color-mix(in srgb,var(--alife-primary) 40%,var(--tg-night));
+            --steel: color-mix(in srgb,var(--alife-primary-border) 65%,var(--tg-night));
+            --amber: var(--alife-warning-badge);
+            --rim: color-mix(in srgb,var(--amber) 76%,var(--tg-night));
+            --cream: color-mix(in srgb,var(--light) 80%,var(--tg-gold));
+        }
+        .flight-0 { --team: oklch(from var(--alife-error) .64 .225 h); }
+        .flight-1 { --team: oklch(from var(--alife-history-user) .61 .21 h); }
+        .flight-2 { --team: oklch(from var(--alife-warning-badge) .81 .19 h); }
+        .flight-3 { --team: oklch(from var(--alife-history-assistant) .675 .18 h); }
+        .flight-set {
+            --size: min(93cqw, calc(100cqh - 154px));
+            display: grid; justify-items: center; align-items: center; position: absolute; inset: 60px 0 80px;
+        }
+        .tg-rendered .flight-board, .flight-preview .flight-deck { display: none; }
+        .flight-board {
+            position: relative; width: var(--size); height: var(--size); container-type: inline-size;
+            border-radius: 6.6%; flex: none; background: var(--steel);
+            box-shadow: 0 0 0 calc(var(--size)*.004) var(--marine),0 0 0 calc(var(--size)*.012) var(--tg-gold),
+                0 0 0 calc(var(--size)*.017) var(--marine),0 calc(var(--size)*.015) 0 calc(var(--size)*.017) var(--tg-night),
+                0 calc(var(--size)*.042) calc(var(--size)*.05) calc(var(--size)*.012) var(--shadow);
+        }
+        .flight-board::before {
+            content: ""; position: absolute; inset: -1.4%; border-radius: 8%; pointer-events: none;
+            border: .62cqw solid transparent; background: linear-gradient(140deg,var(--cream),var(--amber) 25%,var(--tg-gold) 45%,var(--cream) 60%,var(--amber) 86%,var(--rim)) border-box;
+            mask: linear-gradient(var(--light) 0 0) padding-box exclude,linear-gradient(var(--light) 0 0);
+        }
+        .flight-map { display: block; width: 100%; height: 100%; }
+        .flight-map g, .flight-plane { color: var(--team); }
+        .flight-hangar {
+            position: absolute; width: 20%; height: 20%; display: grid; box-sizing: border-box;
+            grid-template: 4cqw 1fr 1fr / 1fr 1fr; padding: .35cqw 2.1cqw 1.2cqw; place-items: center;
+            --deep: color-mix(in srgb,var(--team) 65%,var(--tg-night));
+            background: linear-gradient(155deg,color-mix(in srgb,var(--team),var(--light)),var(--team) 33%,var(--deep));
+            border-radius: 19%; border: .37cqw solid var(--cream);
+            box-shadow: inset 0 .35cqw .3cqw color-mix(in srgb,var(--light) 57%,transparent),0 .6cqw var(--deep),0 .9cqw .9cqw var(--shadow);
+        }
+        .flight-hangar.flight-0 { left: 1.5%; top: 1.5%; }
+        .flight-hangar.flight-1 { right: 1.5%; top: 1.5%; }
+        .flight-hangar.flight-2 { right: 1.5%; bottom: 1.5%; }
+        .flight-hangar.flight-3 { left: 1.5%; bottom: 1.5%; }
+        .flight-hangar.flight-active::after {
+            content: ""; position: absolute; inset: -1.1cqw; border-radius: 23%; border: .58cqw solid var(--light);
+            box-shadow: 0 0 0 .32cqw var(--team),0 0 1.8cqw .35cqw var(--team); animation: fc-beacon 1.1s ease-in-out infinite alternate;
+        }
+        .flight-hangar > span {
+            grid-column: span 2; font-size: 2.6cqw; line-height: 1; font-weight: 800; color: var(--light); text-shadow: 0 .22cqw .25cqw var(--deep);
+        }
+        .flight-hangar b { padding: .05cqw .8cqw; background: var(--shadow); border-radius: 3cqw; font-size: 2.4cqw; }
+        .flight-hangar i {
+            width: 6.7cqw; height: 6.7cqw; border-radius: 50%; background: radial-gradient(var(--light) 40%,var(--cream));
+            box-shadow: inset 0 .3cqw .65cqw var(--shadow),0 .2cqw .12cqw var(--light);
+            font: 5.3cqw/6.7cqw system-ui; text-align: center; color: var(--amber); text-shadow: 0 .28cqw var(--rim);
+        }
+        .flight-hangar i span { display: block; animation: fc-arrive .62s .49s both; }
+        .flight-stage button { padding: 0; border: none; background: transparent; font: inherit; touch-action: manipulation; }
+        .flight-stage button:enabled { cursor: pointer; }
+        .flight-plane {
+            position: absolute; width: 6.85%; height: 6.85%; border-radius: 50%; transform: translate(-50%,-50%);
+            transition: left .62s ease-in-out,top .62s ease-in-out;
+        }
+        .flight-airframe, .flight-plane svg { display: block; width: 100%; height: 100%; }
+        .flight-airframe { animation: flight-lift .64s ease-in-out; }
+        .flight-plane svg { rotate: var(--direction); filter: drop-shadow(0 .4cqw .24cqw var(--shadow)); }
+        .flight-plane:not([data-step="-1"]) .flight-airframe::before {
+            content: ""; position: absolute; inset: -12%; border: .45cqw solid var(--light); border-radius: 50%; opacity: 0;
+            box-shadow: 0 0 1cqw var(--team); animation: fc-flare .5s .42s;
+        }
+        .flight-plane[data-step="0"] .flight-airframe { animation-name: fc-launch; }
+        .flight-plane[data-step="-1"] .flight-airframe { animation-name: fc-return; }
+        .flight-preview .flight-plane .flight-airframe { animation: none; }
+        .flight-plane b {
+            position: absolute; right: -12%; bottom: -10%; border-radius: 2cqw; min-width: 3.3cqw;
+            background: var(--tg-night); color: var(--light); font: 700 2.5cqw/3.3cqw system-ui;
+        }
+        .flight-plane:enabled {
+            pointer-events: auto; z-index: 2; box-shadow: 0 0 0 .35cqw var(--tg-night),0 0 0 .79cqw var(--light);
+            background: var(--cream);
+        }
+        .flight-plane:enabled .flight-airframe { animation: fc-ready .85s ease-in-out infinite alternate; }
+        .flight-plane:enabled:hover svg { scale: 1.2; }
+        .flight-plane:disabled { pointer-events: none; }
+        .flight-plane[data-step="@FlightChessTable.Finish"] { opacity: 0; transition: left .56s,top .56s,opacity .2s .45s; }
+        .flight-plane[data-step="@FlightChessTable.Finish"] .flight-airframe { animation-name: fc-landing; }
+        .flight-deck {
+            position: absolute; top: calc(100% + 6px); display: flex; align-items: center;
+            box-sizing: border-box; min-height: 56px; width: max-content; max-width: calc(100cqw - 152px);
+            gap: 10px; padding: 6px 14px 6px 6px; color: var(--light); border-radius: 18px;
+            background: linear-gradient(150deg,var(--marine),var(--tg-night));
+            border: 1px solid var(--tg-gold); box-shadow: inset 0 2px var(--steel),0 5px 14px var(--shadow);
+        }
+        .flight-deck button {
+            height: 42px; padding: 0 18px; border-radius: 12px; flex: none; pointer-events: auto;
+            font-weight: 800; line-height: 1.2; color: var(--tg-night);
+            background: linear-gradient(var(--cream),var(--tg-gold)); box-shadow: 0 3px var(--rim);
+        }
+        .flight-deck button:disabled {
+            color: var(--steel); background: var(--shadow); box-shadow: inset 0 1px 4px var(--tg-night);
+            pointer-events: none;
+        }
+        .flight-deck button:enabled:hover { transform: translateY(-2px); }
+        .flight-deck button:enabled:active { transform: translateY(2px); }
+        .flight-options { display: flex; gap: 4px; }
+        .flight-options button { padding: 0; width: 46px; }
+        .flight-options small { display: block; font-size: 11px; }
+        .flight-status {
+            font-size: 14px; line-height: 1.35; font-weight: 700; color: var(--cream); text-align: center;
+            text-wrap: balance; animation: fc-update .36s ease-out;
+        }
+        @@container flight (max-width: 560px) {
+            .flight-set { inset: 92px 0 80px; --size: min(93cqw,calc(100cqh - 188px)); }
+            .flight-deck { max-width: calc(100cqw - 92px); left: 8px; gap: 6px; padding-right: 8px; }
+            .flight-options button { width: clamp(32px,10cqw,44px); }
+            .flight-status { font-size: 12px; }
+        }
+        @@container flight (max-height: 540px) and (orientation: landscape) {
+            .flight-set { inset: 42px 0 56px; --size: min(93cqw,calc(100cqh - 112px)); }
+            .flight-deck { min-height: 46px; top: 100%; }
+            .flight-deck button { height: 35px; }
+        }
+        @@keyframes flight-lift { 45% { transform: translateY(-1.6cqw) scale(1.42) rotate(-16deg); } }
+        @@keyframes fc-launch { 38% { transform: translateY(-3cqw) scale(1.7) rotate(35deg); } 80% { transform: scale(1.15); } }
+        @@keyframes fc-return { 50% { transform: scale(.65) rotate(245deg); } 100% { transform: rotate(360deg); } }
+        @@keyframes fc-landing { 40% { transform: scale(1.4); } 100% { transform: rotate(90deg) scale(.3); } }
+        @@keyframes fc-flare { 0% { opacity: 1; transform: scale(.55); } 100% { opacity: 0; transform: scale(1.85); } }
+        @@keyframes fc-arrive { 0% { opacity: 0; transform: scale(.2) rotate(-100deg); } 55% { transform: scale(1.8) rotate(10deg); } }
+        @@keyframes fc-ready { to { transform: translateY(-.55cqw) scale(1.1); } }
+        @@keyframes fc-beacon { to { opacity: .42; } }
+        @@keyframes fc-update { from { color: var(--tg-gold); transform: translateY(3px); } }
+        @@media (prefers-reduced-motion: reduce) {
+            .flight-stage *, .flight-stage *::before, .flight-stage *::after { animation: none !important; transition: none !important; }
+        }
+    </style>
+}
+
+@code {
+    readonly FlightChessTable table = FlightChessTable.Instance;
+
+    static string Position(int seat, int plane, int step)
+    {
+        (int x, int y) = Point(seat, plane, step);
+        (int nextX, int nextY) = Point(seat, plane, step + 1);
+        int direction = step < 0 ? seat * 90 - 35 : (int)(Math.Atan2(nextY - y, nextX - x) * 180 / Math.PI) + 90;
+        return FormattableString.Invariant($"left:{x / 8.0}%;top:{y / 8.0}%;--direction:{direction}deg");
+    }
+
+    static (int X, int Y) Point(int seat, int plane, int step)
+    {
+        if (step < 0)
+            return ((seat is 0 or 3 ? 62 : 678) + plane % 2 * 60, (seat < 2 ? 79 : 695) + plane / 2 * 55);
+
+        int track = FlightChessTable.Track(seat, step);
+        (int x, int y) = step switch
+        {
+            0 => (128, 292),
+            <= 50 => FlightMap.Quarter[track % 13],
+            >= FlightChessTable.Finish => (400, 400),
+            _ => (FlightMap.Runway[step - 51], 400)
+        };
+        return (step is > 0 and <= 50 ? track / 13 : seat) switch
+        {
+            0 => (x, y),
+            1 => (800 - y, x),
+            2 => (800 - x, 800 - y),
+            _ => (y, 800 - x)
+        };
+    }
+}

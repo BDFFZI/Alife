@@ -16,16 +16,7 @@
 @if (Opened)
 {
     <div class="ddz-stage">
-        <div class="ddz-sky"></div>
-        <div class="ddz-beams" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div class="ddz-dust" aria-hidden="true">
-            @for (int i = 0; i < 26; i++)
-            {
-                <span style="@($"left:{i * 37 % 100}%;animation-duration:{6 + i % 7}s;animation-delay:-{i * 0.55:0.0}s;width:{2 + i % 3}px;height:{2 + i % 3}px;")"></span>
-            }
-        </div>
-        <div class="ddz-vignette"></div>
-
+        <TableScene Game="Doudizhu" Preview="@(table.IsPlaying == false)">
         <header class="ddz-topbar">
             <div class="ddz-brand">
                 <span class="ddz-brand-mark">斗</span>
@@ -82,13 +73,15 @@
 
         @if (table.IsPlaying)
         {
-            <div class="ddz-content">
+            <div class="ddz-content" data-phase="@table.Phase" data-player="@HumanIndex"
+                 data-last="@table.LastPlayerIndex" data-bids="@(table.Phase == DoudizhuPhase.Bidding ? table.Log.Count : 0)">
                 <section class="ddz-arena">
                     <div class="ddz-opponents">
                         @foreach (int seatIndex in OpponentIndices)
                         {
                             TableSeat seat = table.Seats[seatIndex];
-                            <div class="ddz-seat @(table.TurnSeat == seat ? "turn" : "")">
+                            <div class="ddz-seat @(table.TurnSeat == seat ? "turn" : "")"
+                                 data-seat="@seatIndex" data-count="@table.GetHand(seatIndex).Count">
                                 <div class="ddz-avatar @(seatIndex == table.LandlordIndex ? "landlord" : "")">@seat.Name.Substring(0, 1)</div>
                                 <div class="ddz-seat-info">
                                     <div class="ddz-seat-name">@seat.Name</div>
@@ -100,6 +93,10 @@
                                 @if (table.TurnSeat == seat)
                                 {
                                     <span class="ddz-badge">@PhaseVerb</span>
+                                }
+                                else if (seatIndex == table.LastPlayerIndex && table.LastCards.Count > 0)
+                                {
+                                    <span class="ddz-last">出牌</span>
                                 }
                             </div>
                         }
@@ -213,7 +210,7 @@
                         }
                         <span class="ddz-hand-count">我的手牌 · @hand.Count 张</span>
                     </div>
-                    <div class="ddz-hand">
+                    <div class="ddz-hand" data-active="@(IsMyTurn && table.Phase == DoudizhuPhase.Playing ? "true" : "false")">
                         @for (int index = 0; index < hand.Count; index++)
                         {
                             int cardIndex = index;
@@ -326,6 +323,7 @@
                 </div>
             </div>
         }
+        </TableScene>
     </div>
 }
 
@@ -384,64 +382,97 @@
         background: radial-gradient(circle at 50% 18%, #14573a 0%, #082b1c 44%, #030d09 100%);
     }
 
-    .ddz-sky {
-        position: absolute;
-        inset: 0;
-        background:
-            radial-gradient(circle at 16% 8%, rgba(86, 214, 150, .16), transparent 34%),
-            radial-gradient(circle at 84% 12%, rgba(232, 192, 125, .12), transparent 32%),
-            linear-gradient(180deg, rgba(4, 18, 12, .1), rgba(0, 0, 0, .45));
-        pointer-events: none;
-    }
-
-    .ddz-beams {
-        position: absolute;
-        inset: -20% -10% auto;
-        height: 70vh;
+    .ddz-stage > .tg-world {
         display: flex;
+        flex-direction: column;
+    }
+
+    .ddz-stage > .tg-world:not(.tg-rendered) {
+        background: inherit;
+    }
+
+    .ddz-stage .tg-rendered :is(.ddz-topbar, .ddz-setup, .ddz-content, .ddz-handbar) {
+        pointer-events: none;
+    }
+
+    .ddz-stage .tg-rendered :is(.ddz-btn, .ddz-setup-card, .ddz-log) {
+        pointer-events: auto;
+    }
+
+    .ddz-stage .tg-rendered :is(.ddz-table, .ddz-hand),
+    .ddz-stage .tg-world:not(.tg-rendered) .ddz-last {
+        display: none;
+    }
+
+    .ddz-stage .tg-rendered > .tg-camera {
+        z-index: 5;
+        pointer-events: auto;
+    }
+
+    .ddz-stage .tg-rendered .ddz-setup {
+        min-height: 0;
+        justify-items: start;
+        padding: 2vh 4vw;
+        overflow: auto;
+    }
+
+    .ddz-stage .tg-rendered .ddz-setup-card {
+        width: min(490px, 46vw);
+        padding: clamp(16px, 2.3vw, 32px);
+    }
+
+    .ddz-stage .tg-rendered .ddz-setup-slots {
+        gap: 6px;
+    }
+
+    .ddz-stage .tg-rendered .ddz-slot {
+        min-width: 0;
+        padding: 8px;
+    }
+
+    .ddz-stage .tg-rendered .ddz-arena {
+        justify-content: start;
+    }
+
+    .ddz-stage .tg-rendered .ddz-opponents {
+        width: min(88%, 900px);
+        flex-wrap: nowrap;
         justify-content: space-around;
-        pointer-events: none;
-        opacity: .5;
     }
 
-    .ddz-beams span {
-        width: 130px;
-        height: 100%;
-        background: linear-gradient(180deg, rgba(255, 233, 179, .22), transparent 80%);
-        filter: blur(18px);
-        transform-origin: top center;
-        animation: ddz-beam 9s ease-in-out infinite alternate;
+    .ddz-stage .tg-rendered .ddz-seat {
+        min-width: 0;
+        max-width: 31%;
+        background: color-mix(in srgb, var(--alife-console-bg) 74%, transparent);
     }
 
-    .ddz-beams span:nth-child(2) {
-        animation-delay: -3s;
-        opacity: .6;
+    .ddz-last {
+        color: var(--ddz-gold-bright);
+        font-size: 12px;
     }
 
-    .ddz-beams span:nth-child(3) {
-        animation-delay: -6s;
+    .ddz-stage .tg-rendered .ddz-panel {
+        width: clamp(218px, 18vw, 276px);
+        background: color-mix(in srgb, var(--alife-console-bg) 70%, transparent);
     }
 
-    .ddz-dust {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
+    .ddz-stage .tg-rendered .ddz-handbar {
+        padding: 0 50px 10px;
+        background: linear-gradient(transparent, var(--alife-console-bg));
+        box-shadow: none;
     }
 
-    .ddz-dust span {
-        position: absolute;
-        bottom: -8px;
-        border-radius: 50%;
-        background: rgba(255, 226, 160, .6);
-        box-shadow: 0 0 8px rgba(255, 226, 160, .45);
-        animation: ddz-dust linear infinite;
+    .ddz-stage .tg-rendered .ddz-controls {
+        margin-top: 4px;
     }
 
-    .ddz-vignette {
-        position: absolute;
-        inset: 0;
-        background: radial-gradient(circle at 50% 45%, transparent 42%, rgba(0, 0, 0, .5) 100%);
-        pointer-events: none;
+    .ddz-stage .tg-rendered :is(.ddz-hand-count, .ddz-turn-wait, .ddz-control-hint, .ddz-observer) {
+        color: var(--alife-text-inverse);
+        text-shadow: 0 1px 4px var(--alife-console-bg), 0 1px 8px var(--alife-console-bg);
+    }
+
+    .ddz-stage .tg-rendered .ddz-observer {
+        padding: 14px;
     }
 
     .ddz-topbar {
@@ -1558,17 +1589,6 @@
         color: rgba(255, 233, 179, .32);
     }
 
-    @@keyframes ddz-beam {
-        from { transform: rotate(-6deg) translateY(-4%); opacity: .35; }
-        to { transform: rotate(7deg) translateY(3%); opacity: .7; }
-    }
-
-    @@keyframes ddz-dust {
-        0% { opacity: 0; transform: translateY(0) scale(.6); }
-        12% { opacity: .8; }
-        100% { opacity: 0; transform: translateY(-86vh) scale(1.1); }
-    }
-
     @@keyframes ddz-opening-in {
         from { opacity: 0; transform: translate(-50%, -12px) scale(.96); }
         to { opacity: 1; transform: translate(-50%, 0) scale(1); }
@@ -1757,6 +1777,118 @@
             font-size: 72px;
         }
     }
+    @@media (max-width: 860px), (max-height: 570px) {
+        .ddz-stage .tg-rendered .ddz-setup {
+            place-items: end center;
+            padding: 10px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-setup-card {
+            width: min(550px, 100%);
+            padding: 12px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-setup-slots {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            margin-bottom: 12px;
+        }
+
+        .ddz-stage .tg-rendered :is(.ddz-setup-desc, .ddz-empty) {
+            margin-bottom: 10px;
+            font-size: 12px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-setup-title {
+            margin: 0 0 4px;
+            font-size: 24px;
+        }
+
+        .ddz-stage .tg-rendered :is(.ddz-setup-foot, .ddz-setup-kicker, .ddz-control-hint, .ddz-status, .ddz-badge, .ddz-brand-text small) {
+            display: none;
+        }
+
+        .ddz-stage .tg-rendered :is(.ddz-brand, .ddz-topbar, .ddz-seat, .ddz-actions, .ddz-opponents, .ddz-seat-meta, .ddz-turnline) {
+            gap: 5px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-topbar {
+            padding: 5px 8px;
+        }
+
+        .ddz-stage .tg-rendered :is(.ddz-brand-mark, .ddz-avatar) {
+            width: 28px;
+            height: 28px;
+            font-size: 14px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-brand-text {
+            font-size: 15px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-opponents {
+            width: 100%;
+        }
+
+        .ddz-stage .tg-rendered :is(.ddz-seat, .ddz-actions .ddz-btn) {
+            padding: 4px 7px;
+            font-size: 12px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-seat {
+            max-width: 47%;
+        }
+
+        .ddz-stage .tg-rendered .ddz-seat-name {
+            font-size: 12px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-seat-meta {
+            white-space: nowrap;
+        }
+
+        .ddz-stage .tg-rendered .ddz-handbar {
+            padding: 0 40px 6px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-controls .ddz-btn {
+            padding: 6px 20px;
+        }
+    }
+
+    @@media (max-width: 540px) {
+        .ddz-stage .tg-rendered .ddz-opponents:has(:nth-child(3)) :is(.ddz-avatar, .ddz-last) {
+            display: none;
+        }
+
+        .ddz-stage .tg-rendered .ddz-opponents:has(:nth-child(3)) .ddz-seat {
+            max-width: 32%;
+        }
+
+        .ddz-stage .tg-rendered .ddz-slot {
+            padding: 4px;
+        }
+    }
+
+    @@media (max-height: 570px) {
+        .ddz-stage .tg-rendered :is(.ddz-panel, .ddz-setup-title, .ddz-hand-count, .ddz-brand-text, .ddz-setup-desc) {
+            display: none;
+        }
+
+        .ddz-stage .tg-rendered .ddz-content {
+            padding-top: 4px;
+        }
+
+        .ddz-stage .tg-rendered .ddz-handbar {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .ddz-stage .tg-rendered .ddz-opening {
+            top: 42px;
+        }
+    }
 </style>
 
 @code {
@@ -1847,6 +1979,13 @@
     {
         if (firstRender)
             await EnsureClientScriptAsync();
+    }
+    protected override Task OnMusicFocusChangedAsync()
+    {
+        if (table.IsPlaying == false || table.Phase == DoudizhuPhase.Over)
+            return Task.CompletedTask;
+
+        return HasMusicFocus ? PlayMusicAsync() : StopMusicAsync();
     }
     public async ValueTask DisposeAsync()
     {
@@ -2100,14 +2239,14 @@
     }
     async Task PlayMusicAsync()
     {
-        if (musicEnabled == false)
+        await EnsureClientScriptAsync();
+        if (musicEnabled == false || HasMusicFocus == false)
             return;
 
         string source = SoundSource("bgm");
         if (source.Length == 0)
             return;
 
-        await EnsureClientScriptAsync();
         await JsRuntime.InvokeVoidAsync("__alifeDdzMusic", "bgm", source, MusicVolume);
     }
     async Task StopMusicAsync()
@@ -2158,7 +2297,7 @@
         return source;
     }
 
-    // 音效与场景脚本随插件注入，不依赖客户端 wwwroot。
+    // 音效脚本随插件注入，不依赖客户端 wwwroot。
     const string ClientScript = """
         if (typeof window.__alifeDdzPlay !== "function"
             || typeof window.__alifeDdzMusic !== "function"
@@ -2166,6 +2305,8 @@
             let audioContext = null;
             let musicGain = null;
             let musicSource = null;
+            let musicGeneration = 0;
+            let stopTimer = null;
             const buffers = new Map();
 
             window.__alifeDdzEnsure = function () {
@@ -2216,8 +2357,17 @@
                     if (typeof window.__alifeSoundStopMusic === "function")
                         window.__alifeSoundStopMusic(0.6);
                     const context = window.__alifeDdzEnsure();
-                    if (musicSource) return;
+                    if (musicSource) {
+                        if (stopTimer !== null) {
+                            clearTimeout(stopTimer);
+                            stopTimer = null;
+                            ramp(musicGain, volume, 1.6);
+                        }
+                        return;
+                    }
+                    const generation = musicGeneration;
                     const buffer = await load(name, uri);
+                    if (generation !== musicGeneration || musicSource) return;
                     if (!musicGain) {
                         musicGain = context.createGain();
                         musicGain.connect(context.destination);
@@ -2234,12 +2384,13 @@
                 }
             };
             window.__alifeDdzStopMusic = function (seconds) {
-                if (!musicSource || !musicGain) return;
-                const source = musicSource;
-                musicSource = null;
+                musicGeneration++;
+                if (!musicSource || stopTimer !== null) return;
                 ramp(musicGain, 0, seconds);
-                setTimeout(function () {
-                    try { source.stop(); } catch (error) { }
+                stopTimer = setTimeout(function () {
+                    musicSource.stop();
+                    musicSource = null;
+                    stopTimer = null;
                 }, seconds * 1000 + 60);
             };
             window.addEventListener("pointerdown", function (event) {

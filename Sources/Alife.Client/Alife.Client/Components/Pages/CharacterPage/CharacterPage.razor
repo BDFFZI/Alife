@@ -23,6 +23,10 @@ else
     string? avatar = ClientDataStore.GetAvatar(character);
     <div class="alife-shell" style="@(avatar == null ? null : $"--character-avatar: url({avatar}); --character-initial: transparent")">
         <header class="alife-heading">
+            @if (OnBack.HasDelegate)
+            {
+                <Button Type="@ButtonType.Text" Icon="@IconType.Outline.ArrowLeft" OnClick="@(() => OnBack.InvokeAsync())">返回</Button>
+            }
             <label class="workspace-avatar" title="更换头像">
                 <Avatar Size="@AvatarSize.Large" Src="@avatar">
                     @(character.Name.FirstOrDefault())
@@ -187,6 +191,7 @@ else
 
 @code {
     [Parameter] public string Name { get; set; } = "";
+    [Parameter] public EventCallback OnBack { get; set; }
 
     Character? character;
     ChatActivity? activity;
@@ -362,7 +367,10 @@ else
                 await ClientDataStore.SetAvatarAsync(character, null);
             CharacterSystem.DeleteCharacter(character);
             _ = NotificationService.Success(new NotificationConfig { Message = $"角色 [{character.Name}] 已删除喵。" });
-            Navigation.NavigateTo("/system");
+            if (OnBack.HasDelegate)
+                await OnBack.InvokeAsync();
+            else
+                Navigation.NavigateTo("/system");
         }
     }
 }

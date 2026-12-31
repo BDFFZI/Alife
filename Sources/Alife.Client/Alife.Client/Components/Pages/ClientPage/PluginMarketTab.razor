@@ -3,7 +3,6 @@
 @inject PluginCommunityService PluginCommunityService
 @inject IAlifeApplication AlifeApplication
 @inject StorageSystem StorageSystem
-@inject INotificationService NotificationService
 @implements IDisposable
 
 <div class="alife-pane-fill market-page">
@@ -104,16 +103,15 @@
                         }
                     }
                 </div>
+                @if (TotalPages > 1)
+                {
+                    <div class="market-pagination">
+                        <Pagination Current="currentPage" Total="VisiblePluginCount" PageSize="PageSize"
+                                    OnChange="@ChangePageIndex" ShowSizeChanger="false"/>
+                    </div>
+                }
             }
         </div>
-
-        @if (!isFetching && VisiblePluginCount > 0 && TotalPages > 1)
-        {
-            <div class="market-pagination">
-                <Pagination Current="currentPage" Total="VisiblePluginCount" PageSize="PageSize"
-                            OnChange="@ChangePageIndex" ShowSizeChanger="false"/>
-            </div>
-        }
     </div>
 </div>
 
@@ -123,9 +121,9 @@
     <div class="market-filter-body">
         <strong>排序</strong>
         <RadioGroup TValue="string" Value="@sortMode" ValueChanged="@((string value) => ChangeSortMode(value))">
+            <Radio RadioButton Value="@("hot")">综合热度</Radio>
             <Radio RadioButton Value="@("time")">最新发布</Radio>
             <Radio RadioButton Value="@("votes")">净赞数</Radio>
-            <Radio RadioButton Value="@("hot")">综合热度</Radio>
         </RadioGroup>
         @if (sortMode != "time")
         {
@@ -193,14 +191,10 @@
             <AntDesign.Text Type="@TextElementType.Secondary" Style="display: block; margin-top: 8px;">
                 未在插件市场注册，当前版本：@InspectingLocalPlugin?.Version
             </AntDesign.Text>
-            <Popconfirm Title="@($"确定要卸载 {inspectingLocalPluginId} 吗？")"
-                        OkText="卸载" CancelText="取消"
-                        OnConfirm="@UninstallLocalPlugin">
-                <Button Danger Loading="isOperatingLocal" Style="margin-top: 20px;">
-                    <Icon Type="@IconType.Outline.Delete"/>
-                    卸载
-                </Button>
-            </Popconfirm>
+            <Button Danger Loading="isFetching" OnClick="@UninstallLocalPlugin" Style="margin-top: 20px;">
+                <Icon Type="@IconType.Outline.Delete"/>
+                卸载
+            </Button>
         </div>
     }
 </Modal>
@@ -355,7 +349,7 @@
     .market-tags .excluded { background: var(--alife-error-bg); color: var(--alife-error); text-decoration: line-through; }
     #pluginMarketGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(244px, 100%), 1fr)); gap: 14px; padding: 4px; }
     .market-results { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-    .market-pagination { flex: none; display: flex; justify-content: center; padding: 10px; }
+    .market-pagination { display: flex; justify-content: center; padding-top: 12px; }
     .market-page .ant-pagination { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
     .market-page .ant-pagination-item { border-radius: var(--alife-radius-sm); }
     .market-page .ant-pagination-item-active { border-color: var(--alife-primary); }
@@ -392,7 +386,7 @@
     @@media (max-height: 340px) {
         .market-page { overflow-y: auto; }
         .market-results { min-height: 140px; }
-        .market-page:has(.market-search input:focus) :is(.market-browse, .market-pagination) { display: none; }
+        .market-page:has(.market-search input:focus) .market-browse { display: none; }
         .market-page:has(.market-search input:focus) .market-bar { padding-block: 5px; }
         .market-page:has(.market-search input:focus) .market-results { min-height: 0; }
     }
@@ -433,25 +427,23 @@
 </Modal>
 
 <PluginOperationUI @ref="operation"/>
-<ErrorWindowUI @bind-Value="@operException"/>
 
 @code {
     const string UndeclaredPlatform = "未声明";
     const string IncompatiblePlatform = "不兼容";
+    const string DefaultSortMode = "hot";
     PluginOperationUI operation = null!;
     bool isFetching => operation?.IsRunning == true;
-    bool isOperatingLocal;
     bool showFilters;
     int FilterCount => selectedTags.Count + (string.IsNullOrEmpty(platformFilter) ? 0 : 1) +
         (string.IsNullOrWhiteSpace(authorSearchText) ? 0 : 1);
     static readonly (string Value, string Label)[] Scopes = [("all", "全部插件"), ("installed", "已安装"), ("local", "仅本地")];
-    Exception? operException;
     PluginPackage? inspectingPlugin;
     string? inspectingLocalPluginId;
 
     //筛选输入条件
     string viewMode = "all";
-    string sortMode = "time";
+    string sortMode = DefaultSortMode;
     string searchText = "";
     string authorSearchText = "";
     string platformFilter = "";
@@ -487,7 +479,7 @@
     protected override void OnInitialized()
     {
         hideNoticeAnimation = StorageSystem.GetObject("Settings/PluginNoticeConfig", new NoticeAnimationConfig())?.HideNoticeAnimation ?? false;
-        sortMode = StorageSystem.GetObject("Settings/PluginMarketSort", "time") ?? "time";
+        sortMode = StorageSystem.GetObject<string>("Settings/PluginMarketSort") ?? DefaultSortMode;
         UpdatePluginOptions();
         PluginSystem.PluginSynced += OnPluginSynced;
         PluginCommunityService.SnapshotUpdated += OnCommunityUpdated;
@@ -717,7 +709,7 @@
         tagSearchText = "";
         authorSearchText = "";
         platformFilter = "";
-        ChangeSortMode("time");
+        ChangeSortMode(DefaultSortMode);
     }
     void ChangePageIndex(PaginationEventArgs args)
     {
@@ -731,29 +723,8 @@
     }
     async Task UninstallLocalPlugin()
     {
-        string? pluginId = inspectingLocalPluginId;
-        if (pluginId == null || isOperatingLocal)
-            return;
-
-        isOperatingLocal = true;
-        operException = null;
-        StateHasChanged();
-
-        try
-        {
-            await PluginSystem.UninstallPlugin(pluginId);
+        if (await operation.UninstallAsync([inspectingLocalPluginId!]))
             inspectingLocalPluginId = null;
-            _ = NotificationService.Success(new NotificationConfig { Message = $"已卸载 {pluginId}" });
-        }
-        catch (Exception ex)
-        {
-            operException = ex;
-        }
-        finally
-        {
-            isOperatingLocal = false;
-            StateHasChanged();
-        }
     }
 
     void OnHideNoticeAnimationChanged(bool checkedValue)

@@ -1,0 +1,36 @@
+@namespace Alife.Function.TableGame.BluffDice
+@using Alife.Function.TableGame
+@attribute [TableGame("吹牛骰", "三人摇骰，识破虚张声势", typeof(BluffDiceIcon), 7)]
+@inherits TableGameUI
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(BluffDiceService)" Title="吹牛骰" Icon="typeof(BluffDiceIcon)"
+             Subtitle="LIAR’S DICE" Music="Velvet" ActionSound="Dice" OpeningSound="Dice"
+             Guide="三人各五骰，1 只算 1，随机先叫全桌至少有几个某点数。下家须加个数或同个数加点数，也可质疑开骰，够数上家赢，不够质疑者赢。"
+             Roles="roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="BluffDice" Preview="@(table.IsPlaying == false)">
+            @if (table.IsPlaying)
+            {
+                <BluffBoardUI Table="table" />
+            }
+        </TableScene>
+    </MatchUI>
+
+    <style>
+        .tg-match:has(.tg-world[data-game="BluffDice"]) {
+            --tg-gold: color-mix(in srgb, var(--alife-warning-badge) 68%, var(--alife-text-inverse));
+            --tg-night: color-mix(in srgb, var(--alife-console-bg) 55%, var(--alife-warning-badge-text));
+        }
+        @@media (prefers-reduced-motion: no-preference) {
+            .tg-match:has(.tg-rendered .bd-board[data-finished="true"]) .tg-result {
+                animation-delay: 1.65s;
+            }
+        }
+    </style>
+}
+
+@code {
+    readonly BluffDiceTable table = BluffDiceTable.Instance;
+    readonly string[] roles = ["一号盅", "二号盅", "三号盅"];
+}

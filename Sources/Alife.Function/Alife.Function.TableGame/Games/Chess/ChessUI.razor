@@ -1,0 +1,129 @@
+@namespace Alife.Function.TableGame.Chess
+@using Alife.Function.TableGame
+@attribute [TableGame("国际象棋", "调兵遣将，将死对王", typeof(ChessIcon), 3)]
+@inherits TableGameUI
+
+@if (Opened)
+{
+    <div class="chess-game">
+        <MatchUI Table="table" Service="typeof(ChessService)" Title="国际象棋" Icon="typeof(ChessIcon)"
+                 Subtitle="CHESS" Music="Crown" ActionSound="Wood"
+                 VariationSound="Take" Variation="@(() => System.Linq.Enumerable.Count(table.Position.Board, piece => piece != '.'))"
+                 Guide="白先，点选棋子再点标记格，将死对方即胜。拖动环视，滚轮或双指缩放，双击空白处复位。右下角可切换俯视。易位点王再点目标格，兵到底线可升变，逼和、子力不足、三次重复或双方各走 50 步未动兵或吃子自动和棋。"
+                 Roles="roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+            <ChessBoardUI Table="table" />
+        </MatchUI>
+    </div>
+}
+
+<style>
+    .chess-game { display: contents; }
+    .chess-game .tg-setup .chess-camera, .chess-game .tg-setup .chess-move { display: none; }
+    .chess-game .tg-setup::before { background: linear-gradient(90deg, var(--tg-pane), var(--tg-shadow) 33%, transparent 70%); }
+    .chess-game .tg-seat { text-shadow: 0 2px 6px var(--tg-night); }
+    .chess-stage::after {
+        content:""; position:absolute; inset:0; pointer-events:none;
+        background:radial-gradient(ellipse at center, transparent 45%, color-mix(in srgb,var(--tg-night) 48%,transparent) 105%);
+    }
+    .chess-game .tg-match {
+        --chess-top: 64px;
+        --chess-inset: clamp(8px,1.6vmin,22px);
+        --tg-title: "Noto Serif SC", "STSong", "SimSun", serif;
+        --chess-metal: linear-gradient(160deg,var(--tg-ivory),var(--tg-gold) 36%,var(--alife-warning) 60%,var(--tg-glint) 92%);
+    }
+    .chess-game .tg-wordmark::before, .chess-game .tg-result:has(.tg-buttons)::after {
+        content: ""; display: block; margin: 0 auto .5em;
+        width: clamp(38px,6vh,72px); aspect-ratio: 1.5; background: var(--chess-metal);
+        clip-path: polygon(0 24%,24% 55%,26% 17%,39% 49%,50% 0,61% 49%,74% 17%,76% 55%,100% 24%,
+            87% 80%,13% 80%,13% 88%,87% 88%,87% 100%,13% 100%,13% 80%);
+    }
+    .chess-game .tg-wordmark h2 {
+        font-weight: 900; letter-spacing: .06em; text-indent: .06em;
+        background-image: linear-gradient(175deg,var(--tg-ivory) 24%,var(--tg-glint) 51%,var(--tg-gold) 52%,var(--tg-ivory) 89%);
+    }
+    .chess-game .tg-wordmark span { font-weight: 400; letter-spacing: .55em; }
+    .chess-game .tg-wordmark span::before, .chess-game .tg-wordmark span::after {
+        height: 7px; clip-path: polygon(0 44%,89% 44%,94% 0,100% 50%,94% 100%,89% 56%,0 56%);
+    }
+    .chess-game .tg-seat {
+        background: linear-gradient(105deg,var(--tg-edge),transparent 43%),var(--tg-pane);
+        border-inline: 2px solid var(--tg-gold);
+    }
+    .chess-game .tg-seat::before {
+        rotate: none; width: 12px; height: 15px; border: 0; background: var(--tg-glint);
+        clip-path: polygon(0 0,100% 0,94% 64%,75% 86%,50% 100%,25% 86%,6% 64%);
+    }
+    .chess-game .tg-seat + .tg-seat::before { background: var(--tg-night); }
+    .chess-game .tg-primary {
+        border-radius: 2px; background: var(--chess-metal); outline: 1px solid var(--tg-shadow);
+        outline-offset: -5px; text-shadow: 0 1px var(--tg-glint);
+    }
+    .chess-game .tg-primary:focus-visible { outline: 2px solid var(--tg-glint); outline-offset: 2px; }
+    .chess-game .tg-player, .chess-game .tg-tool { border-radius: 3px; }
+    .chess-game .tg-current {
+        background: linear-gradient(0deg,var(--tg-edge),transparent 80%),var(--tg-pane);
+        box-shadow: inset 0 -2px var(--tg-gold), 0 3px 14px var(--tg-shadow);
+    }
+    .chess-game .tg-turn {
+        top: auto; left: auto; bottom: var(--chess-inset); right: calc(var(--chess-inset) + 48px);
+        max-width: calc(100% - 260px); padding: 6px 28px;
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        font-size: clamp(15px,1.5vw,24px); line-height: 1.35;
+        animation: chess-turn 1.65s both;
+    }
+    .chess-game .tg-turn::before, .chess-game .tg-turn::after {
+        content: ""; position: absolute; left: 12px; top: calc(50% - 3px);
+        width: 6px; height: 6px; rotate: 45deg;
+        background: var(--chess-metal); box-shadow: 0 0 8px var(--tg-gold);
+    }
+    .chess-game .tg-turn::after { left: auto; right: 12px; }
+    @@keyframes chess-turn {
+        0% { opacity: 0; clip-path: inset(0 50%); transform: translateY(6px); }
+        28% { opacity: 1; clip-path: inset(0); transform: none; text-shadow: 0 0 12px var(--tg-gold); }
+        74% { opacity: 1; transform: none; }
+        100% { opacity: 0; transform: translateY(-8px); }
+    }
+    .chess-game .tg-panel, .chess-game .tg-panel::before { border-radius: 3px; border-color: var(--tg-edge); }
+    .chess-game .tg-result:has(.tg-buttons) {
+        inset: auto auto 58px var(--chess-inset); translate: none;
+        width: clamp(268px,23vw,380px); max-width: 94vw;
+        gap: 12px; padding: 22px; border-color: var(--tg-gold);
+        box-shadow: 0 10px 48px var(--tg-shadow), inset 0 0 24px var(--tg-edge);
+    }
+    .chess-game .tg-result:has(.tg-buttons)::after { order: -1; margin-bottom: 0; }
+    .chess-game .tg-result strong { font: bold clamp(16px,1.3vw,21px)/1.5 var(--tg-title); }
+    .chess-game .tg-buttons button { min-height: 40px; }
+    @@media (prefers-reduced-motion: no-preference) {
+        .chess-game .tg-result:has(.tg-buttons)::after, .chess-game .tg-wordmark::before {
+            animation: chess-crown .84s cubic-bezier(.18,.72,.19,1) both;
+        }
+        .chess-game .tg-result strong { animation: chess-verdict .58s .18s ease-out both; }
+    }
+    @@keyframes chess-crown { from { opacity: 0; transform: translateY(-14px) scale(.72); } }
+    @@keyframes chess-verdict { from { opacity: 0; transform: translateY(6px); } }
+    @@media (min-width: 741px) and (max-width: 1060px) {
+        .chess-game .tg-players { max-width: calc(100% - 404px); }
+    }
+    @@media (max-width: 740px) and (orientation: portrait) {
+        .chess-game .tg-match { --chess-top: 93px; }
+        .chess-game .tg-result:has(.tg-buttons) {
+            left: 50%; translate: -50% 0; width: 94vw; gap: 8px; padding: 14px;
+        }
+    }
+    @@media (max-height: 580px) and (orientation: landscape) {
+        .chess-game .tg-match { --chess-top: 44px; }
+        .chess-game .tg-wordmark::before, .chess-game .tg-result:has(.tg-buttons)::after { display: none; }
+        .chess-game .tg-result:has(.tg-buttons) { padding: 14px; gap: 8px; }
+    }
+    @@media (max-width: 500px) {
+        .chess-game .tg-turn {
+            top: var(--chess-top); bottom: auto; left: 50%; right: auto; translate: -50% 0;
+            max-width: 94vw; font-size: 15px; padding-block: 4px;
+        }
+    }
+</style>
+
+@code {
+    readonly ChessTable table = ChessTable.Instance;
+    readonly string[] roles = ["白方", "黑方"];
+}

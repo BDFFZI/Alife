@@ -1,0 +1,16 @@
+@namespace Alife.Function.TableGame.Reversi
+
+<svg viewBox="0 0 48 48" width="40" height="40" aria-hidden="true"
+     style="--rv-ink:oklch(from var(--alife-history-memory) .16 .05 calc(h - 30));--rv-ion:oklch(from var(--alife-history-memory) .89 .15 calc(h - 102));--rv-uv:oklch(from var(--alife-history-memory) .75 .2 h)">
+    <path d="M8 4H40L46 10V41L40 47H8L2 41V10Z" fill="var(--rv-ink)" stroke="var(--rv-uv)" />
+    <path d="M8 1H40L46 7V38L40 44H8L2 38V7Z" fill="color-mix(in srgb,var(--rv-ink) 81%,var(--rv-uv))" stroke="var(--rv-ion)" stroke-width="1.5" />
+    <path d="M24 1V44M2 23H46" stroke="var(--rv-ion)" opacity=".45" />
+    <g fill="var(--rv-ink)" stroke="var(--rv-ion)">
+        <circle cx="14" cy="14" r="8" /><circle cx="34" cy="34" r="8" />
+        <circle cx="34" cy="13" r="8" /><circle cx="14" cy="33" r="8" />
+    </g>
+    <g fill="var(--alife-text-inverse)">
+        <circle cx="14" cy="12" r="8" /><circle cx="34" cy="32" r="8" />
+        <path d="M29 12Q30 8 35 8M9 32Q10 28 15 28" fill="none" stroke="var(--alife-text-inverse)" stroke-width="2" stroke-linecap="round" opacity=".5" />
+    </g>
+</svg>

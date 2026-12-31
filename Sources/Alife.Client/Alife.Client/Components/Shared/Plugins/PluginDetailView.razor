@@ -83,14 +83,10 @@
             }
             @if (isInstalled)
             {
-                <Popconfirm Title="@($"确定要卸载 {PluginPackage.Name} 吗？")"
-                            OkText="卸载" CancelText="取消"
-                            OnConfirm="@Uninstall">
-                    <Button Danger Loading="isOperating" Disabled="isOperating">
-                        <Icon Type="@IconType.Outline.Delete"/>
-                        卸载
-                    </Button>
-                </Popconfirm>
+                <Button Danger Loading="isOperating" Disabled="isOperating" OnClick="@Uninstall">
+                    <Icon Type="@IconType.Outline.Delete"/>
+                    卸载
+                </Button>
             }
             <Button Type="@(IsInCart ? ButtonType.Primary : ButtonType.Default)" OnClick="@ToggleCart">
                 <WrenchIcon/>
@@ -280,7 +276,7 @@
 
     async Task Uninstall()
     {
-        await operation.UninstallAsync([PluginPackage]);
+        await operation.UninstallAsync([PluginPackage.Id]);
         RefreshState();
     }
 }

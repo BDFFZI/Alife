@@ -1,31 +1,46 @@
+<Modal Visible="@(hasProxy == null)" Title="有可用的网络代理（梯子）吗？"
+       Footer="null" Closable="false" MaskClosable="false" Keyboard="false"
+       Centered="true" DestroyOnClose="true" Width="@("min(440px, 94vw)")">
+    <div class="mirror-network-options">
+        <button type="button" @onclick="@(() => ChooseNetwork(true))">
+            <strong>有，我会自行开启代理</strong>
+            <small>默认关闭所有镜像，使用原始下载地址。</small>
+            <Icon Type="@IconType.Outline.Right"/>
+        </button>
+        <button type="button" @onclick="@(() => ChooseNetwork(false))">
+            <strong>没有，自动配置镜像</strong>
+            <small>镜像很不稳定，可能连不上或下载极慢。</small>
+            <Icon Type="@IconType.Outline.Right"/>
+        </button>
+    </div>
+</Modal>
+
 <div class="step-content">
     <div class="step-icon" style="background:var(--alife-primary-bg);color:var(--alife-primary);">
         <Icon Type="@IconType.Outline.CloudServer" Style="font-size:28px;"/>
     </div>
     <h2 class="step-title">配置下载镜像</h2>
-    <p class="step-desc">
-        在中国大陆可使用镜像下载环境依赖、插件和客户端更新。GitHub 镜像可选。
-    </p>
+    <p class="step-desc">可分别为环境依赖、插件和客户端更新设置镜像。</p>
 
-    <Alert ShowIcon="true" Type="AlertType.Warning" Class="step-alert"
-           Message="GitHub 镜像可能失效。下载异常时，可在「镜像配置」里更新。"></Alert>
+    @if (hasProxy == true)
+    {
+        <Alert ShowIcon="true" Type="AlertType.Info" Class="step-alert"
+               Message="请自行开启代理，不要使用镜像功能。"/>
+    }
+    else if (hasProxy == false)
+    {
+        <Alert ShowIcon="true" Type="AlertType.Warning" Class="step-alert"
+               Message="自动配置的镜像很不稳定，可能频繁连接失败或下载速度极慢。遇到问题时，可在「系统管理 → 系统配置 → 镜像配置」中更换镜像。"/>
+    }
     
     <div class="mirror-list">
-        @foreach (var mirror in AvailableMirrors)
+        @foreach (MirrorItem mirror in AvailableMirrors)
         {
             <div class="mirror-item @(mirror.Id == "github" && enabledMirrors[mirror.Id] ? "mirror-item-expanded" : "")">
                 <div class="mirror-main">
                     <div class="mirror-name">
                         @mirror.Name
                         <Tag>@mirror.Provider</Tag>
-                        @if (mirror.Recommended)
-                        {
-                            <Tag Color="@("green")">稳定</Tag>
-                        }
-                        else
-                        {
-                            <Tag Color="@("orange")">不稳定</Tag>
-                        }
                     </div>
                     <Text Type="@TextElementType.Secondary" Style="font-size: 12px;">@mirror.Description</Text>
                     
@@ -64,7 +79,7 @@
                         }
                     }
                 </div>
-                <Switch @bind-Value="@enabledMirrors[mirror.Id]"/>
+                <Switch @bind-Value="@enabledMirrors[mirror.Id]" Disabled="@(hasProxy == null)"/>
             </div>
         }
     </div>
@@ -74,7 +89,7 @@
             <Icon Type="@IconType.Outline.ArrowLeft"/>
             上一步
         </Button>
-        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" OnClick="@OnNext">
+        <Button Type="@ButtonType.Primary" Size="@ButtonSize.Large" OnClick="@OnNext" Disabled="@(hasProxy == null)">
             下一步
             <Icon Type="@IconType.Outline.ArrowRight"/>
         </Button>
@@ -88,7 +103,6 @@
         string Name,
         string Provider,
         string Description,
-        bool Recommended,
         Dictionary<string, string> UrlMappings,
         Dictionary<string, string> EnvironmentVariables
     );
@@ -97,23 +111,20 @@
         new(
             "pypi",
             "PyPI 镜像",
-            "阿里云",
+            "华为云",
             "用于在国内下载 Python 包环境",
-            true,
             new Dictionary<string, string>(),
             new Dictionary<string, string> {
-                { "PIP_INDEX_URL", "https://mirrors.aliyun.com/pypi/simple/" },
-                { "PIP_TRUSTED_HOST", "mirrors.aliyun.com" }
+                { "PIP_INDEX_URL", "https://repo.huaweicloud.com/repository/pypi/simple/" }
             }
         ),
         new(
             "pytorch-cuda",
             "PyTorch-CUDA 镜像",
-            "阿里云",
+            "南京大学",
             "用于在国内下载 CUDA 环境",
-            true,
             new Dictionary<string, string> {
-                { "--index-url https://download.pytorch.org/whl/cu128", "--find-links https://mirrors.aliyun.com/pytorch-wheels/cu128" }
+                { "--index-url https://download.pytorch.org/whl/cu128", "--index-url https://mirrors.nju.edu.cn/pytorch/whl/cu128" }
             },
             new Dictionary<string, string>()
         ),
@@ -122,7 +133,6 @@
             "GitHub 加速",
             "社区",
             "用于下载 GitHub 上的插件和客户端更新",
-            false,
             new Dictionary<string, string>(),
             new Dictionary<string, string>()
         ),
@@ -133,36 +143,40 @@
     [Parameter] public EventCallback OnPrevStep { get; set; }
     [Parameter] public EventCallback OnNextStep { get; set; }
 
-    readonly Dictionary<string, bool> enabledMirrors = new();
+    readonly Dictionary<string, bool> enabledMirrors = AvailableMirrors.ToDictionary(mirror => mirror.Id, _ => false);
+    bool? hasProxy;
 
-    protected override void OnInitialized()
+    void ChooseNetwork(bool useProxy)
     {
+        hasProxy = useProxy;
         foreach (MirrorItem mirror in AvailableMirrors)
-            enabledMirrors[mirror.Id] = true;
+            enabledMirrors[mirror.Id] = useProxy == false;
     }
 
     void ApplyMirrors()
     {
-        var urlMap = new Dictionary<string, string>();
-        var envVars = new Dictionary<string, string>();
+        Dictionary<string, string> urlMap = new();
+        Dictionary<string, string> envVars = new();
 
-        foreach (var mirror in AvailableMirrors)
+        foreach (MirrorItem mirror in AvailableMirrors)
         {
-            if (enabledMirrors.GetValueOrDefault(mirror.Id))
-            {
-                if (mirror.Id == "github")
-                {
-                    if (selectedGithubDomain.Length > 0)
-                        GithubMirrorPicker.SetMappings(urlMap, selectedGithubDomain);
-                }
-                else
-                {
-                    foreach (var kv in mirror.UrlMappings)
-                        urlMap[kv.Key] = kv.Value;
-                    foreach (var kv in mirror.EnvironmentVariables)
-                        envVars[kv.Key] = kv.Value;
-                }
-            }
+            if (enabledMirrors[mirror.Id] == false)
+                continue;
+
+            if (mirror.Id == "github" && selectedGithubDomain.Length > 0)
+                GithubMirrorPicker.SetMappings(urlMap, selectedGithubDomain);
+            foreach ((string key, string value) in mirror.UrlMappings)
+                urlMap[key] = value;
+            foreach ((string key, string value) in mirror.EnvironmentVariables)
+                envVars[key] = value;
+        }
+
+        // 重走引导时，清除旧版留下的受信任主机和已关闭的 pip 镜像。
+        foreach ((string key, string previous) in AlifeMirror.MirrorEnvironmentVariables)
+        {
+            if (key is "PIP_INDEX_URL" or "PIP_TRUSTED_HOST" && envVars.ContainsKey(key) == false
+                && Environment.GetEnvironmentVariable(key) == previous)
+                Environment.SetEnvironmentVariable(key, null);
         }
 
         AlifeMirror.SetMirrorUrlMap(urlMap);
@@ -179,6 +193,42 @@
 }
 
 <style>
+    .mirror-network-options {
+        display: grid;
+        gap: 12px;
+    }
+
+    .mirror-network-options button {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 12px;
+        padding: 14px 16px;
+        text-align: left;
+        color: var(--alife-text);
+        background: var(--alife-bg-subtle);
+        border: 1px solid var(--alife-border);
+        border-radius: var(--alife-radius);
+        cursor: pointer;
+    }
+
+    .mirror-network-options button:is(:hover, :focus-visible) {
+        background: var(--alife-primary-bg);
+        border-color: var(--alife-primary);
+    }
+
+    .mirror-network-options small {
+        grid-column: 1;
+        text-wrap: balance;
+        color: var(--alife-text-secondary);
+        font-size: 13px;
+    }
+
+    .mirror-network-options .anticon {
+        grid-area: 1 / 2 / 3;
+        align-self: center;
+        color: var(--alife-primary-text);
+    }
+
     .step-nav {
         display: flex;
         justify-content: space-between;

@@ -1,0 +1,52 @@
+@namespace Alife.Function.VirtualWorld
+@using Alife.Framework
+@using Alife.Client
+@inherits CharacterMenu
+@attribute [CharacterMenu("属性背包", "heart")]
+@inject ClientDataStore Avatars
+@implements IDisposable
+
+@if (Character.Owner == null)
+{
+    <WorldPanel>
+        @{
+            WorldPlatform world = WorldPlatform.Current;
+            WorldCharacter person = world.GetCharacter(Character.Name);
+            string location = world.Worlds.GetValueOrDefault(person.WorldId, "桌面未加载");
+        }
+        <div class="profileScene">
+            <section aria-label="人物属性" class="profileHeader">
+                <div class="identity">
+                    <div class="portraitFrame">
+                        @if (Avatars.GetAvatar(Character) is string avatar)
+                        {
+                            <img src="@avatar" alt="@Character.Name" />
+                        }
+                        else
+                        {
+                            <span>@Character.Name.FirstOrDefault()</span>
+                        }
+                    </div>
+                    <div class="identityText">
+                        <h3 title="@Character.Name">@Character.Name</h3>
+                        <div><i class="vw-glyph pin"></i><span title="@location">@location</span></div>
+                    </div>
+                </div>
+                <NeedsUI Actor="@Character.Name" Needs="person.Needs" @key="Character.Name" />
+            </section>
+            <InventoryUI Actor="@Character.Name" Person="person" @key="Character.Name" />
+        </div>
+    </WorldPanel>
+}
+else
+{
+    <p>系统角色没有个人属性与背包。</p>
+}
+
+@code {
+    public void Dispose() => Avatars.AvatarChanged -= OnAvatarChanged;
+
+    protected override void OnInitialized() => Avatars.AvatarChanged += OnAvatarChanged;
+
+    void OnAvatarChanged() => _ = InvokeAsync(StateHasChanged);
+}

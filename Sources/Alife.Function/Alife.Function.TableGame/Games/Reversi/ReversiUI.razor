@@ -1,0 +1,287 @@
+@namespace Alife.Function.TableGame.Reversi
+@using System
+@using System.Collections.Generic
+@using System.Linq
+@using Alife.Function.TableGame
+@using Microsoft.AspNetCore.Components.Web
+@inherits TableGameUI
+@attribute [TableGame("黑白棋", "八向夹击，翻子争角", typeof(ReversiIcon), 8)]
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(ReversiService)" Title="黑白棋" Icon="typeof(ReversiIcon)"
+             Subtitle="REVERSI" Music="Crown" ActionSound="Flip"
+             Guide="随机分色，黑棋先行，点击圆点翻转横、竖、斜线夹住的对方棋子。无棋可下自动跳过，双方都不能下时子多者胜。"
+             Roles="table.Roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="Reversi" Preview="@(table.IsPlaying == false)">
+            @{
+                ReversiBoard board = table.Board;
+                TableSeat? turn = table.TurnSeat;
+                bool canPlay = turn?.IsHuman == true && table.IsPaused == false;
+                char lastColor = board.LastMove < 0 ? '.' : board[board.LastMove];
+            }
+            <div class="rv-stage">
+                @if (table.IsPlaying)
+                {
+                    <div class="rv-score" role="status">
+                        <b class="rv-black" aria-label="黑棋"><i class="rv-disc"></i>@board.BlackCount</b>
+                        @if (lastColor != '.')
+                        {
+                            <em @key="board" class="@(lastColor == 'B' ? "rv-black" : "rv-white")" aria-hidden="true">+@(board.Flipped.Count + 1)</em>
+                        }
+                        @if (board.Passed)
+                        {
+                            @table.PassNotice
+                        }
+                        else if (board.LastMove >= 0)
+                        {
+                            <span @key="board.LastMove" class="@(lastColor == 'B' ? "rv-black" : "rv-white")">@($"{ReversiBoard.Coordinate(board.LastMove)} · 翻 {board.Flipped.Count} 子")</span>
+                        }
+                        else
+                        {
+                            <span>黑棋先行</span>
+                        }
+                        <b class="rv-white" aria-label="白棋">@board.WhiteCount<i class="rv-disc"></i></b>
+                    </div>
+                }
+                <div class="rv-game">
+                    <div class="rv-frame">
+                        @for (int axis = 0; axis < 8; axis++)
+                        {
+                            <span class="rv-file" style="grid-column:@(axis + 2)">@((char)('a' + axis))</span>
+                            <span class="rv-rank" style="grid-row:@(axis + 2)">@(axis + 1)</span>
+                        }
+                        <div class="rv-grid" data-last="@board.LastMove" data-turn="@board.Turn">
+                            @for (int square = 0; square < 64; square++)
+                            {
+                                string point = ReversiBoard.Coordinate(square);
+                                char disc = board[square];
+                                bool flipped = disc != '.' && board.Flipped.Contains(square);
+                                bool legal = board.Moves.TryGetValue(square, out List<int>? flips);
+                                string label = legal ? $"{point} 可翻 {flips!.Count} 子" : $"{point} {disc switch { 'B' => "黑棋", 'W' => "白棋", _ => "空位" }}";
+                                <button type="button" class="rv-cell @(square == board.LastMove ? "rv-last" : "")" aria-label="@label"
+                                        data-disc="@disc" data-flips="@flips?.Count" style="@(flipped ? FlipStyle(square, board.LastMove) : null)"
+                                        disabled="@(canPlay == false || legal == false)" @onclick="() => table.Move(turn!, point)">
+                                    @if (disc != '.')
+                                    {
+                                        @if (flipped)
+                                        {
+                                            <i @key="board" class="rv-trace @(disc == 'B' ? "rv-black" : "rv-white")"></i>
+                                        }
+                                        <i @key="disc" class="rv-disc @(disc == 'B' ? "rv-black" : "rv-white") @(flipped ? "rv-flip" : "")">
+                                            @if (flipped || square == board.LastMove)
+                                            {
+                                                <i class="rv-pulse"></i>
+                                            }
+                                        </i>
+                                    }
+                                    else if (legal)
+                                    {
+                                        <i class="rv-hint @(board.Turn == 'B' ? "rv-black" : "rv-white")">
+                                            <span>@(flips!.Count)</span>
+                                        </i>
+                                    }
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </TableScene>
+    </MatchUI>
+    <style>
+        .tg-match:has(.tg-world[data-game="Reversi"]) {
+            --tg-night: color-mix(in srgb, var(--alife-console-bg) 16%, oklch(from var(--alife-history-memory) .13 .045 calc(h - 30)));
+            --tg-gold: oklch(from var(--alife-history-memory) .89 .15 calc(h - 102));
+            --rv-violet: oklch(from var(--alife-history-memory) .77 .2 h);
+            --rv-steel: color-mix(in srgb, var(--tg-night) 64%, var(--alife-primary-border));
+            --rv-pearl: color-mix(in srgb, var(--tg-ivory) 87%, var(--tg-gold));
+        }
+        .rv-black, .rv-white {
+            --rv-glow: color-mix(in srgb, var(--rv-neon) 43%, transparent);
+            --rv-haze: color-mix(in srgb, var(--rv-neon) 16%, transparent);
+        }
+        .rv-black { --rv-neon: var(--tg-gold); }
+        .rv-white { --rv-neon: var(--rv-violet); }
+
+        .rv-stage {
+            position: absolute; inset: 64px 8px 8px; container-type: size;
+            display: grid; place-items: center; pointer-events: none;
+            color: var(--tg-ivory); font-variant-numeric: tabular-nums;
+        }
+        .rv-game {
+            position: relative; width: min(94cqw, 88cqh); aspect-ratio: 1;
+            container-type: inline-size;
+        }
+        .tg-rendered .rv-game {
+            position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+        }
+        .tg-rendered .rv-cell { pointer-events: none; }
+        .rv-frame {
+            display: grid; position: relative; grid-template: 5.5% repeat(8, 1fr) 5.5% / 5.5% repeat(8, 1fr) 5.5%;
+            aspect-ratio: 1; pointer-events: none; border-radius: 3.6%; transform-style: preserve-3d;
+            transform: translateY(-4.6%) perspective(235cqw) rotateX(16deg);
+            color: var(--rv-pearl); font: 650 clamp(9px, 2.3cqw, 22px)/1 Consolas, monospace;
+            background:
+                linear-gradient(121deg, transparent 12%, var(--tg-edge) 13%, transparent 24% 75%, var(--rv-steel) 93%, transparent),
+                repeating-linear-gradient(0deg, var(--tg-shadow) 0 1px, transparent 1px 3px),
+                linear-gradient(155deg, var(--rv-steel), var(--tg-night) 36% 71%, var(--rv-steel));
+            box-shadow: inset 0 0 0 .23cqw var(--tg-glint), inset 0 0 1.4cqw var(--tg-gold),
+                0 .65cqw var(--rv-steel), 0 1.2cqw var(--tg-night), 0 1.56cqw var(--tg-glint),
+                0 1.93cqw var(--rv-violet), 0 2.75cqw var(--tg-night), 0 3cqw var(--rv-steel),
+                0 3.8cqw 2.2cqw -1.5cqw var(--tg-gold), 0 6cqw 6cqw -1cqw var(--tg-night), 0 0 5cqw var(--tg-edge);
+        }
+        .rv-frame::before {
+            content: ""; position: absolute; inset: 100% 4% auto; height: 2.6%; pointer-events: none;
+            background: repeating-linear-gradient(115deg, var(--tg-night) 0 .45cqw, var(--rv-steel) .48cqw .62cqw, transparent .66cqw 1cqw);
+            mask-image: linear-gradient(90deg, transparent, var(--tg-night) 7% 19%, transparent 20% 42%, var(--tg-night) 44% 56%, transparent 58% 80%, var(--tg-night) 81% 93%, transparent);
+        }
+        .rv-file, .rv-rank { place-self: center; }
+        .rv-file { grid-row: 1; padding-top: 1cqw; text-shadow: 0 93.5cqw var(--rv-pearl); }
+        .rv-rank { grid-column: 1; padding-left: 1cqw; text-shadow: 93.5cqw 0 var(--rv-pearl); }
+        .rv-grid {
+            grid-area: 2/2/10/10; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr);
+            position: relative; transform-style: preserve-3d;
+            --rv-wire: color-mix(in srgb, var(--tg-glint) 45%, transparent);
+            background:
+                linear-gradient(126deg, transparent 18%, color-mix(in srgb, var(--rv-pearl) 8%, transparent) 19%, transparent 31% 33%, var(--tg-shadow) 45%, transparent 56%),
+                radial-gradient(ellipse at 105% 83%, color-mix(in srgb, var(--rv-violet) 45%, transparent), transparent 52%),
+                radial-gradient(ellipse at 10% -16%, color-mix(in srgb, var(--tg-gold) 49%, transparent), transparent 62%),
+                radial-gradient(ellipse, var(--tg-night), color-mix(in srgb, var(--tg-night) 53%, var(--rv-steel)));
+            box-shadow: 0 0 0 .22cqw var(--tg-glint), 0 0 0 .63cqw var(--tg-night),
+                inset 0 0 2.3cqw var(--tg-edge), 0 0 1.7cqw var(--tg-edge);
+        }
+        .rv-cell {
+            display: grid; place-items: center; position: relative; transform-style: preserve-3d;
+            pointer-events: auto; margin: 0; padding: 0; border: none; min-width: 0; min-height: 0; touch-action: manipulation; opacity: 1;
+            background: linear-gradient(153deg, color-mix(in srgb, var(--tg-ivory) 6%, transparent), transparent 63%, var(--tg-shadow));
+            box-shadow: inset 1px 1px var(--rv-wire), inset -1px -1px var(--tg-shadow), inset 0 0 0 .42cqw color-mix(in srgb, var(--tg-night) 28%, transparent);
+        }
+        .rv-cell::before {
+            content: ""; position: absolute; width: 13%; height: 13%; left: -6.5%; top: -6.5%; pointer-events: none;
+            background: linear-gradient(var(--tg-glint) 0 0) center / 100% 1px no-repeat,
+                        linear-gradient(var(--tg-glint) 0 0) center / 1px 100% no-repeat;
+        }
+        .rv-cell:enabled { cursor: pointer; }
+        .rv-cell:enabled:is(:hover,:focus-visible), .rv-last {
+            background: radial-gradient(circle, var(--tg-shadow), var(--tg-edge));
+            outline: 1px solid var(--tg-gold); outline-offset: -1px;
+        }
+        .rv-hint {
+            width: 45%; pointer-events: none; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+            background: radial-gradient(circle, var(--tg-ivory) 6%, var(--rv-neon) 12%, var(--rv-haze) 42%, transparent 67%);
+            box-shadow: 0 0 0 1px var(--rv-neon), 0 0 1.7cqw var(--rv-glow), inset 0 0 .8cqw var(--rv-glow);
+            color: var(--tg-ivory); font: 700 max(12px, 2.65cqw)/1 system-ui;
+        }
+        .rv-hint span { opacity: 0; }
+        .rv-cell:enabled:is(:hover,:focus-visible) .rv-hint { background: var(--tg-night); transform: scale(1.25); }
+        .rv-cell:enabled:is(:hover,:focus-visible) .rv-hint span { opacity: 1; }
+
+        .rv-disc {
+            --rv-obsidian: radial-gradient(ellipse 69% 41% at 39% 11%, var(--rv-steel), transparent 95%),
+                radial-gradient(ellipse at 50% 49%, var(--tg-night) 48%, color-mix(in srgb, var(--tg-night) 70%, var(--tg-gold)) 74%);
+            --rv-ceramic: radial-gradient(ellipse at 35% 26%, var(--tg-ivory) 15%, var(--rv-pearl) 45%,
+                color-mix(in srgb, var(--tg-ivory) 66%, var(--rv-steel)) 66%, var(--rv-violet));
+            position: relative; display: block; width: 81%; aspect-ratio: 1; border-radius: 50%;
+            transform-style: preserve-3d; pointer-events: none;
+            box-shadow: 0 .65cqw .75cqw var(--tg-night), 0 1cqw 1.35cqw var(--tg-shadow);
+        }
+        .rv-black .rv-disc, .rv-disc.rv-black { --rv-face: var(--rv-obsidian); --rv-back: var(--rv-ceramic); }
+        .rv-white .rv-disc, .rv-disc.rv-white { --rv-face: var(--rv-ceramic); --rv-back: var(--rv-obsidian); }
+        .rv-disc::before, .rv-flip::after {
+            content: ""; position: absolute; inset: 0; backface-visibility: hidden; border-radius: 50%;
+            background:
+                radial-gradient(ellipse 43% 16% at 42% 11%, color-mix(in srgb, var(--tg-ivory) 72%, transparent), transparent 77%),
+                radial-gradient(circle, transparent 53%, var(--rv-glow) 54%, transparent 58%),
+                var(--rv-face);
+            box-shadow: inset .12cqw .16cqw .22cqw var(--rv-pearl), inset -.19cqw -.24cqw .45cqw var(--rv-glow),
+                0 0 0 .11cqw var(--rv-neon), 0 .32cqw var(--rv-steel), 0 .47cqw var(--rv-neon),
+                0 .65cqw var(--tg-night), 0 .3cqw 1.3cqw var(--rv-glow);
+            transform: translateZ(.32cqw);
+        }
+        .rv-flip::after { --rv-face: var(--rv-back); transform: rotateY(180deg) translateZ(.32cqw); }
+        .rv-trace {
+            position: absolute; pointer-events: none; right: 50%; top: 49%; width: var(--rv-length); height: 3%;
+            transform-origin: right; rotate: var(--rv-bearing); opacity: 0;
+            background: linear-gradient(90deg, transparent, var(--rv-neon) 45%, var(--tg-ivory));
+            box-shadow: 0 0 1cqw var(--rv-neon), 0 0 2cqw var(--rv-neon);
+        }
+        .rv-pulse { position: absolute; inset: 0; border: .33cqw solid var(--rv-neon); border-radius: 50%; opacity: 0; }
+
+        .rv-score {
+            position: absolute; z-index: 1; bottom: 0; display: flex; align-items: center;
+            gap: clamp(8px, 2cqw, 24px); padding: 5px 14px; max-width: calc(100% - 92px);
+            color: var(--tg-glint); background: var(--tg-pane); border-block: 1px solid var(--tg-edge);
+            font: 600 clamp(11px, 1.85cqh, 17px)/1.3 system-ui; text-align: center;
+        }
+        .rv-score b { display: flex; align-items: center; gap: 7px; color: var(--rv-neon); font-size: 1.18em; }
+        .rv-score .rv-disc { width: .95em; box-shadow: 0 0 0 1px var(--rv-neon), 0 0 8px var(--rv-glow); }
+        .rv-score .rv-disc::before { transform: none; box-shadow: none; }
+        .rv-score span { color: var(--rv-neon); }
+        .rv-score em {
+            position: absolute; bottom: 100%; opacity: 0; color: var(--rv-neon);
+            font: italic 800 1.25em/1 system-ui; text-shadow: 0 1px 4px var(--tg-night);
+        }
+        .rv-score em.rv-black { left: 1em; }
+        .rv-score em.rv-white { right: 1em; }
+        @@media (max-width: 740px) and (orientation: portrait) {
+            .rv-stage { top: 92px; }
+        }
+        @@media (max-height: 580px) and (orientation: landscape) {
+            .rv-stage { top: 44px; }
+            .rv-score { left: 0; padding: 4px 7px; }
+        }
+        @@media (prefers-reduced-motion: no-preference) {
+            .rv-hint { transition: transform .18s; }
+            .rv-last .rv-disc { animation: rv-place .34s ease-out; }
+            .rv-trace { animation: rv-link .28s ease-out calc(var(--rv-delay) - 95ms); }
+            .rv-disc.rv-flip { animation: rv-turn .52s cubic-bezier(.25,.65,.4,1) var(--rv-delay) backwards; }
+            .rv-pulse { animation: rv-pulse .46s ease-out .15s; }
+            .rv-flip .rv-pulse { animation-delay: calc(var(--rv-delay) + .28s); }
+            .rv-score span { animation: rv-tally .52s ease-out; }
+            .rv-score em { animation: rv-gain .95s ease-out .24s; }
+        }
+        @@keyframes rv-place {
+            from { transform: translateZ(25cqw) scale(1.2); opacity: 0; }
+            58% { transform: translateZ(0) scale(.94); opacity: 1; }
+            76% { transform: translateZ(1.3cqw); }
+        }
+        @@keyframes rv-turn {
+            from { transform: rotate3d(var(--rv-axis), 180deg); }
+            45% { transform: translateZ(7cqw) rotate3d(var(--rv-axis), 90deg); }
+            84% { transform: translateZ(0) rotate3d(var(--rv-axis), -7deg); }
+            to { transform: rotate3d(var(--rv-axis), 0deg); }
+        }
+        @@keyframes rv-link {
+            from { clip-path: inset(-500% 100% -500% 0); opacity: 1; }
+            40% { clip-path: inset(-500% 0); opacity: 1; }
+            to { clip-path: inset(-500% 0 -500% 100%); opacity: 0; }
+        }
+        @@keyframes rv-pulse {
+            from { transform: scale(.96); opacity: 1; box-shadow: 0 0 1.3cqw var(--rv-neon); }
+            to { transform: scale(1.85); opacity: 0; }
+        }
+        @@keyframes rv-gain {
+            22%, 55% { opacity: 1; }
+            to { transform: translateY(-1.3em); }
+        }
+        @@keyframes rv-tally {
+            from { transform: translateY(.2em); opacity: .4; }
+            44% { transform: scale(1.16); color: var(--tg-ivory); }
+        }
+    </style>
+}
+
+@code {
+    readonly ReversiTable table = ReversiTable.Instance;
+
+    static string FlipStyle(int square, int origin)
+    {
+        int dx = square % 8 - origin % 8;
+        int dy = square / 8 - origin / 8;
+        int distance = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        int bearing = (int)Math.Round(Math.Atan2(dy, dx) * 180 / Math.PI);
+        int length = dx == 0 || dy == 0 ? 100 : 141;
+        return $"--rv-delay:{85 + distance * 75}ms;--rv-axis:{-dy},{dx},0;--rv-bearing:{bearing}deg;--rv-length:{length}%";
+    }
+}

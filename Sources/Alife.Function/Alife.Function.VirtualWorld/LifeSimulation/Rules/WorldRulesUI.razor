@@ -1,0 +1,349 @@
+@namespace Alife.Function.LifeSimulation
+@using System
+@using System.Collections.Generic
+@using System.IO
+@using System.Linq
+@using Alife.Framework
+@using Alife.Function.VirtualWorld
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.JSInterop
+@using static Alife.Function.LifeSimulation.SimulationWorld
+@attribute [SystemMenu("虚拟世界", "global")]
+@inject IJSRuntime Js
+@inject PluginSystem Plugins
+@implements IAsyncDisposable
+
+<div class="world-rules" @ref="root">
+    <div class="wr-nav">
+        @foreach (string tab in Tabs)
+        {
+            <button class="@(tab == section ? "wr-selected" : null)" @onclick="() => Show(tab)">@tab</button>
+        }
+    </div>
+    @if (selected == null && (section == Items || section == Recipes))
+    {
+        <div class="wr-search">
+            <input type="search" placeholder="@(section == Items ? "搜索名称、标签、规则或代码入口" : "搜索设备、材料或产物")"
+                   aria-label="搜索规则" @bind="search" @bind:event="oninput" @bind:after="ResetPage" />
+            @if (filter != null)
+            {
+                <button class="wr-chip" @onclick="() => Filter(null)">@filter.Name ×</button>
+            }
+            @if (section == Items)
+            {
+                <select aria-label="物品标签" @bind="tag" @bind:after="ResetPage">
+                    <option value="">全部标签</option>
+                    @foreach (string name in tags)
+                    {
+                        <option>@name</option>
+                    }
+                </select>
+            }
+        </div>
+    }
+    <div class="wr-body" @key="(section, selected?.Name, Page, filter)">
+        @if (selected is ItemRule item)
+        {
+            <button class="wr-back" @onclick="() => selected = null">‹ 返回@(section)</button>
+            <div class="wr-heading">
+                @Icon(item)
+                <div><h3>@item.Name</h3><small>@string.Join(" · ", item.Info.Tags)</small></div>
+            </div>
+            <div class="wr-links">
+                @foreach (Mechanism entry in item.Bindings)
+                {
+                    <button class="wr-chip" @onclick="() => Filter(entry)">@entry.Name <code>@entry.Source</code> · @bindings[entry].Length</button>
+                }
+            </div>
+            <div class="wr-details">
+                @foreach (EntityProfile.Detail detail in item.Details)
+                {
+                    <div><small>@detail.Label</small><span>@detail.Value</span></div>
+                }
+            </div>
+            @foreach (Recipe recipe in recipes.Where(r => r.Produces(item.Name) || r.Uses(item.Name)))
+            {
+                @RecipeRow(recipe)
+            }
+        }
+        else if (section == Overview)
+        {
+            <div class="wr-heading">
+                <div><h3>规则总览</h3><small>按注册入口和共用逻辑分组，同一物品可以参与多种机制。</small></div>
+            </div>
+            <div class="wr-metrics">
+                <button @onclick="() => Show(Items)">物品与实体<b>@rules.Count</b></button>
+                <button @onclick="() => Show(Time)">角色活动目标<b>@targets.Length</b></button>
+                <button @onclick="() => Show(Recipes)">加工配方<b>@recipes.Length</b></button>
+                <button @onclick="() => Show(Worlds)">已注册世界<b>@WorldPlatform.Current.Worlds.Count</b></button>
+            </div>
+            <div class="wr-grid">
+                @foreach ((Mechanism entry, ItemRule[] members) in bindings)
+                {
+                    <button class="wr-box wr-group" @onclick="() => Filter(entry)">
+                        <span><strong>@entry.Name</strong><b>@members.Length</b></span>
+                        <code>@entry.Source</code>
+                        <span class="wr-icons">
+                            @foreach (ItemRule member in members.Take(5))
+                            {
+                                @Icon(member)
+                            }
+                        </span>
+                    </button>
+                }
+            </div>
+        }
+        else if (section == Items)
+        {
+            ItemRule[] results = (filter == null ? rules.Values.AsEnumerable() : bindings[filter])
+                .Where(r => (tag.Length == 0 || r.Info.Tags.Contains(tag)) && (search.Length == 0 || r.Matches(search.Trim())))
+                .OrderByDescending(r => r.Name == search).ThenByDescending(r => r.Name.Contains(search))
+                .ThenBy(r => r.Info.Tags.IsEmpty).ThenBy(r => r.Info.Tags.FirstOrDefault())
+                .ThenBy(r => r.Info.Tags.ElementAtOrDefault(1)).ThenBy(r => r.Name).ToArray();
+            @Pages(results.Length)
+            <div class="wr-grid wr-items">
+                @foreach (ItemRule result in results.Skip(Page * PageSize).Take(PageSize))
+                {
+                    <button class="wr-box" @onclick="() => selected = result">
+                        @Icon(result)
+                        <span><strong>@result.Name</strong><small>@string.Join(" · ", result.Info.Tags.Take(2))</small></span>
+                    </button>
+                }
+            </div>
+        }
+        else if (section == Recipes)
+        {
+            Recipe[] results = recipes.Where(r => r.Station.Contains(search.Trim()) || r.Describe().Contains(search.Trim())).ToArray();
+            @Pages(results.Length)
+            @foreach (Recipe recipe in results.Skip(Page * PageSize).Take(PageSize))
+            {
+                @RecipeRow(recipe)
+            }
+        }
+        else if (section == Time)
+        {
+            <h3>角色活动</h3>
+            <p>限时活动由 AI 发起时显示进度，可滑动助力。持续状态按周期结算，直到退出。</p>
+            @foreach (IGrouping<(string Action, string Timing, string Effect), ItemRule> group in targets
+                .OrderBy(target => target.Activity!.IsTimed).ThenBy(target => target.Activity!.Action).ThenBy(target => target.Activity!.Seconds)
+                .GroupBy(target => (target.Activity!.Action, target.Timing, target.Effect)))
+            {
+                <div class="wr-box wr-rule">
+                    <strong>@group.Key.Action</strong>
+                    <small>@group.Key.Timing · @group.Key.Effect</small>
+                    <div class="wr-targets">
+                        @foreach (ItemRule target in group)
+                        {
+                            <button class="wr-line" @onclick="() => selected = target">@Icon(target)<span>@target.Name</span></button>
+                        }
+                    </div>
+                </div>
+            }
+            <h3>角色日常消耗</h3>
+            <p>默认每@(Duration(pressure.IntervalSeconds))扣除，离线计时。单个角色可在虚拟世界模块中调整。</p>
+            <div class="wr-box wr-rule">@EntityProfile.Effects(new(-pressure.SatietyLoss, -pressure.HydrationLoss, -pressure.CleanlinessLoss, -pressure.EnergyLoss))</div>
+        }
+        else if (section == Worlds)
+        {
+            <h3>环境与自然补充</h3>
+            <p>光照与湿度为世界基础值。资源低于上限才会补充，以下按现在开始计时估算。</p>
+            @foreach ((string id, string name) in WorldPlatform.Current.Worlds)
+            {
+                WorldEnvironment environment = WorldPlatform.Current.GetEnvironment(id);
+                <div class="wr-box wr-rule">
+                    <strong>@name</strong><small>光照 @environment.Light · 湿度 @environment.Humidity</small>
+                    @if (Instance.NaturalScenes.FirstOrDefault(s => s.Id == id) is NaturalScene scene)
+                    {
+                        <p>上限 @scene.Limit · 基础间隔 @(scene.RefillHours) 小时 · 下次约 @Duration(scene.NextRefill(now) - now) 后</p>
+                        <div class="wr-links">
+                            @foreach (string resource in scene.Resources.Select(Instance.RefillItem).Distinct())
+                            {
+                                <button class="wr-chip" @onclick="() => selected = rules[resource]">@resource</button>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        }
+    </div>
+</div>
+
+@code {
+    const string Overview = "机制总览", Items = "物品实体", Time = "时间与属性", Recipes = "加工配方", Worlds = "世界环境";
+    const int DefaultPageSize = 24;
+    int itemPageSize = DefaultPageSize;
+    int PageSize => section == Items ? itemPageSize : DefaultPageSize;
+    ElementReference root;
+    DotNetObjectReference<WorldRulesUI>? receiver;
+    IJSObjectReference? grid;
+    static readonly string[] Tabs = [Overview, Items, Time, Recipes, Worlds];
+    readonly Recipe[] recipes = InteractionRules.Recipes.SelectMany(group => group).ToArray();
+    readonly SurvivalPressureConfig pressure = new();
+    readonly Dictionary<string, ItemRule> rules = Instance.DescribeRules();
+    readonly long now = DateTimeOffset.Now.ToUnixTimeSeconds();
+    Dictionary<Mechanism, ItemRule[]> bindings = null!;
+    string[] tags = [];
+    ItemRule[] targets = [];
+    string section = Overview;
+    string tag = "";
+    string search = "";
+    int anchor;
+    int Page { get => anchor / PageSize; set => anchor = value * PageSize; }
+    Mechanism? filter;
+    ItemRule? selected;
+
+    [JSInvokable]
+    public void SetGridSize(int columns, int rows)
+    {
+        int size = Math.Max(rows, (DefaultPageSize + columns - 1) / columns) * columns;
+        if (size == itemPageSize) return;
+        itemPageSize = size;
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (grid != null)
+        {
+            await grid.InvokeVoidAsync("disconnect");
+            await grid.DisposeAsync();
+        }
+        receiver?.Dispose();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (section != Items || selected != null) return;
+        if (grid == null)
+        {
+            string folder = Plugins.PluginContext.GetPluginDirectoryPath(WorldPlatform.Owner);
+            byte[] script = await File.ReadAllBytesAsync(Path.Combine(folder, "Resources", "Rules", "grid.js"));
+            await using IJSObjectReference module = await Js.InvokeAsync<IJSObjectReference>("import",
+                "data:text/javascript;base64," + Convert.ToBase64String(script));
+            receiver = DotNetObjectReference.Create(this);
+            grid = await module.InvokeAsync<IJSObjectReference>("observe", root, receiver);
+        }
+        await grid.InvokeVoidAsync("measure");
+    }
+
+    protected override void OnInitialized()
+    {
+        tags = rules.Values.SelectMany(item => item.Info.Tags).Distinct().Order().ToArray();
+        targets = rules.Values.Where(item => item.Activity != null).ToArray();
+        bindings = rules.Values.SelectMany(item => item.Bindings, (item, binding) => (item, binding))
+            .GroupBy(pair => pair.binding, pair => pair.item)
+            .OrderByDescending(group => group.Count()).ToDictionary(group => group.Key, group => group.ToArray());
+    }
+
+    void Show(string tab)
+    {
+        section = tab;
+        search = tag = "";
+        Page = 0;
+        filter = null;
+        selected = null;
+    }
+
+    void Filter(Mechanism? entry)
+    {
+        Show(Items);
+        filter = entry;
+    }
+
+    void ResetPage() => Page = 0;
+
+    static RenderFragment Icon(ItemRule item) => @<span class="wr-icon">
+        @if (item.Info.Icon.StartsWith("data:image/", StringComparison.Ordinal))
+        {
+            <img src="@item.Info.Icon" title="@item.Name" alt="" />
+        }
+        else
+        {
+            @item.Info.Icon
+        }
+    </span>;
+
+    RenderFragment Pages(int count) => @<div class="wr-pages">
+        <small>@(count == 0 ? "没有匹配的规则" : $"共 {count} 项")</small>
+        @if (count > PageSize)
+        {
+            <button disabled="@(Page == 0)" @onclick="() => Page--">上一页</button>
+            <span>@(Page + 1) / @((count + PageSize - 1) / PageSize)</span>
+            <button disabled="@((Page + 1) * PageSize >= count)" @onclick="() => Page++">下一页</button>
+        }
+    </div>;
+
+    RenderFragment RecipeRow(Recipe recipe) => @<div class="wr-recipe">
+        <button @onclick="() => selected = rules[recipe.Station]">@Icon(rules[recipe.Station])@recipe.Station</button>
+        <span>@recipe.Describe()</span>
+        <button @onclick="() => selected = rules[recipe.Product]">@Icon(rules[recipe.Product])@recipe.Product</button>
+    </div>;
+}
+
+<style>
+    .world-rules { container-type:inline-size; display:flex; flex-direction:column; height:100%; min-height:0; padding:12px clamp(12px,3vw,40px) 0; box-sizing:border-box; color:var(--alife-text); font-size:14px; line-height:1.55; }
+    .world-rules :is(button, select, input) { color:inherit; font:inherit; background:transparent; border:0; padding:0; min-height:36px; }
+    .world-rules button { cursor:pointer; text-align:left; border-radius:var(--alife-radius-sm); transition:background .12s; }
+    .world-rules button:hover:enabled { background:var(--alife-bg-hover); }
+    .world-rules button:disabled { color:var(--alife-text-disabled); cursor:default; }
+    .world-rules small, .world-rules p { color:var(--alife-text-secondary); font-size:13px; }
+    .world-rules p { margin:6px 0 12px; }
+    .world-rules h3 { color:inherit; font-size:19px; font-weight:650; margin:0 0 3px; }
+    .world-rules code { font-size:12px; color:var(--alife-text-tertiary); overflow-wrap:anywhere; }
+    .world-rules .wr-nav { display:flex; gap:4px; overflow:auto; flex:none; padding:0 0 10px; border-bottom:1px solid var(--alife-split); }
+    .world-rules .wr-nav button { flex:none; padding:0 13px; }
+    .world-rules .wr-selected, .world-rules .wr-chip { background:var(--alife-primary-bg); color:var(--alife-text); }
+    .world-rules .wr-selected { font-weight:650; box-shadow:inset 0 -3px var(--alife-primary); }
+    .world-rules .wr-body { flex:1; position:relative; overflow:auto; scrollbar-gutter:stable; padding:15px 8px 20px 0; min-height:0; }
+    .world-rules .wr-heading, .world-rules .wr-items button, .world-rules .wr-recipe button { display:flex; align-items:center; gap:12px; }
+    .world-rules .wr-heading { margin-bottom:14px; }
+    .world-rules .wr-metrics { display:grid; grid-template-columns:repeat(4, 1fr); background:var(--alife-bg-subtle); border-radius:var(--alife-radius); padding:9px; margin-bottom:16px; gap:6px; }
+    .world-rules .wr-metrics button { font-size:13px; color:var(--alife-text-secondary); padding:6px 14px; }
+    .world-rules .wr-metrics b { display:block; font-size:25px; color:var(--alife-text); font-variant-numeric:tabular-nums; }
+    .world-rules .wr-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(228px,100%),1fr)); gap:12px; }
+    .world-rules .wr-box { border:1px solid var(--alife-border); border-radius:var(--alife-radius); padding:14px 16px; background:var(--alife-bg-container); min-width:0; overflow-wrap:anywhere; }
+    .world-rules .wr-group>span { display:flex; align-items:center; justify-content:space-between; }
+    .world-rules .wr-group strong { font-size:15px; }
+    .world-rules .wr-group b { color:var(--alife-success); font-size:16px; }
+    .world-rules .wr-group .wr-icons { justify-content:flex-start; gap:7px; margin-top:14px; }
+    .world-rules .wr-icon { display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; font-size:24px; flex:none; }
+    .world-rules .wr-icon img { width:100%; height:100%; object-fit:contain; image-rendering:pixelated; }
+    .world-rules .wr-heading .wr-icon { width:64px; height:64px; font-size:38px; }
+    .world-rules .wr-search, .world-rules .wr-pages, .world-rules .wr-links { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    .world-rules .wr-search { padding-top:12px; }
+    .world-rules .wr-search :is(input,select) { border:1px solid var(--alife-border-strong); padding:4px 10px; border-radius:var(--alife-radius-sm); background:var(--alife-bg-container); }
+    .world-rules .wr-search input { flex:1 1 200px; min-width:0; }
+    .world-rules .wr-pages, .world-rules .wr-links { margin-bottom:12px; }
+    .world-rules .wr-pages { min-height:36px; }
+    .world-rules .wr-pages small { margin-right:auto; }
+    .world-rules .wr-pages button, .world-rules .wr-chip, .world-rules .wr-back { padding:4px 10px; font-size:13px; }
+    .world-rules .wr-back { margin-bottom:8px; }
+    .world-rules .wr-items { grid-template-columns:repeat(auto-fill,minmax(min(192px,100%),1fr)); }
+    .world-rules .wr-items button { min-height:72px; }
+    .world-rules .wr-items small { display:block; font-size:12px; margin-top:2px; }
+    .world-rules .wr-details { margin-bottom:14px; }
+    .world-rules .wr-details>div { display:grid; grid-template-columns:110px 1fr; gap:12px; padding:10px; border-bottom:1px solid var(--alife-split); }
+    .world-rules .wr-recipe { display:grid; grid-template-columns:142px 1fr 142px; gap:12px; align-items:center; padding:9px 0; border-bottom:1px solid var(--alife-split); }
+    .world-rules .wr-recipe button { padding:4px; gap:6px; font-weight:550; }
+    .world-rules .wr-rule { margin-bottom:12px; }
+    .world-rules .wr-rule small { margin-left:12px; }
+    .world-rules .wr-targets { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    .world-rules .wr-line { display:flex; align-items:center; padding:4px 10px; font-size:13px; gap:6px; background:var(--alife-bg-subtle); }
+    @@container (max-width:650px) {
+        .world-rules .wr-nav { flex-wrap:wrap; }
+        .world-rules .wr-nav button { font-size:13px; padding:0 6px; }
+        .world-rules .wr-metrics { grid-template-columns:1fr 1fr; }
+        .world-rules .wr-grid { grid-template-columns:repeat(auto-fill, minmax(min(150px,100%),1fr)); gap:8px; }
+        .world-rules .wr-box { padding:11px; }
+        .world-rules .wr-items button { min-height:66px; }
+        .world-rules .wr-body { padding-right:0; }
+        .world-rules .wr-group .wr-icons { gap:4px; }
+        .world-rules .wr-group .wr-icon { width:22px; height:22px; }
+        .world-rules .wr-details>div { grid-template-columns:76px 1fr; gap:8px; }
+        .world-rules .wr-recipe { grid-template-columns:1fr 1fr; gap:4px; }
+        .world-rules .wr-recipe>span { grid-row:2; grid-column:1/-1; }
+        .world-rules .wr-line { padding:4px 7px; }
+        .world-rules .wr-rule small { display:block; margin-left:0; }
+    }
+</style>

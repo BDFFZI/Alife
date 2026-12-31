@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>桌面</title>
+<link rel="stylesheet" href="desktop.css">
+</head>
+<body>
+<div id="dock" class="dock newDock" data-page="overview">
+<button id="dockButton" class="desk-launch" aria-expanded="false"><span id="launchIcon"></span><span class="launch-label" id="launchLabel">桌面</span><span class="launch-badge" id="launchCount"></span></button>
+<div id="dockPanel" class="desk-hud" hidden>
+<header class="hud-header">
+    <button id="worldSelect" class="scene-pick" aria-label="选择桌面">
+        <span id="currentIcon"></span>
+        <span class="scene-title"><strong id="currentWorldName"></strong><i class="chev" aria-hidden="true"></i></span>
+    </button>
+    <button id="fold" class="hud-close" aria-label="收起桌面">
+        <svg width="12" height="12" viewBox="0 0 6 6" fill="currentColor" aria-hidden="true">
+            <path d="M0 0h1v1H0zm5 0h1v1H5zM1 1h1v1H1zm3 0h1v1H4zM2 2h2v2H2zM1 4h1v1H1zm3 0h1v1H4zM0 5h1v1H0zm5 0h1v1H5z"/>
+        </svg>
+    </button>
+</header>
+<div id="hudOverview" class="hud-view">
+<div id="worldEnvironment" class="tinyStatus" title="局部灯光不会改变世界基础光照" hidden>
+    <div class="miniStatus">
+        <svg class="vw-glyph sun" viewBox="0 0 16 16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">
+            <path d="M7 0h2v3H7zm0 13h2v3H7zM0 7h3v2H0zm13 0h3v2h-3zM2 2h2v2H2zm10 0h2v2h-2zM2 12h2v2H2zm10 0h2v2h-2zM6 4h4v1h1v1h1v4h-1v1h-1v1H6v-1H5v-1H4V6h1V5h1z"/>
+        </svg>
+        <span>基础光照</span><b></b><progress aria-label="基础光照" max="100"></progress>
+    </div>
+    <div class="miniStatus">
+        <i class="vw-glyph water"></i><span>湿度</span><b></b><progress aria-label="湿度" max="100"></progress>
+    </div>
+</div>
+<div id="worldResources" hidden><span>资源 <b></b></span><span></span></div>
+<details id="gestureHelp">
+    <summary>单击多选 · 双击连选 <b>操作帮助</b></summary>
+    <dl>
+        <dt>单击</dt><dd>逐个选中桌面物品，再点取消</dd>
+        <dt>双击</dt><dd>选择相连的一片，再双击取消</dd>
+        <dt>右键 / 长按</dt><dd>查看属性和操作</dd>
+        <dt>拖动</dt><dd>拖动已选物品，整组一起移动</dd>
+        <dt>背包</dt><dd>拖出物品摆放到桌面。把单件物品拖到角色头像即可放入。</dd>
+    </dl>
+</details>
+<div class="hud-group" id="worldTime">
+    <h3>时间</h3>
+    <div>
+        <div class="world-time">
+            <span id="worldClock" title="本地时间"><span></span> <b></b></span>
+            <button id="worldTaskCount" aria-controls="worldTasks" aria-expanded="false" hidden></button>
+        </div>
+        <div id="worldDaylight" role="progressbar" aria-label="本地时间" aria-valuemin="0" aria-valuemax="1440">
+            <svg class="day-track" viewBox="0 0 144 8" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true">
+                <path class="dawn" fill="#ffcb93" d="M0 0h144v8H0z"/>
+                <path class="day" fill="#ffcd32" d="M0 0h144v8H0z"/>
+                <path class="dusk" fill="#fb8046" d="M0 0h144v8H0z"/>
+                <path class="night" fill="#898bdb" d="M0 0h144v8H0z"/>
+                <path fill="#fffad5" opacity=".42" d="M0 0h144v2H0z"/>
+                <path fill="#271f48" opacity=".22" d="M0 6h144v2H0z"/>
+                <rect class="day-left" width="144" height="8" fill="#171f37" opacity=".67"/>
+                <path fill="#fffad5" opacity=".7" d="M36 5h1v3h-1zm36-2h1v5h-1zm36 2h1v3h-1z"/>
+            </svg>
+            <span class="day-marker" aria-hidden="true">
+                <svg class="day-sun" viewBox="0 0 18 18" shape-rendering="crispEdges">
+                    <path fill="#80421b" d="M7 0h4v3h2V1h4v4h-2v2h3v4h-3v2h2v4h-4v-2h-2v3H7v-3H5v2H1v-4h2v-2H0V7h3V5H1V1h4v2h2z"/>
+                    <path fill="#ffa62f" d="M7 3h4v1h2v1h1v2h1v4h-1v2h-1v1h-2v1H7v-1H5v-1H4v-2H3V7h1V5h1V4h2z"/>
+                    <path fill="#ffe865" d="M8 1h2v2H8zM2 2h2v2H2zm12 0h2v2h-2zM1 8h2v2H1zm14 0h2v2h-2zM2 14h2v2H2zm12 0h2v2h-2zm-6 1h2v2H8zM7 5h4v1h1v1h1v4h-2v1H7v-1H5V7h1V6h1z"/>
+                    <path fill="#fffbd7" d="M7 6h3v1H8v1H7v2H6V7h1z"/>
+                </svg>
+                <svg class="day-moon" viewBox="0 0 18 18" shape-rendering="crispEdges">
+                    <path fill="#292440" d="M6 0h5v3H9v4h1v2h2v1h4V8h2v5h-2v2h-2v2h-3v1H6v-1H4v-2H2v-2H1v-2H0V6h1V4h2V2h3z"/>
+                    <path fill="#eab870" d="M6 2h2v6h1v2h2v1h5v2h-2v2h-3v1H6v-1H4v-2H3v-2H2V6h1V4h3z"/>
+                    <path fill="#fff2ae" d="M6 2h2v6h1v2h2v1h4v1h-2v1h-3v1H7v-1H5v-2H4V5h1V4h1z"/>
+                    <path fill="#fffbdc" d="M13 1h2v2h2v2h-2v2h-2V5h-2V3h2zM6 4h1v2H6v3H5V5h1z"/>
+                </svg>
+            </span>
+        </div>
+        <ul id="worldTasks" hidden></ul>
+    </div>
+</div>
+<div class="hud-group"><h3>角色 <span id="roleCount"></span></h3><div id="dockAvatars" class="dockAvatars"></div></div><div class="hud-group"><h3>物品 <span id="objectCount"></span></h3><div class="scene-list"><select id="sceneTag" aria-label="场景物品标签"></select><div id="dockItems" class="scene-items"></div></div></div><div class="hud-hint" id="overviewHint">点头像查看背包，拖入物品即可存放</div></div>
+<div id="hudWorlds" class="hud-view" hidden><div class="hud-sub"><button class="hud-back" id="worldBack" aria-label="返回桌面">‹ 返回</button><span>选择桌面</span></div><div id="worldChoices" class="world-choices"></div></div>
+<div id="hudDelete" class="hud-view" hidden>
+    <strong id="deleteWorldName"></strong>
+    <p>将永久删除这个世界及留在里面的全部物品，无法撤销。</p>
+    <div><button id="confirmWorld">确认删除</button><button id="cancelWorld" class="hud-back">取消</button></div>
+</div>
+<div id="hudRole" class="hud-view" hidden><div class="hud-sub"><button class="hud-back" id="roleBack" aria-label="返回桌面">‹ 返回</button><span>人物属性</span><button class="hud-back" id="undoNeed" hidden>撤销调整</button></div>
+<div class="role-banner" id="roleBanner"></div>
+<div class="tinyStatus" id="tinyStatus"></div>
+<details id="roleActions" hidden>
+    <summary>角色操作</summary>
+    <select id="roleTarget" aria-label="选择互动对象"></select>
+    <fieldset id="roleCommands" aria-label="可用操作"></fieldset>
+</details>
+<div id="bag">
+<div class="inventoryTitle">背包 <select id="bagTag" aria-label="背包标签"></select><button class="hud-back" id="add">＋ 添加</button></div>
+<form id="grant" hidden>
+<div class="pick-item"><select id="grantTag" aria-label="添加物品标签"></select><select id="grantItem" aria-label="选择物品"></select></div>
+<input name="item" aria-label="物品名" required placeholder="搜索或输入物品名">
+<input name="quantity" type="number" min="1" max="2147483647" value="1" aria-label="数量" required>
+<button>放入</button>
+</form><div class="dockSlots" id="dockSlots"></div><div class="bagSelection"><div id="bagHint" class="hud-hint">拖出物品摆放到桌面，拖回即可放入背包</div>
+<div id="itemEditor" hidden>
+    <button id="less" aria-label="减少一个">−</button>
+    <input id="amount" aria-label="修改数量" type="number" min="1" max="2147483647">
+    <button id="more" aria-label="增加一个">＋</button>
+    <button id="removeItem">移除</button>
+    <button id="cancelItem" aria-label="关闭物品操作">×</button>
+</div></div></div>
+<details id="actions"><summary>桌面互动</summary>
+<form id="travel"><select name="destination" aria-label="前往桌面"></select><button>前往</button></form>
+<div id="ground"><select id="object" aria-label="桌面物品"></select>
+<div id="description"></div><button id="interact">互动</button></div></details>
+<details id="shop"><summary>妙妙商店</summary>
+<form id="ask"><input name="request" placeholder="购买、出售或合成" aria-label="询问店主" required><button>询价</button></form>
+<div id="offer" hidden><span></span> <button>确认交易</button></div></details></div>
+<div id="notice" role="status" hidden></div>
+</div></div>
+<div id="ghost" hidden></div>
+<script src="snap.js"></script>
+<script src="worldStatus.js"></script>
+<script src="roleActions.js"></script>
+<script src="desktop.js"></script>
+</body>
+</html>

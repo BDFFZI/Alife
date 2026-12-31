@@ -1,0 +1,24 @@
+.vw-crate {width:24px;height:22px;border:3px solid #693619;background:linear-gradient(42deg,transparent 40%,#793c1f 40% 45%,#ffc562 45% 56%,#793c1f 56% 61%,transparent 61%),repeating-linear-gradient(90deg,#cd7533 0 5px,#8a4926 5px 7px);box-shadow:inset 0 0 0 2px #ffbd5b}
+.vw-coin {content:"";display:inline-block;width:18px;height:20px;vertical-align:middle;background:#ffc42e;border:2px solid #843f17;box-shadow:inset 2px 2px #fff59d,inset -3px -3px #d77916;border-radius:40%;box-sizing:border-box}
+.vw-glyph {display:block;flex:none;width:1em;aspect-ratio:1;background-size:400% 300%;image-rendering:pixelated;pointer-events:none}
+.vw-glyph.bread {background-position:0 0}
+.vw-glyph.water {background-position:33.333% 0}
+.vw-glyph.soap {background-position:66.667% 0}
+.vw-glyph.bolt {background-position:100% 0}
+.vw-glyph.pack {background-position:33.333% 50%}
+.vw-glyph.pin {background-position:66.667% 50%}
+.vw-glyph.kitten {background-position:100% 100%}
+.vw-glyph.bread ~ * {--bar:#ee9643}
+.vw-glyph.water ~ * {--bar:#49b5ec}
+.vw-glyph.soap ~ * {--bar:#58bd97}
+.vw-glyph.bolt ~ *,.vw-glyph.sun,.vw-glyph.sun ~ * {--bar:#ffcb37}
+.newDock .needSlider {
+    appearance:none;overflow:hidden;cursor:pointer;touch-action:pan-y;min-width:0;width:100%;
+    padding:0;margin:0;height:20px;border:2px solid #84502a;border-radius:3px;
+    background:#dcb787;box-shadow:inset 0 2px #ad784866,0 1px #fff9dd;
+}
+.newDock .needSlider::-webkit-slider-thumb {
+    appearance:none;width:15px;height:16px;border:2px solid #603f22;border-radius:2px;
+    background:linear-gradient(90deg,#ffefa8 40%,#c28842 40% 60%,#ffefa8 60%);
+    box-shadow:-100vw 0 0 100vw var(--bar);
+}

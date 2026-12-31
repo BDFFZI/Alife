@@ -1,0 +1,20 @@
+@namespace Alife.Function.TableGame.Mahjong
+@attribute [TableGame("麻将", "四人推倒胡，摸打听牌", typeof(MahjongIcon), 6)]
+@inherits TableGameUI
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(MahjongService)" Title="麻将" Icon="typeof(MahjongIcon)"
+             Subtitle="MAHJONG" Music="Jade" ActionSound="Tile" OpeningSound="Tiles"
+             VariationSound="Tiles" Variation="@(() => System.Linq.Enumerable.Sum(table.Hands, hand => hand.Melds.Count))"
+             Guide="@MahjongTable.Guide" Roles="roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="Mahjong" Preview="@(table.IsPlaying == false)">
+            <MahjongBoardUI @key="table.Seats" Table="table" />
+        </TableScene>
+    </MatchUI>
+}
+
+@code {
+    readonly MahjongTable table = MahjongTable.Instance;
+    readonly string[] roles = ["东家", "南家", "西家", "北家"];
+}

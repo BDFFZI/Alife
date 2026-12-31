@@ -1,0 +1,79 @@
+#actions {
+    --ink:color-mix(in srgb,var(--alife-text-inverse) 85%,var(--alife-warning-badge));
+    --trim:color-mix(in srgb,var(--alife-warning-badge) 66%,var(--ink));
+    --line:color-mix(in srgb,var(--trim) 36%,transparent);
+    --green:color-mix(in srgb,var(--alife-success) 78%,var(--alife-console-bg));
+    --shade:color-mix(in srgb,var(--green) 48%,var(--alife-console-bg));
+    --leaf:color-mix(in srgb,var(--green) 82%,var(--ink));
+    --tile:color-mix(in srgb,var(--green) 84%,var(--shade));
+    --lit:color-mix(in srgb,var(--ink) 16%,transparent);
+    width:min(332px,calc(var(--screen-width,100vw) - 12px)); max-height:min(600px,calc(var(--screen-height,100dvh) - 12px)); position:fixed; z-index:32;
+    display:flex; flex-direction:column; overflow:hidden; font:13px/1.48 "Microsoft YaHei",sans-serif;
+    background:linear-gradient(135deg,var(--green),var(--shade)); color:var(--ink);
+    border:2px solid var(--trim); box-shadow:inset 0 0 0 2px var(--shade);
+    clip-path:polygon(0 5px,5px 5px,5px 0,calc(100% - 5px) 0,calc(100% - 5px) 5px,100% 5px,100% calc(100% - 5px),calc(100% - 5px) calc(100% - 5px),calc(100% - 5px) 100%,5px 100%,5px calc(100% - 5px),0 calc(100% - 5px));
+    overflow-wrap:anywhere; font-variant-numeric:tabular-nums;
+}
+#actions.standalone { top:0; left:0; clip-path:none }
+:root:is([data-theme="dark"],[data-theme="ocean"]) #actions { --green:color-mix(in srgb,var(--alife-success) 42%,var(--alife-console-bg)) }
+#actions header { margin:2px 2px 0; padding:10px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px;
+    border-bottom:1px solid var(--line); background:linear-gradient(115deg,var(--leaf),var(--green) 70%) }
+#actions img { image-rendering:pixelated; object-fit:contain; width:100%; height:100%; pointer-events:none }
+#entityName { display:block; font-size:17px; line-height:1.36 }
+#entityIcon { width:80px; height:80px; display:grid; place-items:center; position:relative; overflow:hidden; border:2px solid var(--shade);
+    box-shadow:0 0 0 1px var(--line),inset 2px 2px var(--lit),inset -2px -2px var(--line);
+    background:linear-gradient(155deg,var(--lit),transparent),linear-gradient(to bottom,var(--green) 70%,var(--leaf) 70% 76%,var(--tile) 76%) }
+#entityIcon::before,#entityIcon::after { content:""; position:absolute; width:3px; height:3px; left:12%; top:16%; background:var(--trim); box-shadow:4px 4px var(--line),-4px 4px var(--line),0 8px var(--trim) }
+#entityIcon::after { left:85%; top:32%; transform:scale(.8) }
+#entityIcon .itemArt { width:86%; height:86%; font-size:38px }
+#entityIcon .plantPreview { width:58px; height:46px; position:absolute; bottom:4px; transform:scale(.78); transform-origin:bottom center }
+#actions .meta { margin-top:7px; display:flex; align-items:center; flex-wrap:wrap; gap:5px; color:var(--trim); font-size:12px }
+#category:not(:empty) { padding:2px 6px; background:var(--shade); border:1px solid var(--line) }
+#amount { padding:1px 4px; font-weight:700 }
+#actions button { min-width:0; min-height:34px; border-radius:0; border:1px solid var(--line); color:inherit; background:var(--shade); padding:4px 7px;
+    display:flex; align-items:center; justify-content:center; gap:5px; box-shadow:inset 1px 1px var(--lit),0 2px var(--shade); font-weight:700 }
+#actions #dismiss { align-self:start; width:32px; height:32px; padding:0; font-size:20px }
+#entityBody { margin:0 2px; padding:0 11px; min-height:0; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; scrollbar-width:thin; scrollbar-color:var(--line) transparent }
+#entityBody>*:not(:empty) { padding:11px 0 }
+#entityBody>:empty { display:none }
+#entityBody :is(dl,dd,h3) { margin:0 }
+#entityStats,.commandGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px }
+#entityStats { border-bottom:1px solid var(--line) }
+#entityStats .gauge { display:grid; grid-template-columns:22px 1fr auto; align-items:center; gap:3px 6px; font-size:12px }
+#entityStats .itemArt { width:21px; height:21px; grid-row:span 2 }
+#entityStats b { color:var(--trim) }
+#entityStats progress { grid-column:2/-1; appearance:none; width:100%; height:8px; border:1px solid var(--shade); box-shadow:0 1px var(--lit) }
+#entityStats progress::-webkit-progress-bar { background:var(--shade) }
+#entityStats progress::-webkit-progress-value { background:linear-gradient(var(--lit) 0 2px,transparent 2px),var(--fill) }
+.gauge.blue { --fill:var(--alife-primary-hover) }
+.gauge.gold { --fill:var(--alife-warning-badge) }
+.gauge.leaf { --fill:color-mix(in srgb,var(--alife-success) 60%,var(--ink)) }
+.gauge.pink { --fill:color-mix(in srgb,var(--alife-error) 65%,var(--ink)) }
+#entityDetails { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:5px 14px }
+#entityDetails dt { color:var(--trim) }
+#entityDetails dd { font-weight:500 }
+#hint,#entityDetails,#entityDetails>* { user-select:text; -webkit-user-select:text }
+#hint { white-space:pre-line }
+#entityChoices { border-top:1px solid var(--line) }
+#entityChoices h3 { font-size:12px; color:var(--trim); margin-bottom:6px }
+#entityChoices .itemArt { flex:none; width:28px; height:28px }
+.itemArt { display:grid; place-items:center; grid-template:100%/100%; image-rendering:pixelated }
+#entityChoices button,.recipes>div { min-height:44px; width:100%; display:flex; align-items:center; justify-content:center; gap:8px; text-align:left; padding:5px 8px; background:var(--tile) }
+#entityChoices button:only-child { grid-column:1/-1 }
+#entityChoices strong,#entityChoices small { display:block; line-height:1.4 }
+#entityChoices small { font-size:11px; font-weight:400; color:var(--trim) }
+.recipes { display:grid; gap:6px }
+.recipes>*>small { margin-left:auto; max-width:44%; flex:none; text-align:right }
+#actions button:hover { border-color:var(--trim); filter:brightness(1.16) }
+#actions button:active { transform:translateY(1px); box-shadow:none }
+@media (max-width:300px),(max-height:430px) {
+    #actions header { gap:8px; padding:7px }
+    #entityIcon { width:58px; height:58px }
+    #entityIcon .plantPreview { transform:scale(.55) }
+    #entityName { font-size:15px }
+    #entityBody { padding:0 8px }
+    #entityChoices button { padding:4px; gap:4px }
+    #entityChoices .itemArt { width:23px; height:23px }
+    #entityStats,.commandGrid { gap:7px }
+}
+@media (pointer:coarse) { #actions button { min-height:38px } }

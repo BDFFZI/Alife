@@ -1,0 +1,40 @@
+@namespace Alife.Function.VirtualWorld
+@using Microsoft.AspNetCore.Components.Web
+
+@{
+    IReadOnlyList<string> names = World.ItemNames;
+    string query = search.Trim();
+    string[] matches = names.Where(name => World.MatchesTag(name, tag) && name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+}
+<div class="itemSearch">
+    <input type="search" aria-label="搜索物品" placeholder="搜索或输入物品名" @bind="search" @bind:event="oninput" />
+    <select aria-label="创建物品标签" @bind="tag">
+        <option value="">全部标签</option>
+        @foreach (string label in World.TagsFor(names)) { <option value="@label">@label</option> }
+    </select>
+</div>
+<div class="profileSlots itemCatalog" @key="(tag, query)">
+    @foreach (string name in matches)
+    {
+        <button class="slot" title="@name" aria-label="@($"选择{name}")" @onclick="() => OnPick.InvokeAsync(name)">
+            @WorldPanel.IconFor(World.GetIcon(name))
+            <span>@name</span>
+        </button>
+    }
+    @if (query.Length > 0 && names.Contains(query) == false)
+    {
+        <button class="customItem" @onclick="() => OnPick.InvokeAsync(query)">＋ 自定义物品「@query」</button>
+    }
+    else if (matches.Length == 0)
+    {
+        <span class="customItem">这个标签下没有匹配的物品。</span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public EventCallback<string> OnPick { get; set; }
+
+    WorldPlatform World => WorldPlatform.Current;
+    string search = "";
+    string tag = "";
+}

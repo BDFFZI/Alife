@@ -1,0 +1,58 @@
+@namespace Alife.Function.TableGame
+@using System
+@using System.IO
+@using Alife.Framework
+@implements IDisposable
+@inject PluginSystem Plugins
+
+@if (Enabled && source != null)
+{
+    <audio class="tg-music" autoplay loop src="@source"></audio>
+}
+
+@code {
+    internal bool Enabled { get; private set; } = true;
+
+    public void Dispose()
+    {
+        if (table != null)
+            table.Changed -= OnChanged;
+    }
+
+    internal void Play(GameTable match, string track)
+    {
+        if (table == match)
+            return;
+        table = match;
+        table.Changed += OnChanged;
+        string folder = Plugins.PluginContext.GetPluginDirectoryPath("Alife.Function.TableGame");
+        string path = Path.Combine(folder, "Resources", "Sounds", track + ".ogg");
+        source = "data:audio/ogg;base64," + Convert.ToBase64String(File.ReadAllBytes(path));
+        StateHasChanged();
+    }
+
+    internal void Toggle()
+    {
+        Enabled = !Enabled;
+        StateHasChanged();
+    }
+
+    string? source;
+    GameTable? table;
+
+    void OnChanged()
+    {
+        if (table?.TurnSeat == null)
+            _ = InvokeAsync(Stop);
+    }
+
+    internal void Stop()
+    {
+        if (table == null)
+            return;
+        table.Changed -= OnChanged;
+        table = null;
+        source = null;
+        StateHasChanged();
+    }
+}

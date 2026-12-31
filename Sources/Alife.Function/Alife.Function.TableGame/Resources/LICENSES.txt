@@ -24,3 +24,9 @@ Xiangqi General (Trad).svg by Inductiveload, public domain.
   The general glyph and piece rings were adapted for the inline sidebar icon.
 
 Doudizhu: three-card fan with the character 斗, drawn inline for this plugin.
+
+TableGame scenes, pieces and sounds
+
+Chess/Pieces.png: original offline renders of the chess pieces.
+Rendering/three.min.js: Three.js r169, bundled locally. MIT license in Rendering/three.LICENSE.txt.
+Sounds/*.ogg: music and effects produced with OpenAI audio generation and mixed for this plugin.

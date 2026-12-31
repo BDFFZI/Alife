@@ -8,7 +8,7 @@
 @implements IDisposable
 @inject ExtensionSystem ExtensionSystem
 
-<div class="game-center">
+<div class="game-center" @onkeydown="OnKeyDown">
     <div class="alife-rail-item @(activeGame != null ? "active" : "")"
          aria-haspopup="true">
         <svg class="game-center-rail-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -27,34 +27,39 @@
         {
             <div class="game-center-empty">还没有已安装的桌游</div>
         }
-        @foreach (GameEntry game in games)
-        {
-            bool isActive = game.Id == activeGame;
-            <button type="button" class="game-center-item @(isActive ? "active" : "")"
-                    role="menuitem"
-                    @onclick="@(() => OpenGame(game))">
-                <span class="game-center-glyph">
-                    <DynamicComponent Type="@game.Attribute.IconComponent" />
-                </span>
-                <span class="game-center-copy">
-                    <strong>@game.Attribute.Name</strong>
-                    <small>@game.Attribute.Description</small>
-                </span>
-                <span class="game-center-state">@(isActive ? "显示中" : "")</span>
-            </button>
-        }
+        <div class="game-center-list">
+            @foreach (GameEntry game in games)
+            {
+                bool isActive = game.Id == activeGame;
+                <button type="button" class="game-center-item @(isActive ? "active" : "")"
+                        role="menuitem"
+                        @onclick="@(() => OpenGame(game))">
+                    <span class="game-center-glyph">
+                        <DynamicComponent Type="@game.Attribute.IconComponent" />
+                    </span>
+                    <span class="game-center-copy">
+                        <strong>@game.Attribute.Name</strong>
+                        <small>@game.Attribute.Description</small>
+                    </span>
+                    <span class="game-center-state">@(isActive ? "显示中" : "")</span>
+                </button>
+            }
+        </div>
     </div>
 
-    @foreach (GameEntry game in games)
-    {
-        <DynamicComponent Type="@game.ComponentType" @key="@game.ComponentType" Parameters="@GameParameters(game)" />
-    }
+    <TableMusicUI @ref="Music" />
+    <CascadingValue Value="this" IsFixed="true">
+        @foreach (GameEntry game in games)
+        {
+            <DynamicComponent Type="@game.ComponentType" @key="@game.ComponentType" Parameters="@GameParameters(game)" />
+        }
+    </CascadingValue>
 </div>
 
 <style>
     .game-center {
         position: relative;
-        z-index: 1200;
+        anchor-name: --game-center;
     }
 
     .game-center > .alife-rail-item {
@@ -80,9 +85,10 @@
 
     .game-center-panel {
         position: absolute;
+        z-index: 999;
         left: calc(100% + 12px);
         top: 50%;
-        width: 272px;
+        width: min(272px, calc(100vw - 88px));
         padding: 8px;
         border: 1px solid var(--alife-border);
         border-radius: var(--alife-radius-lg);
@@ -92,9 +98,41 @@
         opacity: 0;
         visibility: hidden;
         pointer-events: none;
-        transform: translate(-8px, -50%);
+        translate: 0 -36%;
+        transform: translateX(-8px);
         transform-origin: left center;
         transition: opacity .16s ease, transform .16s ease, visibility .16s;
+    }
+
+    @@supports (align-self: anchor-center) {
+        .game-center-panel {
+            position: fixed;
+            position-anchor: --game-center;
+            left: calc(anchor(right) + 12px);
+            top: 8px;
+            bottom: 8px;
+            height: max-content;
+            align-self: anchor-center;
+            translate: none;
+        }
+    }
+
+    .game-center-list {
+        max-height: calc(100dvh - 72px);
+        overflow-y: auto;
+        scrollbar-width: thin;
+    }
+
+    @@media (min-width: 640px) {
+        .game-center-panel:has(.game-center-item:nth-child(7)) {
+            width: 520px;
+        }
+
+        .game-center-list:has(.game-center-item:nth-child(7)) {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: 6px;
+        }
     }
 
     .game-center-panel::before {
@@ -111,7 +149,7 @@
         opacity: 1;
         visibility: visible;
         pointer-events: auto;
-        transform: translate(0, -50%);
+        transform: translateX(0);
     }
 
     .game-center-head {
@@ -150,6 +188,10 @@
 
     .game-center-item:hover {
         background: var(--alife-bg-hover);
+    }
+
+    @@media (max-height: 365px) {
+        .game-center-item { padding-block: 4px; }
     }
 
     .game-center-item.active {
@@ -201,10 +243,14 @@
 </style>
 
 @code {
+    internal TableMusicUI Music { get; set; } = null!;
+    internal bool EffectsEnabled { get; set; } = true;
+
     sealed record GameEntry(TableGameAttribute Attribute, string Id, Type ComponentType);
 
     List<GameEntry> games = [];
     string? activeGame;
+    string? musicGame;
 
     protected override void OnInitialized()
     {
@@ -215,6 +261,7 @@
     public void Dispose()
     {
         ExtensionSystem.RegistrationsChanged -= OnRegistrationsChanged;
+        CloseGame();
     }
 
     void OnRegistrationsChanged()
@@ -235,17 +282,31 @@
             .ToList();
 
         if (activeGame != null && games.All(game => game.Id != activeGame))
-            activeGame = null;
+            CloseGame();
     }
 
     void OpenGame(GameEntry game)
     {
+        if (musicGame != game.Id)
+        {
+            Music.Stop();
+            musicGame = game.Id;
+        }
+        if (activeGame == null)
+            EnterFullscreen();
         activeGame = game.Id;
     }
 
     void CloseGame()
     {
         activeGame = null;
+        RestoreWindow();
+    }
+
+    void OnKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape" && activeGame != null)
+            CloseGame();
     }
 
     Dictionary<string, object> GameParameters(GameEntry game)
@@ -253,6 +314,7 @@
         return new Dictionary<string, object>
         {
             [nameof(TableGameUI.Opened)] = game.Id == activeGame,
+            [nameof(TableGameUI.HasMusicFocus)] = musicGame == null || game.Id == musicGame,
             [nameof(TableGameUI.CloseRequested)] = EventCallback.Factory.Create(this, CloseGame)
         };
     }

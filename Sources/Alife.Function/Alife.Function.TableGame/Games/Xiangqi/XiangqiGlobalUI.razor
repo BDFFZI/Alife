@@ -16,248 +16,230 @@
 @if (Opened)
 {
     <div class="xq-stage">
-        <div class="xq-sky"></div>
-        <div class="xq-moon"></div>
-        <svg class="xq-mountains" viewBox="0 0 1200 320" preserveAspectRatio="none" aria-hidden="true">
-            <path class="xq-mountain far" d="M0 250 L120 170 L210 215 L330 120 L430 200 L540 150 L650 230 L760 140 L880 210 L1010 150 L1120 220 L1200 180 L1200 320 L0 320 Z"/>
-            <path class="xq-mountain near" d="M0 285 L90 235 L190 270 L300 205 L410 265 L520 220 L640 280 L760 225 L880 270 L990 215 L1100 275 L1200 240 L1200 320 L0 320 Z"/>
-        </svg>
-        <div class="xq-clouds" aria-hidden="true"><span></span><span></span><span></span></div>
-        <div class="xq-lantern left" aria-hidden="true"><span class="xq-lantern-cap"></span><span class="xq-lantern-body"></span><span class="xq-lantern-tassel"></span></div>
-        <div class="xq-lantern right" aria-hidden="true"><span class="xq-lantern-cap"></span><span class="xq-lantern-body"></span><span class="xq-lantern-tassel"></span></div>
-        <div class="xq-dust" aria-hidden="true">
-            @for (int i = 0; i < 22; i++)
-            {
-                <span style="@($"left:{i * 41 % 100}%;animation-duration:{7 + i % 6}s;animation-delay:-{i * 0.6:0.0}s;width:{2 + i % 3}px;height:{2 + i % 3}px;")"></span>
-            }
-        </div>
-        <div class="xq-glow"></div>
-        <header class="xq-topbar">
-            <div class="xq-brand">
-                <span class="xq-brand-mark">象</span>
-                <span class="xq-brand-text">中国象棋<small>CHINESE CHESS</small></span>
-                @if (table.IsPlaying)
-                {
-                    <span class="xq-status">@StatusText</span>
-                }
-            </div>
-            <div class="xq-actions">
-                @if (table.IsPlaying && table.IsPaused && table.IsOver == false)
-                {
-                    <button class="xq-btn primary" @onclick="@(() => table.Resume())">继续</button>
-                }
-                @if (table.IsPlaying && table.IsOver)
-                {
-                    <button class="xq-btn primary" @onclick="@(() => table.Start(table.Seats))">再来一局</button>
-                }
-                @if (table.IsPlaying)
-                {
-                    <button class="xq-btn ghost xq-music" @onclick="ToggleMusic" aria-pressed="@(musicEnabled ? "true" : "false")"
-                            aria-label="@(musicEnabled ? "关闭背景音乐" : "开启背景音乐")">
-                        <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="M4 9h4l4-4v14l-4-4H4z"/>
-                            <path d="@(musicEnabled ? "M16 8.5a5 5 0 0 1 0 7M18.5 6a8 8 0 0 1 0 12" : "M17 9l4 6M21 9l-4 6")"/>
-                        </svg>
-                        <span>@(musicEnabled ? "音乐开" : "音乐关")</span>
-                    </button>
-                    @if (table.IsOver == false && HumanIndex >= 0)
+        <TableScene Game="Xiangqi" Preview="@(table.IsPlaying == false)">
+            <header class="xq-topbar">
+                <div class="xq-brand">
+                    <span class="xq-brand-mark">象</span>
+                    <span class="xq-brand-text">中国象棋<small>CHINESE CHESS</small></span>
+                    @if (table.IsPlaying)
                     {
-                        <button class="xq-btn danger" @onclick="Surrender">投降</button>
+                        <span class="xq-status">@StatusText</span>
                     }
-                    <button class="xq-btn danger" @onclick="@(() => table.Stop())">结束对局</button>
-                }
-                <button class="xq-btn ghost" @onclick="@CloseFullscreen">退出全屏</button>
-            </div>
-        </header>
+                </div>
+                <div class="xq-actions">
+                    @if (table.IsPlaying && table.IsPaused && table.IsOver == false)
+                    {
+                        <button class="xq-btn primary" @onclick="@(() => table.Resume())">继续</button>
+                    }
+                    @if (table.IsPlaying && table.IsOver)
+                    {
+                        <button class="xq-btn primary" @onclick="@(() => table.Start(table.Seats))">再来一局</button>
+                    }
+                    @if (table.IsPlaying)
+                    {
+                        <button class="xq-btn ghost xq-music" @onclick="ToggleMusic" aria-pressed="@(musicEnabled ? "true" : "false")"
+                                aria-label="@(musicEnabled ? "关闭背景音乐" : "开启背景音乐")">
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M4 9h4l4-4v14l-4-4H4z"/>
+                                <path d="@(musicEnabled ? "M16 8.5a5 5 0 0 1 0 7M18.5 6a8 8 0 0 1 0 12" : "M17 9l4 6M21 9l-4 6")"/>
+                            </svg>
+                            <span>@(musicEnabled ? "音乐开" : "音乐关")</span>
+                        </button>
+                        @if (table.IsOver == false && HumanIndex >= 0)
+                        {
+                            <button class="xq-btn danger" @onclick="Surrender">投降</button>
+                        }
+                        <button class="xq-btn danger" @onclick="@(() => table.Stop())">结束对局</button>
+                    }
+                    <button class="xq-btn ghost" @onclick="@CloseFullscreen">退出全屏</button>
+                </div>
+            </header>
 
-        @if (openingNotice != null && table.IsOver == false)
-        {
-            <div class="xq-opening">
-                <span class="xq-opening-seal">先</span>
-                <span class="xq-opening-text">@openingNotice</span>
-            </div>
-        }
+            @if (table.IsPlaying && openingNotice != null && table.IsOver == false)
+            {
+                <div class="xq-opening">
+                    <span class="xq-opening-seal">先</span>
+                    <span class="xq-opening-text">@openingNotice</span>
+                </div>
+            }
 
-        @if (table.IsPlaying)
-        {
-            <div class="xq-content">
-                <section class="xq-board-area">
-                    <div class="xq-table">
-                        <div class="xq-board-shadow"></div>
-                        <div class="xq-board-wrap">
-                            <div class="xq-board-3d">
-                                <div class="xq-board-rim"></div>
-                                <div class="xq-board-top">
-                                    <svg class="xq-grid" viewBox="0 0 @BoardWidth @BoardHeight" aria-hidden="true">
-                                        <rect x="@Padding" y="@Padding" width="@(BoardWidth - Padding * 2)" height="@(BoardHeight - Padding * 2)" class="xq-grid-border"/>
-                                        @for (int rank = 0; rank < XiangqiBoard.RankCount; rank++)
-                                        {
-                                            <line x1="@X(0)" y1="@Y(rank)" x2="@X(XiangqiBoard.FileCount - 1)" y2="@Y(rank)" class="xq-grid-line"/>
-                                        }
+            @if (table.IsPlaying)
+            {
+                IReadOnlyList<XiangqiMove> moves = selected == null ? [] : table.LegalMoves;
+                <div class="xq-content">
+                    <section class="xq-board-area">
+                        <div class="xq-table">
+                            <div class="xq-board-shadow"></div>
+                            <div class="xq-board-wrap">
+                                <div class="xq-board-3d">
+                                    <div class="xq-board-rim"></div>
+                                    <div class="xq-board-top" data-move="@(table.LastMove is { } last ? XiangqiBoard.Format(last) : null)">
+                                        <svg class="xq-grid" viewBox="0 0 @BoardWidth @BoardHeight" aria-hidden="true">
+                                            <rect x="@Padding" y="@Padding" width="@(BoardWidth - Padding * 2)" height="@(BoardHeight - Padding * 2)" class="xq-grid-border"/>
+                                            @for (int rank = 0; rank < XiangqiBoard.RankCount; rank++)
+                                            {
+                                                <line x1="@X(0)" y1="@Y(rank)" x2="@X(XiangqiBoard.FileCount - 1)" y2="@Y(rank)" class="xq-grid-line"/>
+                                            }
+                                            @for (int file = 0; file < XiangqiBoard.FileCount; file++)
+                                            {
+                                                @if (file == 0 || file == XiangqiBoard.FileCount - 1)
+                                                {
+                                                    <line x1="@X(file)" y1="@Y(0)" x2="@X(file)" y2="@Y(XiangqiBoard.RankCount - 1)" class="xq-grid-line"/>
+                                                }
+                                                else
+                                                {
+                                                    <line x1="@X(file)" y1="@Y(0)" x2="@X(file)" y2="@Y(4)" class="xq-grid-line"/>
+                                                    <line x1="@X(file)" y1="@Y(5)" x2="@X(file)" y2="@Y(XiangqiBoard.RankCount - 1)" class="xq-grid-line"/>
+                                                }
+                                            }
+                                            <line x1="@X(3)" y1="@Y(0)" x2="@X(5)" y2="@Y(2)" class="xq-grid-line"/>
+                                            <line x1="@X(5)" y1="@Y(0)" x2="@X(3)" y2="@Y(2)" class="xq-grid-line"/>
+                                            <line x1="@X(3)" y1="@Y(7)" x2="@X(5)" y2="@Y(9)" class="xq-grid-line"/>
+                                            <line x1="@X(5)" y1="@Y(7)" x2="@X(3)" y2="@Y(9)" class="xq-grid-line"/>
+                                            @foreach ((int File, int Rank) mark in new[] { (1, 2), (7, 2), (1, 7), (7, 7), (0, 3), (2, 3), (4, 3), (6, 3), (8, 3), (0, 6), (2, 6), (4, 6), (6, 6), (8, 6) })
+                                            {
+                                                <path class="xq-grid-mark" d="@CrossPath(mark.File, mark.Rank)"/>
+                                            }
+                                            @SvgText(X(4), Y(4) - Cell / 2, "xq-river", "楚 河　　　汉 界")
+                                        </svg>
+                                        <div class="xq-river-shimmer"></div>
                                         @for (int file = 0; file < XiangqiBoard.FileCount; file++)
                                         {
-                                            @if (file == 0 || file == XiangqiBoard.FileCount - 1)
+                                            int pointFile = file;
+                                            @for (int rank = 0; rank < XiangqiBoard.RankCount; rank++)
                                             {
-                                                <line x1="@X(file)" y1="@Y(0)" x2="@X(file)" y2="@Y(XiangqiBoard.RankCount - 1)" class="xq-grid-line"/>
+                                                int pointRank = rank;
+                                                <button type="button" disabled="@(IsMyTurn == false)" class="xq-point3d @(IsSelected(pointFile, pointRank) ? "selected" : "")" data-file="@pointFile" data-rank="@pointRank" style="left:@(Left(pointFile))%;top:@(Top(pointRank))%" @onclick="@(() => OnPointClick(pointFile, pointRank))">
+                                                    <span class="xq-hit3d"></span>
+                                                    @if (IsLastMovePoint(pointFile, pointRank))
+                                                    {
+                                                        <span class="xq-last3d"></span>
+                                                    }
+                                                    @if (IsCapturePoint(pointFile, pointRank))
+                                                    {
+                                                        <span class="xq-capture3d"></span>
+                                                    }
+                                                    @if (IsSelected(pointFile, pointRank))
+                                                    {
+                                                        <span class="xq-selected3d"></span>
+                                                    }
+                                                    @if (selected is { } origin && moves.Contains(new XiangqiMove(origin.File, origin.Rank, pointFile, pointRank)))
+                                                    {
+                                                        <span class="xq-target3d"></span>
+                                                    }
+                                                    @if (table.Board.PieceAt(pointFile, pointRank) is { } piece)
+                                                    {
+                                                        <div class="xq-piece3d @PieceClass(piece) @(IsCheckedGeneral(pointFile, pointRank) ? "check" : "")">
+                                                            <span class="xq-piece-shadow"></span>
+                                                            <span class="xq-piece-rim"></span>
+                                                            <span class="xq-piece-face"><span class="xq-piece-char">@XiangqiBoard.Name(piece)</span></span>
+                                                        </div>
+                                                    }
+                                                </button>
                                             }
-                                            else
-                                            {
-                                                <line x1="@X(file)" y1="@Y(0)" x2="@X(file)" y2="@Y(4)" class="xq-grid-line"/>
-                                                <line x1="@X(file)" y1="@Y(5)" x2="@X(file)" y2="@Y(XiangqiBoard.RankCount - 1)" class="xq-grid-line"/>
-                                            }
                                         }
-                                        <line x1="@X(3)" y1="@Y(0)" x2="@X(5)" y2="@Y(2)" class="xq-grid-line"/>
-                                        <line x1="@X(5)" y1="@Y(0)" x2="@X(3)" y2="@Y(2)" class="xq-grid-line"/>
-                                        <line x1="@X(3)" y1="@Y(7)" x2="@X(5)" y2="@Y(9)" class="xq-grid-line"/>
-                                        <line x1="@X(5)" y1="@Y(7)" x2="@X(3)" y2="@Y(9)" class="xq-grid-line"/>
-                                        @foreach ((int File, int Rank) mark in new[] { (1, 2), (7, 2), (1, 7), (7, 7), (0, 3), (2, 3), (4, 3), (6, 3), (8, 3), (0, 6), (2, 6), (4, 6), (6, 6), (8, 6) })
-                                        {
-                                            <path class="xq-grid-mark" d="@CrossPath(mark.File, mark.Rank)"/>
-                                        }
-                                        @SvgText(X(4), Y(4) - Cell / 2, "xq-river", "楚 河　　　汉 界")
-                                    </svg>
-                                    <div class="xq-river-shimmer"></div>
-                                    @for (int file = 0; file < XiangqiBoard.FileCount; file++)
-                                    {
-                                        int pointFile = file;
-                                        @for (int rank = 0; rank < XiangqiBoard.RankCount; rank++)
-                                        {
-                                            int pointRank = rank;
-                                            <div class="xq-point3d @(IsSelected(pointFile, pointRank) ? "selected" : "")" data-file="@pointFile" data-rank="@pointRank" style="left:@(Left(pointFile))%;top:@(Top(pointRank))%" @onclick="@(() => OnPointClick(pointFile, pointRank))">
-                                                <span class="xq-hit3d"></span>
-                                                @if (IsLastMovePoint(pointFile, pointRank))
-                                                {
-                                                    <span class="xq-last3d"></span>
-                                                }
-                                                @if (IsCapturePoint(pointFile, pointRank))
-                                                {
-                                                    <span class="xq-capture3d"></span>
-                                                }
-                                                @if (IsSelected(pointFile, pointRank))
-                                                {
-                                                    <span class="xq-selected3d"></span>
-                                                }
-                                                @if (selected is { } origin && table.LegalMoves.Contains(new XiangqiMove(origin.File, origin.Rank, pointFile, pointRank)))
-                                                {
-                                                    <span class="xq-target3d"></span>
-                                                }
-                                                @if (table.Board.PieceAt(pointFile, pointRank) is { } piece)
-                                                {
-                                                    <div class="xq-piece3d @PieceClass(piece) @(IsCheckedGeneral(pointFile, pointRank) ? "check" : "")">
-                                                        <span class="xq-piece-shadow"></span>
-                                                        <span class="xq-piece-rim"></span>
-                                                        <span class="xq-piece-face"><span class="xq-piece-char">@XiangqiBoard.Name(piece)</span></span>
-                                                    </div>
-                                                }
-                                            </div>
-                                        }
-                                    }
+                                    </div>
+                                    <span class="xq-corner tl"></span>
+                                    <span class="xq-corner tr"></span>
+                                    <span class="xq-corner bl"></span>
+                                    <span class="xq-corner br"></span>
                                 </div>
-                                <span class="xq-corner tl"></span>
-                                <span class="xq-corner tr"></span>
-                                <span class="xq-corner bl"></span>
-                                <span class="xq-corner br"></span>
                             </div>
                         </div>
-                        <div class="xq-incense" aria-hidden="true">
-                            <span class="xq-incense-smoke"></span>
-                            <span class="xq-incense-smoke second"></span>
-                            <span class="xq-incense-bowl"></span>
+                    </section>
+
+                    <aside class="xq-panel">
+                        <div class="xq-seats">
+                            @for (int index = 0; index < table.Seats.Count; index++)
+                            {
+                                TableSeat seat = table.Seats[index];
+                                <div class="xq-seat @(table.TurnSeat == seat ? "turn" : "")">
+                                    <span class="xq-seat-dot @(index == 0 ? "red" : "black")"></span>
+                                    <span class="xq-seat-name">@seat.Name</span>
+                                    <span class="xq-seat-meta">@XiangqiTable.SideName(index == 0 ? XiangqiSide.Red : XiangqiSide.Black)</span>
+                                </div>
+                            }
+                        </div>
+                        <div class="xq-hint">@HintText</div>
+                        <div class="xq-log-title"><span class="xq-seal">谱</span>棋谱</div>
+                        <div class="xq-log">
+                            @if (table.Log.Count == 0)
+                            {
+                                <div class="xq-log-empty">静候落子…</div>
+                            }
+                            @foreach (string line in table.Log)
+                            {
+                                <div>@line</div>
+                            }
+                        </div>
+                    </aside>
+                </div>
+
+                @if (table.IsOver)
+                {
+                    <div class="xq-result">
+                        <div class="xq-result-burst"></div>
+                        <div class="xq-result-card">
+                            @for (int i = 0; i < 16; i++)
+                            {
+                                <span class="xq-spark" style="@($"--a:{i * 22.5}deg;--d:{1.4 + i % 5 * 0.28:0.00}s;")"></span>
+                            }
+                            <div class="xq-result-kicker">@StatusText</div>
+                            <div class="xq-result-seal">@ResultTitle</div>
+                            <div class="xq-result-sub">@ResultSub</div>
+                            <div class="xq-result-actions">
+                                <button class="xq-btn primary" @onclick="@(() => table.Start(table.Seats))">再来一局</button>
+                                <button class="xq-btn ghost" @onclick="@(() => table.Stop())">结束对局</button>
+                            </div>
                         </div>
                     </div>
-                </section>
+                }
 
-                <aside class="xq-panel">
-                    <div class="xq-seats">
-                        @for (int index = 0; index < table.Seats.Count; index++)
-                        {
-                            TableSeat seat = table.Seats[index];
-                            <div class="xq-seat @(table.TurnSeat == seat ? "turn" : "")">
-                                <span class="xq-seat-dot @(index == 0 ? "red" : "black")"></span>
-                                <span class="xq-seat-name">@seat.Name</span>
-                                <span class="xq-seat-meta">@XiangqiTable.SideName(index == 0 ? XiangqiSide.Red : XiangqiSide.Black)</span>
-                            </div>
-                        }
+                @if (table.IsPaused && table.IsOver == false)
+                {
+                    <div class="xq-pause">
+                        <span>@table.TurnSeat?.Name 连续未能完成行动，对局已暂停。</span>
+                        <button class="xq-btn primary" @onclick="@(() => table.Resume())">继续</button>
                     </div>
-                    <div class="xq-hint">@HintText</div>
-                    <div class="xq-log-title"><span class="xq-seal">谱</span>棋谱</div>
-                    <div class="xq-log">
-                        @if (table.Log.Count == 0)
-                        {
-                            <div class="xq-log-empty">静候落子…</div>
-                        }
-                        @foreach (string line in table.Log)
-                        {
-                            <div>@line</div>
-                        }
-                    </div>
-                </aside>
-            </div>
-
-            @if (table.IsOver)
+                }
+            }
+            else
             {
-                <div class="xq-result">
-                    <div class="xq-result-burst"></div>
-                    <div class="xq-result-card">
-                        @for (int i = 0; i < 16; i++)
+                <div class="xq-setup">
+                    <div class="xq-setup-card">
+                        <div class="xq-setup-kicker">ALIFE · TABLE GAME</div>
+                        <h2 class="xq-setup-title">楚河 · 汉界</h2>
+                        <p class="xq-setup-desc">选择红方和黑方的座位，开局随机决定先手。可以选你自己与一个角色对弈，也可以让两个角色自行对弈。</p>
+                        @if (CandidateActivities.Count == 0)
                         {
-                            <span class="xq-spark" style="@($"--a:{i * 22.5}deg;--d:{1.4 + i % 5 * 0.28:0.00}s;")"></span>
+                            <div class="xq-empty">没有启用“中国象棋”功能的角色。请在角色的功能检视中为它启用该模块。</div>
                         }
-                        <div class="xq-result-kicker">@StatusText</div>
-                        <div class="xq-result-seal">@ResultTitle</div>
-                        <div class="xq-result-sub">@ResultSub</div>
-                        <div class="xq-result-actions">
-                            <button class="xq-btn primary" @onclick="@(() => table.Start(table.Seats))">再来一局</button>
-                            <button class="xq-btn ghost" @onclick="@(() => table.Stop())">结束对局</button>
+                        <div class="xq-setup-row">
+                            <span class="xq-setup-label"><span class="xq-seat-dot red"></span>红方</span>
+                            <Select TItem="string" TItemValue="string" @bind-Value="redKey" Placeholder="选择座位" Style="width: 100%;">
+                                <SelectOption TItem="string" TItemValue="string" Value="@HumanKey" Label="我"/>
+                                @for (int index = 0; index < CandidateActivities.Count; index++)
+                                {
+                                    <SelectOption TItem="string" TItemValue="string" Value="@index.ToString()" Label="@CandidateActivities[index].Character.Name"/>
+                                }
+                            </Select>
                         </div>
+                        <div class="xq-setup-row">
+                            <span class="xq-setup-label"><span class="xq-seat-dot black"></span>黑方</span>
+                            <Select TItem="string" TItemValue="string" @bind-Value="blackKey" Placeholder="选择座位" Style="width: 100%;">
+                                <SelectOption TItem="string" TItemValue="string" Value="@HumanKey" Label="我"/>
+                                @for (int index = 0; index < CandidateActivities.Count; index++)
+                                {
+                                    <SelectOption TItem="string" TItemValue="string" Value="@index.ToString()" Label="@CandidateActivities[index].Character.Name"/>
+                                }
+                            </Select>
+                        </div>
+                        <button class="xq-btn primary xq-start" disabled="@(CanStart == false)" @onclick="@StartGame">开始对弈</button>
+                        <div class="xq-setup-foot">落子无悔 · 方寸之间见山河</div>
                     </div>
                 </div>
             }
-
-            @if (table.IsPaused && table.IsOver == false)
-            {
-                <div class="xq-pause">
-                    <span>@table.TurnSeat?.Name 连续未能完成行动，对局已暂停。</span>
-                    <button class="xq-btn primary" @onclick="@(() => table.Resume())">继续</button>
-                </div>
-            }
-        }
-        else
-        {
-            <div class="xq-setup">
-                <div class="xq-setup-card">
-                    <div class="xq-setup-kicker">ALIFE · TABLE GAME</div>
-                    <h2 class="xq-setup-title">楚河 · 汉界</h2>
-                    <p class="xq-setup-desc">选择红方和黑方的座位，开局随机决定先手。可以选你自己与一个角色对弈，也可以让两个角色自行对弈。</p>
-                    @if (CandidateActivities.Count == 0)
-                    {
-                        <div class="xq-empty">没有启用“中国象棋”功能的角色。请在角色的功能检视中为它启用该模块。</div>
-                    }
-                    <div class="xq-setup-row">
-                        <span class="xq-setup-label"><span class="xq-seat-dot red"></span>红方</span>
-                        <Select TItem="string" TItemValue="string" @bind-Value="redKey" Placeholder="选择座位" Style="width: 100%;">
-                            <SelectOption TItem="string" TItemValue="string" Value="@HumanKey" Label="我"/>
-                            @for (int index = 0; index < CandidateActivities.Count; index++)
-                            {
-                                <SelectOption TItem="string" TItemValue="string" Value="@index.ToString()" Label="@CandidateActivities[index].Character.Name"/>
-                            }
-                        </Select>
-                    </div>
-                    <div class="xq-setup-row">
-                        <span class="xq-setup-label"><span class="xq-seat-dot black"></span>黑方</span>
-                        <Select TItem="string" TItemValue="string" @bind-Value="blackKey" Placeholder="选择座位" Style="width: 100%;">
-                            <SelectOption TItem="string" TItemValue="string" Value="@HumanKey" Label="我"/>
-                            @for (int index = 0; index < CandidateActivities.Count; index++)
-                            {
-                                <SelectOption TItem="string" TItemValue="string" Value="@index.ToString()" Label="@CandidateActivities[index].Character.Name"/>
-                            }
-                        </Select>
-                    </div>
-                    <button class="xq-btn primary xq-start" disabled="@(CanStart == false)" @onclick="@StartGame">开始对弈</button>
-                    <div class="xq-setup-foot">落子无悔 · 方寸之间见山河</div>
-                </div>
-            </div>
-        }
+        </TableScene>
     </div>
 }
 
@@ -306,20 +288,30 @@
     }
 
     .xq-stage {
-        --xq-gold: #d9b36c;
         --xq-gold-bright: #ffe3a3;
-        --xq-red: #e5484d;
         position: fixed;
         inset: 0;
         z-index: 2147483000;
+        font-family: "Noto Serif SC", "Source Han Serif SC", "STKaiti", "KaiTi", serif;
+        pointer-events: auto;
+    }
+
+    .xq-stage > .tg-world {
         display: flex;
         flex-direction: column;
-        overflow: hidden;
         color: #f3e9d2;
-        background:
-            radial-gradient(1100px 720px at 50% 18%, #26302c 0%, #141a18 42%, #0a0d0c 72%, #060707 100%);
-        font-family: "Noto Serif SC", "Source Han Serif SC", "STKaiti", "KaiTi", serif;
-        isolation: isolate;
+    }
+
+    .xq-content, .xq-setup, .xq-topbar, .xq-pause {
+        pointer-events: none;
+    }
+
+    .xq-table, .xq-stage .xq-btn, .xq-setup-card, .xq-log {
+        pointer-events: auto;
+    }
+
+    .xq-stage .tg-rendered .xq-table {
+        display: none;
     }
 
     .xq-brand {
@@ -355,7 +347,8 @@
     .xq-opening {
         position: absolute;
         left: 50%;
-        top: 92px;
+        top: 45%;
+        max-width: 92vw;
         z-index: 6;
         display: flex;
         align-items: center;
@@ -381,6 +374,20 @@
         font-size: 15px;
         box-shadow: 0 0 10px rgba(229, 72, 77, .4);
         transform: rotate(-4deg);
+    }
+
+    .xq-opening-text, .xq-status {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .xq-brand {
+        min-width: 0;
+    }
+
+    .xq-actions, .xq-brand-text, .xq-brand-mark {
+        flex-shrink: 0;
     }
 
     .xq-opening-text {
@@ -455,8 +462,8 @@
         flex: 1;
         min-height: 0;
         display: flex;
-        gap: 22px;
-        padding: 20px 24px;
+        gap: 10px;
+        padding: 0 16px 8px;
     }
 
     .xq-board-area {
@@ -520,6 +527,7 @@
     }
 
     .xq-hint {
+        overflow-wrap: anywhere;
         padding: 10px 12px;
         border-radius: 10px;
         font-size: 13px;
@@ -537,6 +545,7 @@
 
     .xq-log {
         flex: 1;
+        overflow-wrap: anywhere;
         min-height: 0;
         overflow-y: auto;
         padding: 10px 12px;
@@ -582,198 +591,6 @@
         display: flex;
         align-items: center;
         gap: 8px;
-    }
-
-    .xq-sky,
-    .xq-moon,
-    .xq-mountains,
-    .xq-clouds,
-    .xq-dust,
-    .xq-glow {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-    }
-
-    .xq-sky {
-        z-index: 0;
-        background:
-            radial-gradient(ellipse at 72% 12%, rgba(255, 226, 170, .14), transparent 30%),
-            radial-gradient(ellipse at 18% 78%, rgba(58, 154, 142, .10), transparent 42%),
-            linear-gradient(180deg, rgba(8, 12, 12, .18), rgba(4, 6, 6, .72));
-    }
-
-    .xq-moon {
-        inset: auto;
-        top: 7%;
-        right: 14%;
-        width: clamp(100px, 14vw, 210px);
-        aspect-ratio: 1;
-        border-radius: 50%;
-        background: radial-gradient(circle at 38% 34%, #fff8df 0%, #f0dca8 34%, rgba(201, 164, 94, .35) 62%, transparent 72%);
-        box-shadow: 0 0 120px rgba(255, 224, 138, .22);
-        filter: blur(2px);
-        opacity: .42;
-        z-index: 0;
-        animation: xq-moon 14s ease-in-out infinite alternate;
-    }
-
-    .xq-mountains {
-        inset: auto 0 0;
-        width: 100%;
-        height: 36%;
-        z-index: 0;
-        opacity: .9;
-    }
-
-    .xq-mountain.far {
-        fill: rgba(17, 37, 35, .72);
-    }
-
-    .xq-mountain.near {
-        fill: rgba(7, 17, 16, .92);
-    }
-
-    .xq-clouds {
-        overflow: hidden;
-        z-index: 0;
-    }
-
-    .xq-clouds span {
-        position: absolute;
-        display: block;
-        width: 48vw;
-        height: 10vw;
-        border-radius: 50%;
-        background: radial-gradient(ellipse, rgba(174, 210, 200, .12), transparent 70%);
-        filter: blur(18px);
-        animation: xq-cloud 36s ease-in-out infinite alternate;
-    }
-
-    .xq-clouds span:nth-child(1) {
-        top: 16%;
-        left: -12%;
-    }
-
-    .xq-clouds span:nth-child(2) {
-        top: 34%;
-        right: -16%;
-        animation-delay: -12s;
-    }
-
-    .xq-clouds span:nth-child(3) {
-        top: 58%;
-        left: 18%;
-        width: 34vw;
-        animation-delay: -24s;
-    }
-
-    .xq-lantern {
-        position: absolute;
-        top: 5.5%;
-        width: 44px;
-        height: 96px;
-        pointer-events: none;
-        z-index: 1;
-        transform-origin: 50% 0;
-        animation: xq-sway 6.5s ease-in-out infinite;
-        filter: drop-shadow(0 0 18px rgba(229, 72, 77, .42));
-    }
-
-    .xq-lantern.left {
-        left: 3.2%;
-    }
-
-    .xq-lantern.right {
-        right: 3.2%;
-        animation-delay: -3.2s;
-    }
-
-    .xq-lantern::before {
-        content: "";
-        position: absolute;
-        top: -22px;
-        left: 50%;
-        width: 1px;
-        height: 28px;
-        background: linear-gradient(rgba(217, 179, 108, .05), rgba(217, 179, 108, .7));
-    }
-
-    .xq-lantern-cap {
-        position: absolute;
-        top: 4px;
-        left: 8px;
-        right: 8px;
-        height: 7px;
-        border-radius: 2px;
-        background: linear-gradient(#f0d49a, #8a6a33);
-    }
-
-    .xq-lantern-body {
-        position: absolute;
-        top: 10px;
-        left: 2px;
-        right: 2px;
-        height: 56px;
-        overflow: hidden;
-        border-radius: 46% 46% 42% 42%;
-        background: radial-gradient(circle at 35% 28%, #ff9a86, #d02a35 45%, #7a1018 100%);
-        border: 1px solid rgba(255, 220, 160, .5);
-        box-shadow: inset 0 0 18px rgba(255, 200, 120, .35), 0 0 28px rgba(229, 72, 77, .3);
-    }
-
-    .xq-lantern-body::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background: repeating-linear-gradient(90deg, transparent 0 8px, rgba(90, 10, 15, .35) 8px 9px);
-    }
-
-    .xq-lantern-body::after {
-        content: "";
-        position: absolute;
-        left: 50%;
-        top: 9%;
-        bottom: 9%;
-        width: 2px;
-        background: rgba(255, 220, 160, .32);
-        transform: translateX(-50%);
-    }
-
-    .xq-lantern-tassel {
-        position: absolute;
-        top: 66px;
-        left: 50%;
-        width: 2px;
-        height: 28px;
-        background: linear-gradient(#e5484d, rgba(229, 72, 77, .05));
-        transform: translateX(-50%);
-    }
-
-    .xq-dust {
-        overflow: hidden;
-        z-index: 1;
-    }
-
-    .xq-dust span {
-        position: absolute;
-        bottom: -10px;
-        border-radius: 50%;
-        background: rgba(255, 224, 138, .72);
-        box-shadow: 0 0 7px rgba(255, 224, 138, .55);
-        opacity: 0;
-        animation-name: xq-dust;
-        animation-timing-function: linear;
-        animation-iteration-count: infinite;
-    }
-
-    .xq-glow {
-        z-index: 0;
-        inset: -20%;
-        background:
-            radial-gradient(620px 420px at 28% 18%, rgba(217, 179, 108, .16), transparent 62%),
-            radial-gradient(760px 520px at 76% 82%, rgba(229, 72, 77, .10), transparent 62%);
-        animation: xq-drift 18s ease-in-out infinite alternate;
     }
 
     .xq-topbar {
@@ -910,7 +727,7 @@
     .xq-board-wrap {
         position: relative;
         z-index: 1;
-        width: min(70vh, 640px);
+        width: min(72vh, 62vw, 680px);
         aspect-ratio: 504 / 560;
         transform-style: preserve-3d;
     }
@@ -946,7 +763,7 @@
         border-radius: 10px;
         transform: translateZ(0);
         transform-style: preserve-3d;
-        font-size: clamp(30px, 4.6vh, 44px);
+        font-size: min(6.6vh, 5.7vw, 63px);
         background:
             radial-gradient(ellipse at 30% 18%, rgba(255, 240, 200, .35), transparent 45%),
             repeating-linear-gradient(91deg, rgba(90, 55, 20, .07) 0 2px, transparent 2px 8px),
@@ -1058,8 +875,12 @@
 
     .xq-point3d {
         position: absolute;
-        width: 1.15em;
-        height: 1.15em;
+        width: 11.11%;
+        height: 10%;
+        font: inherit;
+        padding: 0;
+        border: none;
+        background: transparent;
         transform: translate(-50%, -50%);
         transform-style: preserve-3d;
     }
@@ -1244,60 +1065,13 @@
         animation: xq-check .72s ease-in-out infinite;
     }
 
-    .xq-incense {
-        position: absolute;
-        left: 5%;
-        bottom: 6%;
-        width: 70px;
-        height: 110px;
-        pointer-events: none;
-        opacity: .85;
-    }
-
-    .xq-incense-bowl {
-        position: absolute;
-        bottom: 0;
-        left: 10px;
-        width: 50px;
-        height: 22px;
-        border-radius: 0 0 24px 24px;
-        background: linear-gradient(#c9a15a, #5a3516 60%, #2a1708);
-        box-shadow: 0 0 20px rgba(255, 180, 80, .15);
-    }
-
-    .xq-incense-bowl::before {
-        content: "";
-        position: absolute;
-        top: -4px;
-        left: -4px;
-        right: -4px;
-        height: 8px;
-        border-radius: 50%;
-        background: linear-gradient(#f0d49a, #8a6a33);
-    }
-
-    .xq-incense-smoke {
-        position: absolute;
-        bottom: 28px;
-        left: 34px;
-        width: 6px;
-        height: 60px;
-        border-radius: 50%;
-        background: linear-gradient(transparent, rgba(220, 230, 220, .25), transparent);
-        filter: blur(4px);
-        animation: xq-smoke 5s ease-in-out infinite;
-    }
-
-    .xq-incense-smoke.second {
-        left: 40px;
-        height: 48px;
-        animation-delay: -2.5s;
-    }
-
     .xq-panel {
         position: relative;
-        width: 310px;
-        flex: 0 0 310px;
+        flex: 0 0 min(22vw, 276px);
+        min-width: 0;
+        max-height: min(60vh, 550px);
+        margin: auto 0;
+        box-sizing: border-box;
         display: flex;
         flex-direction: column;
         gap: 14px;
@@ -1394,23 +1168,18 @@
         z-index: 2;
         flex: 1;
         display: grid;
-        place-items: center;
-        padding: 32px;
-    }
-
-    .xq-setup::before {
-        content: "棋";
-        position: absolute;
-        font-size: 44vh;
-        line-height: 1;
-        font-weight: 700;
-        color: rgba(255, 224, 138, .035);
-        pointer-events: none;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr);
+        place-items: center end;
+        padding: 16px 5vw;
     }
 
     .xq-setup-card {
         position: relative;
-        width: min(560px, 92vw);
+        box-sizing: border-box;
+        max-height: 100%;
+        overflow-y: auto;
+        width: min(430px, 42vw);
         padding: 34px 40px 26px;
         text-align: center;
         border-radius: 22px;
@@ -1598,33 +1367,6 @@
         pointer-events: none;
     }
 
-    @@keyframes xq-drift {
-        from { transform: translate3d(-2%, -1%, 0) scale(1); }
-        to { transform: translate3d(2%, 1%, 0) scale(1.06); }
-    }
-
-    @@keyframes xq-moon {
-        from { transform: translateY(0) scale(1); opacity: .45; }
-        to { transform: translateY(8px) scale(1.03); opacity: .62; }
-    }
-
-    @@keyframes xq-cloud {
-        from { transform: translateX(-3%); }
-        to { transform: translateX(4%); }
-    }
-
-    @@keyframes xq-sway {
-        0%, 100% { transform: rotate(-2.5deg); }
-        50% { transform: rotate(2.5deg); }
-    }
-
-    @@keyframes xq-dust {
-        0% { transform: translate3d(0, 0, 0); opacity: 0; }
-        12% { opacity: .7; }
-        88% { opacity: .18; }
-        100% { transform: translate3d(40px, -74vh, 0); opacity: 0; }
-    }
-
     @@keyframes xq-seal-glow {
         0%, 100% { box-shadow: 0 0 16px rgba(217, 179, 108, .35), inset 0 0 0 1px rgba(255, 245, 210, .4); }
         50% { box-shadow: 0 0 28px rgba(255, 224, 138, .7), inset 0 0 0 1px rgba(255, 245, 210, .65); }
@@ -1671,12 +1413,6 @@
         50% { box-shadow: inset 0 2px 2px rgba(255, 255, 255, .9), inset 0 -5px 8px rgba(90, 55, 20, .3), 0 0 24px rgba(229, 72, 77, .95); }
     }
 
-    @@keyframes xq-smoke {
-        0% { opacity: 0; transform: translate3d(0, 0, 0) scale(.7); }
-        35% { opacity: .55; }
-        100% { opacity: 0; transform: translate3d(-8px, -42px, 0) scale(1.5); }
-    }
-
     @@keyframes xq-card-in {
         from { opacity: 0; transform: translateY(18px) scale(.97); }
         to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1708,104 +1444,61 @@
         100% { opacity: 0; transform: rotate(var(--a)) translateY(-170px) scale(1); }
     }
 
-    @@media (max-width: 900px) {
-        .xq-topbar {
-            padding: 10px 14px;
-        }
-
-        .xq-brand-text small {
-            display: none;
-        }
-
-        .xq-content {
-            flex-direction: column;
-            gap: 10px;
-            padding: 10px 12px 14px;
-        }
-
-        .xq-board-wrap {
-            width: min(88vw, 52vh);
-        }
-
-        .xq-board-top {
-            font-size: clamp(24px, 7vw, 36px);
-        }
-
-        .xq-panel {
-            width: auto;
-            flex: 0 0 auto;
-            max-height: 34vh;
-        }
-
-        .xq-lantern {
-            transform: scale(.7);
-            transform-origin: top center;
-        }
-
-        .xq-lantern.left {
-            left: -4px;
-        }
-
-        .xq-lantern.right {
-            right: -4px;
-        }
-
-        .xq-moon {
-            right: 4%;
-            top: 4%;
-            opacity: .35;
-        }
-
-        .xq-incense {
-            display: none;
-        }
-
-        .xq-setup {
-            padding: 16px;
-        }
-
-        .xq-setup-card {
-            padding: 24px 20px 20px;
-        }
-
-        .xq-setup-title {
-            font-size: 26px;
-        }
+    @@media (max-width: 960px), (max-height: 640px) {
+        .xq-topbar { padding: 6px 10px; }
+        .xq-brand-text small, .xq-music span { display: none; }
+        .xq-brand-text { font-size: 16px; }
+        .xq-actions, .xq-brand, .xq-seats, .xq-panel { gap: 6px; }
+        .xq-actions .xq-btn { padding: 6px 9px; font-size: 12px; }
+        .xq-panel { padding: 8px; max-height: 70vh; }
+        .xq-seat, .xq-hint, .xq-log { padding: 5px 8px; font-size: 12px; }
+        .xq-setup { padding: 10px 3vw; }
+        .xq-setup-card { padding: 20px; }
+        .xq-setup-title { font-size: 26px; }
+        .xq-result-seal { font-size: 64px; }
     }
 
-    @@media (max-width: 600px) {
-        .xq-lantern {
-            display: none;
-        }
-
-        .xq-brand-text {
-            font-size: 16px;
-        }
-
-        .xq-status {
-            display: none;
-        }
-
-        .xq-actions .xq-btn {
-            padding: 6px 10px;
-            font-size: 12px;
-        }
-
-        .xq-music span {
-            display: none;
-        }
-
+    @@media (max-aspect-ratio: 6/5) {
+        .xq-setup { place-items: end center; }
+        .xq-setup-card { width: min(96%, 480px); }
+        .xq-setup-desc { line-height: 1.4; margin-bottom: 12px; }
+        .xq-content { flex-direction: column; padding: 0 8px 8px; gap: 2px; }
+        .xq-board-area { min-height: 0; }
+        .xq-board-wrap { width: min(87vw, calc((100vh - 258px) * .85)); }
+        .xq-board-top { font-size: min(8vw, calc((100vh - 258px) * .078)); }
         .xq-panel {
-            max-height: 38vh;
+            margin: 0 46px 0 0;
+            flex-basis: clamp(94px, 17vh, 158px);
+            padding: 6px; gap: 3px;
+            border-radius: 12px;
         }
+        .xq-seats { flex-direction: row; }
+        .xq-seat { flex: 1; min-width: 0; gap: 6px; }
+        .xq-hint, .xq-seat { padding: 2px 6px; font-size: 12px; line-height: 1.45; }
+        .xq-hint { overflow: hidden; max-height: 3.3em; }
+        .xq-log { padding: 2px 6px; min-height: 22px; }
+        .xq-log-title { display: none; }
+        .xq-pause { bottom: 25%; width: 90%; }
+    }
 
-        .xq-board-wrap {
-            width: min(92vw, 46vh);
-        }
+    @@media (max-width: 610px) {
+        .xq-brand:has(.xq-status) .xq-brand-text, .xq-status { display: none; }
+        .xq-actions { gap: 4px; }
+        .xq-actions .xq-btn { padding: 6px; }
+        .xq-opening { padding: 8px; gap: 6px; }
+        .xq-opening-text { font-size: 13px; }
+        .xq-setup-foot { display: none; }
+    }
 
-        .xq-result-seal {
-            font-size: 72px;
-        }
+    @@media (max-height: 470px) {
+        .xq-content { padding: 0 6px 4px; }
+        .xq-panel { max-height: calc(100vh - 106px); margin: 4px 0 0; }
+        .xq-seat, .xq-hint { padding: 2px 6px; }
+        .xq-log-title, .xq-setup-foot { display: none; }
+        .xq-setup-title { margin: 0; font-size: 20px; }
+        .xq-setup-desc { line-height: 1.2; font-size: 12px; margin-bottom: 6px; }
+        .xq-setup-row { margin-bottom: 6px; }
+        .xq-start { padding: 6px; }
     }
 </style>
 
@@ -1881,6 +1574,13 @@
 
         await JsRuntime.InvokeVoidAsync("__alifeXiangqiAnimateMove", move.FromFile, move.FromRank, move.ToFile, move.ToRank);
     }
+    protected override Task OnMusicFocusChangedAsync()
+    {
+        if (table.IsPlaying == false || table.IsOver)
+            return Task.CompletedTask;
+
+        return HasMusicFocus ? PlayMusicAsync() : StopMusicAsync();
+    }
     public async ValueTask DisposeAsync()
     {
         table.Changed -= OnTableChanged;
@@ -1936,9 +1636,8 @@
     }
     bool IsCheckedGeneral(int file, int rank)
     {
-        if (table.IsOver || table.Board.IsInCheck(table.Turn) == false)
-            return false;
-        return table.Board.PieceAt(file, rank) is { } piece && piece.Kind == XiangqiKind.General && piece.Side == table.Turn;
+        return table.Board.PieceAt(file, rank) is { Kind: XiangqiKind.General } piece && piece.Side == table.Turn
+            && table.IsOver == false && table.Board.IsInCheck(table.Turn);
     }
     string PieceClass(XiangqiPiece piece)
     {
@@ -2053,14 +1752,14 @@
     }
     async Task PlayMusicAsync()
     {
-        if (musicEnabled == false)
+        await EnsureClientScriptAsync();
+        if (HasMusicFocus == false || musicEnabled == false)
             return;
 
         string source = SoundSource("bgm");
         if (source.Length == 0)
             return;
 
-        await EnsureClientScriptAsync();
         await JsRuntime.InvokeVoidAsync("__alifeSoundMusic", "bgm", source, MusicVolume);
     }
     async Task StopMusicAsync()
@@ -2159,7 +1858,7 @@
     // 音效与场景脚本随插件注入，不依赖客户端 wwwroot。
     const string ClientScript = """
         window.__alifeXiangqiAnimateMove = function (fromFile, fromRank, toFile, toRank) {
-            const board = document.querySelector(".xq-board-top");
+            const board = document.querySelector(".xq-stage .tg-flat .xq-board-top");
             if (!board) return;
 
             const source = board.querySelector(`.xq-point3d[data-file="${fromFile}"][data-rank="${fromRank}"]`);
@@ -2199,6 +1898,7 @@
             let musicGain = null;
             let musicSource = null;
             let musicName = "";
+            let musicGeneration = 0;
             const buffers = new Map();
 
             function ensureAudio() {
@@ -2249,7 +1949,9 @@
                     if (typeof window.__alifeDdzStopMusic === "function") window.__alifeDdzStopMusic(0.6);
                     const context = ensureAudio();
                     if (musicName === name && musicSource) return;
+                    const generation = ++musicGeneration;
                     const buffer = await load(name, uri);
+                    if (generation !== musicGeneration) return;
                     if (musicSource) {
                         try { musicSource.stop(); } catch (error) { }
                         musicSource = null;
@@ -2271,6 +1973,7 @@
                 }
             };
             window.__alifeSoundStopMusic = function (seconds) {
+                musicGeneration++;
                 if (!musicSource || !musicGain) return;
                 const source = musicSource;
                 musicSource = null;

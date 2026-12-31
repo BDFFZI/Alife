@@ -96,16 +96,16 @@
 </div>
 
 @code {
-    const string PrimaryDomain = "gh-proxy.com";
-    const string BackupDomain = "github.cnxiaobai.com";
+    const string PrimaryDomain = "gh-proxy.org";
+    const string BackupDomain = "v6.gh-proxy.org";
 
     static readonly string[] Domains =
     [
         PrimaryDomain,
         BackupDomain,
-        "gh-proxy.org",
         "v4.gh-proxy.org",
-        "v6.gh-proxy.org",
+        "gh-proxy.com",
+        "github.cnxiaobai.com",
         "hk.gh-proxy.org",
         "cdn.gh-proxy.org",
         "edgeone.gh-proxy.org",
@@ -203,7 +203,8 @@
                 recommendedDomain = Domains
                     .Where(domain => results.TryGetValue(domain, out GithubMirrorProbe.Result? result)
                         && result.State == GithubMirrorProbe.ResultState.Passed)
-                    .OrderBy(domain => domain is not (PrimaryDomain or BackupDomain))
+                    .OrderBy(domain => domain != PrimaryDomain)
+                    .ThenBy(domain => domain != BackupDomain)
                     .ThenBy(domain => results[domain].Milliseconds)
                     .FirstOrDefault() ?? "";
             }

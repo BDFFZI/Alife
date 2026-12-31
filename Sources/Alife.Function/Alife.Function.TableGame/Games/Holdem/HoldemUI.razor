@@ -1,0 +1,21 @@
+@namespace Alife.Function.TableGame.Holdem
+@inherits TableGameUI
+@attribute [TableGame("德州扑克", "四人博弈，七选五", typeof(HoldemIcon), 4)]
+
+@if (Opened)
+{
+    <MatchUI Table="table" Service="typeof(HoldemService)" Title="德州扑克" Icon="typeof(HoldemIcon)"
+             Subtitle="TEXAS HOLD’EM" Music="Velvet" ActionSound="Chips" OpeningSound="Deal"
+             VariationSound="Deal" Variation="@(() => table.Board.Length)"
+             Guide="每人 1000 枚局内虚拟筹码，盲注 5/10，四轮无限注，加注填本轮总额。两张底牌与五张公共牌任选最佳五张，牌大者赢，平手分池。"
+             Roles="roles" Result="@(() => table.Result)" CloseRequested="CloseRequested">
+        <TableScene Game="Holdem" Preview="@(table.IsPlaying == false)">
+            <HoldemBoardUI @key="table.Seats" Table="table" Roles="roles" />
+        </TableScene>
+    </MatchUI>
+}
+
+@code {
+    readonly HoldemTable table = HoldemTable.Instance;
+    readonly string[] roles = ["一号位", "二号位", "三号位", "四号位"];
+}

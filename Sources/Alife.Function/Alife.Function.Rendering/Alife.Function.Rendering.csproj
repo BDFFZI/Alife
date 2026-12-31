@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <UseWindowsForms>true</UseWindowsForms>
+    </PropertyGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Alife.Test.LifeSimulation"/>
+        <PackageReference Include="Vortice.Direct2D1" Version="3.8.1" />
+        <PackageReference Include="Vortice.Direct3D11" Version="3.8.1" />
+        <PackageReference Include="Vortice.DirectComposition" Version="3.8.1" />
+    </ItemGroup>
+</Project>

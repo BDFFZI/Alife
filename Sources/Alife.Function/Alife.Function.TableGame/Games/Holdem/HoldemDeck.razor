@@ -1,0 +1,108 @@
+@namespace Alife.Function.TableGame.Holdem
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+        <linearGradient id="hp-foil" x2=".82" y2=".5">
+            <stop stop-color="#97632f"/><stop offset=".23" stop-color="#fff3b7"/><stop offset=".46" stop-color="#c78f49"/>
+            <stop offset=".8" stop-color="#ffe39a"/><stop offset="1" stop-color="#b57130"/>
+        </linearGradient>
+        <linearGradient id="hp-side">
+            <stop stop-color="#070817" stop-opacity=".74"/><stop offset=".28" stop-color="#ffedc4" stop-opacity=".22"/>
+            <stop offset=".63" stop-color="#1d0c25" stop-opacity=".13"/><stop offset="1" stop-color="#160819" stop-opacity=".7"/>
+        </linearGradient>
+        <linearGradient id="hp-sheen" x2=".45" y2="1">
+            <stop stop-color="#fff9d1" stop-opacity=".43"/><stop offset=".5" stop-color="#f4dbb4" stop-opacity="0"/>
+            <stop offset="1" stop-color="#180c23" stop-opacity=".38"/>
+        </linearGradient>
+        <g id="hp-chip">
+            <path d="M-24 -1V5C-24 18 24 18 24 5V-1Z" fill="currentColor" stroke="#141221" stroke-width="1.2"/>
+            <path d="M-21 4V9M-10 8V14M7 8V14M20 4V10" stroke="#fff3d6" stroke-width="5"/>
+            <path d="M-24 -1V5C-24 18 24 18 24 5V-1Z" fill="url(#hp-side)"/>
+            <ellipse rx="24" ry="10" fill="currentColor" stroke="#fbdda5" stroke-width=".65"/>
+            <ellipse rx="21" ry="8.3" fill="none" stroke="#fff4d8" stroke-dasharray="6 8" stroke-width="3.5"/>
+            <ellipse rx="15" ry="6" fill="none" stroke="#ffde87" stroke-width="1.2"/>
+            <path d="M-8 0L0 -4L8 0L0 4Z" fill="#fff2cd"/>
+            <ellipse rx="24" ry="10" fill="url(#hp-sheen)"/>
+        </g>
+        <g id="hp-stack">
+            <ellipse cx="65" cy="65" rx="62" ry="11" fill="#020b18" opacity=".54"/>
+            <g color="#1974ce" transform="translate(25 50)">
+                <use href="#hp-chip"/><use href="#hp-chip" y="-6"/><use href="#hp-chip" y="-12"/><use href="#hp-chip" y="-18"/>
+            </g>
+            <g color="#d33049" transform="translate(65 46)">
+                @for (int i = 0; i < 7; i++)
+                {
+                    <use href="#hp-chip" y="@(-6*i)"/>
+                }
+            </g>
+            <g color="#141c34" transform="translate(105 52)">
+                <use href="#hp-chip"/><use href="#hp-chip" y="-6"/><use href="#hp-chip" y="-12"/>
+            </g>
+            <g color="#e5a138" transform="translate(60 61)">
+                <use href="#hp-chip"/><use href="#hp-chip" y="-6"/>
+            </g>
+            <use href="#hp-chip" color="#e54855" transform="translate(97 62) rotate(-11)"/>
+        </g>
+        <path id="hp-♠" d="M0 -48C-10 -31 -44 -15 -44 8C-44 32 -18 39 -5 19Q-6 37 -20 44H20Q6 37 5 19C18 39 44 32 44 8C44 -15 10 -31 0 -48Z"/>
+        <path id="hp-♣" d="M-11 -8A21 21 0 1 1 11 -8A21 21 0 1 1 5 19Q6 36 20 44H-20Q-6 36 -5 19A21 21 0 1 1 -11 -8"/>
+        <path id="hp-♦" d="M0 -49Q16 -22 39 0Q16 22 0 49Q-16 22 -39 0Q-16 -22 0 -49"/>
+        <path id="hp-♥" d="M0 46C-5 36 -45 9 -45 -17C-45 -43 -16 -53 0 -28C16 -53 45 -43 45 -17C45 9 5 36 0 46Z"/>
+        <g id="hp-star" fill="none" stroke="url(#hp-foil)">
+            @for (int i = 0; i < 12; i++)
+            {
+                <path transform="rotate(@(30 * i))" d="M0 -36L5 -22L0 -13L-5 -22ZM0 -33V-17" stroke-width="1.1"/>
+            }
+            <circle r="26"/><circle r="17"/>
+        </g>
+        <g id="hp-back-art">
+            <path d="M5 5H95V135H5ZM10 9H90V131H10ZM9 70L50 8L91 70L50 132Z" stroke="url(#hp-foil)" stroke-width="1.5" fill="none"/>
+            <g transform="translate(50 70)">
+                <use href="#hp-star" transform="scale(1.15)"/>
+                <use href="#hp-♠" transform="scale(.29)" fill="url(#hp-foil)"/>
+                @for (int i = 0; i < 2; i++)
+                {
+                    <g transform="rotate(@(180 * i))" stroke="url(#hp-foil)" fill="none" stroke-width="1.6">
+                        <path d="M-37 -6V-56H-9Q-41 -53 -22 -38C-1 -19 -3 -66 -22 -48Q-29 -40 -17 -39M37 -6V-56H9Q41 -53 22 -38C1 -19 3 -66 22 -48Q29 -40 17 -39"/>
+                        <path d="M-33 -50L-26 -34L-33 -23ZM33 -50L26 -34L33 -23ZM0 -54L6 -44L0 -37L-6 -44Z" fill="url(#hp-foil)"/>
+                    </g>
+                }
+            </g>
+        </g>
+        <g id="hp-portrait" stroke="#14233e" stroke-width="1.6" stroke-linejoin="round">
+            <path fill="#1a3150" d="M-27 0L-24 -21L-15 -27L-18 -47Q-7 -63 11 -47L14 -21L27 -17L28 0Z"/>
+            <path fill="#f4cf9a" d="M-12 -23L-10 -33L-11 -46H11L12 -38L17 -33L12 -32L11 -25L5 -24V-17L-1 -10Z"/>
+            <path fill="none" d="M3 -39L10 -40M5 -36H8M7 -29H12M-7 -30L4 -24"/>
+            <path fill="#bd393b" d="M-13 -22L4 -10L11 -20L26 -14L27 0H-27L-23 -16Z"/>
+            <path fill="#193052" d="M-23 -16L0 0H-26ZM10 0L22 -14L28 -9V0Z"/>
+            <path fill="url(#hp-foil)" d="M-14 -25L13 -2L10 0H4L-19 -19ZM0 -14L8 -8L16 -19L10 -23Z"/>
+            <path d="M-22 -13L-8 -2M25 -11L17 -2" fill="none" stroke="#fce08c" stroke-width="3"/>
+            <path fill="none" stroke="#f4c36b" d="M-13 -42Q-20 -45 -16 -32T-19 -24M-10 -43Q-17 -37 -11 -32T-11 -26"/>
+        </g>
+        <g id="hp-crown" stroke="#14233e" stroke-linejoin="round" stroke-width="1.5">
+            <path fill="url(#hp-foil)" d="M-17 -44L-24 -60L-11 -53L-7 -62L0 -54L8 -61L11 -53L18 -59L12 -44Z"/>
+            <path d="M-18 -48L12 -48"/>
+            <path d="M-3 -56L1 -52L-3 -49L-7 -52Z" fill="#bf2536"/>
+        </g>
+        <g id="hp-K">
+            <use href="#hp-portrait"/><use href="#hp-crown"/>
+            <path fill="#e2a642" stroke="#182a45" stroke-width="1.6" d="M-8 -33Q3 -26 13 -29Q15 -16 5 -12Q-10 -19 -8 -33Z"/>
+            <path d="M-5 -30L2 -20M1 -28L6 -19M8 -27L8 -22" stroke="#442933" stroke-width="1.5"/>
+            <path d="M21 -7V-46L26 -56L29 -46V-7Z" fill="#d5e4ef" stroke="#14233e" stroke-width="1.5"/>
+            <path d="M17 -16H33" stroke="#c78328" stroke-width="4"/>
+        </g>
+        <g id="hp-Q">
+            <use href="#hp-portrait"/><use href="#hp-crown" transform="translate(0 -9) scale(.88 .8)"/>
+            <path d="M-12 -45Q-28 -39 -20 -29T-23 -16Q-9 -19 -12 -29T-5 -43Z" fill="url(#hp-foil)" stroke="#14233e" stroke-width="2"/>
+            <path d="M17 -4L24 -31M21 -17Q32 -29 30 -19L21 -15" stroke="#166661" stroke-width="2" fill="none"/>
+            <path d="M22 -42Q29 -46 30 -37Q38 -33 29 -29Q23 -21 19 -30Q10 -32 17 -38Z" stroke="#7c2435" stroke-width="2" fill="#d12f51"/>
+            <circle cx="24" cy="-35" r="4" fill="#ffe19c"/>
+        </g>
+        <g id="hp-J">
+            <use href="#hp-portrait"/>
+            <path fill="#db3b4c" stroke="#152645" stroke-width="2" d="M-19 -41Q-26 -52 -13 -57L8 -53L17 -45Z"/>
+            <path fill="#e8c26c" stroke="#172244" stroke-width="1.6" d="M-13 -48Q-37 -52 -25 -62Q-12 -63 -13 -48ZM-18 -47L17 -49V-43L-18 -40Z"/>
+            <path fill="#2e5786" stroke="#172244" stroke-width="2" d="M24 -52L30 -40L25 -25L18 -40Z"/>
+            <path d="M25 -36V-5" stroke="#c78935" stroke-width="4"/>
+        </g>
+    </defs>
+</svg>

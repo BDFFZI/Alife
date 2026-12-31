@@ -1,1 +1,5 @@
-<Project Sdk="Microsoft.NET.Sdk.Razor" />
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+    <ItemGroup>
+        <PackageReference Include="Markdig" Version="1.8.0" />
+    </ItemGroup>
+</Project>

@@ -1,6 +1,7 @@
 @inject PluginContext PluginContext
 @inject PluginSystem PluginSystem
 @inject INotificationService NotificationService
+@inject ConfirmService ConfirmService
 
 <Modal Visible="@(title != null)" Header="null" Footer="null" Closable="false" MaskClosable="false"
        Centered="true" Width="@("min(456px, 94vw)")">
@@ -52,9 +53,75 @@
             await PluginSystem.SyncLocalPluginEnvironment(true, progress);
         }, "所有插件已重新编译");
 
-    public Task<bool> UninstallAsync(List<PluginPackage> packages) =>
-        RunAsync("正在卸载插件", string.Join("、", packages.Select(item => item.Name)),
-            _ => PluginSystem.UninstallPlugins(packages), $"已卸载 {packages.Count} 个插件");
+    public async Task<bool> UninstallAsync(IEnumerable<string> pluginIds)
+    {
+        HashSet<string> targets = pluginIds.Where(PluginSystem.IsInstalled).ToHashSet();
+        bool changed = false;
+        while (targets.Count > 0)
+        {
+            Dictionary<string, int> batches = GetUninstallBatches(targets);
+            string[] dependents = batches.Keys.Except(targets).ToArray();
+            RenderFragment content = @<div style="max-height: 55vh; overflow: auto; overflow-wrap: anywhere;">
+                @if (changed)
+                {
+                    <p>已安装的插件发生变化，请重新确认卸载清单。</p>
+                }
+                <strong>你选择的插件</strong>
+                @foreach (string id in targets)
+                {
+                    <div>@DisplayName(id)</div>
+                }
+                @if (dependents.Length > 0)
+                {
+                    <strong style="display: block; margin-top: 12px;">以下插件直接或间接依赖它们，需要一起卸载</strong>
+                    @foreach (string id in dependents)
+                    {
+                        <div>@DisplayName(id)</div>
+                    }
+                }
+            </div>;
+            ConfirmResult result = await ConfirmService.Show(content, $"确认卸载这 {batches.Count} 个插件吗？",
+                ConfirmButtons.YesNo, ConfirmIcon.Warning, new ConfirmButtonOptions {
+                    Button1Props = new() { ChildContent = "卸载", Danger = true },
+                    Button2Props = new() { ChildContent = "取消" }
+                }, ConfirmAutoFocusButton.Cancel);
+            if (result != ConfirmResult.Yes) return false;
+
+            targets.RemoveWhere(id => PluginSystem.IsInstalled(id) == false);
+            Dictionary<string, int> current = GetUninstallBatches(targets);
+            if (current.Keys.ToHashSet().SetEquals(batches.Keys) == false)
+            {
+                changed = true;
+                continue;
+            }
+            return await RunAsync("正在卸载插件", string.Join("、", current.Keys.Select(DisplayName)), async _ => {
+                // 批量卸载结束才刷新清单，每层先卸载依赖者，再卸载它们依赖的插件。
+                foreach (IGrouping<int, string> batch in current.Keys.GroupBy(id => current[id]).OrderBy(group => group.Key))
+                    await PluginSystem.UninstallPlugins(batch.Select(id => new PluginPackage { Id = id }));
+            }, $"已卸载 {current.Count} 个插件");
+        }
+        return false;
+
+        string DisplayName(string id) => PluginSystem.GetAllOnlinePlugins().TryGetValue(id, out PluginPackage? package)
+            && string.IsNullOrWhiteSpace(package.Name) == false && package.Name != id ? $"{package.Name}（{id}）" : id;
+    }
+
+    Dictionary<string, int> GetUninstallBatches(IEnumerable<string> targets)
+    {
+        Dictionary<string, int> batches = [];
+        foreach (string id in targets)
+            Visit(id);
+        return batches;
+
+        int Visit(string id)
+        {
+            if (batches.TryGetValue(id, out int batch)) return batch;
+            batches[id] = 0;
+            foreach (string dependent in PluginContext.GetBeDependentPlugins(id))
+                batch = Math.Max(batch, Visit(dependent) + 1);
+            return batches[id] = batch;
+        }
+    }
 
     public async Task<int> InstallLatestAsync(IEnumerable<PluginPackage> packages)
     {

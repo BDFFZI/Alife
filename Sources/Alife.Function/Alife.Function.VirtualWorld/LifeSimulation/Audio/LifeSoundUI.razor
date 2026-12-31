@@ -1,0 +1,22 @@
+@namespace Alife.Function.LifeSimulation
+@using AntDesign
+
+<div class="alife-panel">
+    <Title Level="4">世界音效</Title>
+    <Text Type="TextElementType.Secondary">所有角色共用。松开滑块后自动保存，调到 0 即可关闭。</Text>
+    <div style="margin-top: 20px">
+        <Text>操作声 · @Audio.Levels.Effects%</Text>
+        <Slider TValue="double" Min="0" Max="100" Step="1" Value="@Audio.Levels.Effects" OnAfterChange="UpdateEffects" />
+    </div>
+    <div style="margin-top: 20px">
+        <Text>环境和动物声 · @Audio.Levels.Ambience%</Text>
+        <Slider TValue="double" Min="0" Max="100" Step="1" Value="@Audio.Levels.Ambience" OnAfterChange="UpdateAmbience" />
+    </div>
+</div>
+
+@code {
+    static SceneAudio Audio => SimulationWorld.Instance.Audio;
+
+    void UpdateEffects(double value) => Audio.SetLevels(Audio.Levels with { Effects = (int)value });
+    void UpdateAmbience(double value) => Audio.SetLevels(Audio.Levels with { Ambience = (int)value });
+}

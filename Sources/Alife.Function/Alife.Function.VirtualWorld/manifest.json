@@ -1,7 +1,15 @@
 {
-  "Version": "5.1.4",
+  "Version": "5.2.0",
   "Dependencies": {
-    "Alife.Function.Auditory": "",
-    "Alife.Function.FunctionCaller": ""
+    "Alife.Function.SystemEvent": ">=5.3.2",
+    "Alife.Function.Rendering": "",
+    "Alife.Function.DeskPet": ">=5.5.0",
+    "Alife.Function.FunctionCaller": "",
+    "Alife.Function.Memory": ""
+  },
+  "Windows": {
+    "Environments": {
+      "nuget": { "NAudio": ">=2.3.0" }
+    }
   }
 }

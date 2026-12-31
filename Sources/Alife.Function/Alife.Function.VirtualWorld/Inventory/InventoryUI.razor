@@ -1,0 +1,176 @@
+@namespace Alife.Function.VirtualWorld
+@using AntDesign
+@using Microsoft.AspNetCore.Components.Web
+
+@{
+    string[] tags = World.TagsFor(Person.Inventory.Keys).ToArray();
+    string filter = tags.Contains(tag) ? tag : "";
+    string query = search.Trim();
+    InventorySlot[] items = Person.GetSlots().Where(item => World.MatchesTag(item.Name, filter)
+        && item.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+}
+<section class="bagPage vw-items">
+    <div class="inventoryTitle">
+        <h2><i class="vw-glyph pack"></i>随身背包</h2>
+        <span>@items.Length 格</span>
+        @if (Person.Inventory.Count > 0)
+        {
+            <div class="itemSearch">
+                <input type="search" aria-label="搜索背包" placeholder="搜索背包" @bind="search" @bind:event="oninput" />
+                @if (tags.Length > 0)
+                {
+                    <select aria-label="背包标签" value="@filter" @onchange="e => tag = (string)e.Value!">
+                        <option value="">全部标签</option>
+                        @foreach (string label in tags) { <option value="@label">@label</option> }
+                    </select>
+                }
+            </div>
+        }
+        <button class="itemPrimary" aria-haspopup="dialog" @onclick="() => creating = true">＋ 创建物品</button>
+    </div>
+    <div class="profileSlots" @key="(filter, query)">
+        @foreach (InventorySlot item in items)
+        {
+            <button class="slot" title="@item.Name" aria-label="@item.Name" aria-haspopup="dialog" @onclick="() => Open(item)">
+                @WorldPanel.IconFor(World.GetIcon(item.Name))
+                <span>@item.Name</span>
+                @if (item.Id != null || item.Quantity > 1)
+                {
+                    <b class="qty">@(item.Id == null ? item.Quantity.ToString() : "单件")</b>
+                }
+            </button>
+        }
+        @if (items.Length == 0)
+        {
+            <div class="emptyBag">
+                <i class="vw-glyph kitten"></i>
+                @if (Person.Inventory.Count == 0)
+                {
+                    <span>背包是空的</span>
+                }
+                else
+                {
+                    <span>没有匹配的物品</span>
+                    <button @onclick="() => tag = search = string.Empty">清除筛选</button>
+                }
+            </div>
+        }
+    </div>
+</section>
+
+@if (creating || editing != null)
+{
+    <Modal Visible="true" Centered="true" Title="@(creating ? "创建物品" : "物品详情")" WrapClassName="vw-itemWindow"
+           Width="@("min(94vw, 640px)")" Footer="null" OnCancel="Close">
+        <div class="vw-items">
+            @if (editing is InventorySlot item)
+            {
+                WorldItemInfo info = World.GetItemInfo(item.Name);
+                <div class="itemSummary">
+                    @WorldPanel.IconFor(info.Icon)
+                    <div>
+                        <strong>@item.Name</strong>
+                        <div class="itemTags">
+                            @foreach (string label in info.Tags) { <span>@label</span> }
+                        </div>
+                        @if (creating && Person.Inventory.TryGetValue(item.Name, out int owned))
+                        {
+                            <small>背包已有 @owned 件</small>
+                        }
+                    </div>
+                    @if (creating)
+                    {
+                        <button @onclick="PickAgain">重选</button>
+                    }
+                </div>
+                @if (removing)
+                {
+                    <p>确定从背包移除 @item.Quantity 个「@item.Name」吗？</p>
+                    <div class="dialogActions">
+                        <button @onclick="() => removing = false">取消</button>
+                        <button class="danger" @onclick="() => Save(item, 0)">确认移除</button>
+                    </div>
+                }
+                else
+                {
+                    @if (item.Id == null)
+                    {
+                        <div class="itemQuantity">
+                            <span>@(creating ? "创建数量" : "数量")</span>
+                            <button aria-label="减少一个" disabled="@(quantity is not > 1)" @onclick="() => quantity--">−</button>
+                            <input type="number" aria-label="物品数量" min="1" max="2147483647" @bind="quantity" @bind:event="oninput" />
+                            <button aria-label="增加一个" disabled="@(quantity is null or int.MaxValue)" @onclick="() => quantity++">＋</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>独立物品 · 1 件</p>
+                    }
+                    <div class="dialogActions">
+                        @if (creating == false)
+                        {
+                            <button class="removeItem" @onclick="() => removing = true">移除</button>
+                        }
+                        <button @onclick="Close">@(item.Id == null ? "取消" : "关闭")</button>
+                        @if (item.Id == null)
+                        {
+                            <button class="itemPrimary" disabled="@(quantity is not > 0 || creating == false && quantity == item.Quantity)"
+                                    @onclick="() => Save(item, quantity!.Value)">@(creating ? "确认创建" : "保存")</button>
+                        }
+                    </div>
+                }
+                @if (error != null)
+                {
+                    <div role="alert">@error</div>
+                }
+            }
+            else
+            {
+                <ItemPickerUI OnPick="name => Open(new(name, 1, null))" />
+            }
+        </div>
+    </Modal>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Actor { get; set; } = null!;
+    [Parameter, EditorRequired] public WorldCharacter Person { get; set; } = null!;
+
+    WorldPlatform World => WorldPlatform.Current;
+    string search = "";
+    string tag = "";
+    bool creating;
+    InventorySlot? editing;
+    int? quantity;
+    bool removing;
+    string? error;
+
+    void Open(InventorySlot item)
+    {
+        editing = item;
+        quantity = item.Quantity;
+    }
+
+    void PickAgain()
+    {
+        editing = null;
+        error = null;
+    }
+
+    void Close()
+    {
+        PickAgain();
+        creating = removing = false;
+    }
+
+    void Save(InventorySlot item, int count)
+    {
+        try
+        {
+            if (creating) World.Grant(Actor, new(item.Name, count));
+            else World.SetItemQuantity(Actor, item.Name, item.Quantity, count, item.Id);
+            Close();
+        }
+        catch (InvalidOperationException exception) { error = exception.Message; }
+    }
+}
