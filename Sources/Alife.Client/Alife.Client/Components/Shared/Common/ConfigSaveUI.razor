@@ -1,3 +1,4 @@
+@using System.IO
 @inject IAlifeApplication AlifeApplication
 @inject ConfigurationSystem ConfigurationSystem
 @inject IMessageService MessageService
@@ -15,7 +16,9 @@
                 </SpaceItem>
             }
             <SpaceItem>
-                <Popconfirm Title="确认保存到全局吗？所有未单独配置的角色将默认使用此配置。" OnConfirm="SaveToGlobal">
+                <Popconfirm Title="@(hasCharacterConfig
+                    ? $"确认保存到全局并取消角色 [{Character!.Name}] 的独立配置吗？其他未单独配置的角色也将使用此配置。"
+                    : "确认保存到全局吗？所有未单独配置的角色将默认使用此配置。")" OnConfirm="SaveToGlobal">
                     <Button Type="@ButtonType.Primary" Icon="@IconType.Outline.Global">应用到全局</Button>
                 </Popconfirm>
             </SpaceItem>
@@ -57,11 +60,14 @@
         hasCharacterConfig = Character != null && ConfigurationSystem.HasConfiguration(ConfigurableModuleType, Character.StorageKey);
     }
 
-    void SaveToGlobal()
+    async Task SaveToGlobal()
     {
         ConfigurationSystem.SetConfiguration(ConfigurableModuleType, Configuration);
+        if (hasCharacterConfig)
+            ConfigurationSystem.DeleteConfiguration(ConfigurableModuleType, Character!.StorageKey);
+        UpdateStatus();
+        await OnConfigurationChanged.InvokeAsync(Configuration);
         MessageService.Success("全局配置保存成功喵！");
-        OnConfigurationChanged.InvokeAsync(Configuration);
     }
 
     async void SaveToCharacter()
@@ -111,7 +117,11 @@
 
         try
         {
-            await AlifeApplication.RevealFileAsync(configFilePath);
+            string path = Path.GetFullPath(configFilePath);
+            if (OperatingSystem.IsAndroid())
+                await AlifeApplication.RevealFolderAsync(Path.GetDirectoryName(path)!);
+            else
+                await AlifeApplication.RevealFileAsync(path);
         }
         catch (Exception ex)
         {

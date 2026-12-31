@@ -15,7 +15,8 @@
 #>
 
 param(
-    [string]$OutputDir = ""
+    [string]$OutputDir = "",
+    [switch]$ExternalDistribution
 )
 
 $ErrorActionPreference = "Stop"
@@ -58,7 +59,7 @@ if (-not $OutputDir) {
 }
 
 $OutputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDir)
-$ClientTarget = Join-Path $OutputDir "Alife.Client"
+$ClientTarget = Join-Path $OutputDir $(if ($ExternalDistribution) { "Alife.Client.External" } else { "Alife.Client" })
 
 function Invoke-DotnetPublish {
     param(
@@ -126,6 +127,7 @@ New-Item -ItemType Directory -Path $StagingRoot -Force | Out-Null
 $ClientBuildOutput = Join-Path $StagingRoot $PlatformProjectName
 $PublishArguments = @("-c", "Release", "-r", $PlatformInfo.RuntimeIdentifier)
 $PublishArguments += @("-p:OutputPath=$ClientBuildOutput\", "-nologo", "--verbosity", "minimal")
+if ($ExternalDistribution) { $PublishArguments += "-p:DisableClientUpgrade=true" }
 Invoke-DotnetPublish -Project $ClientProject -Arguments $PublishArguments
 
 $PublishOutput = Find-PackageDirectory -Root $ClientBuildOutput -RelativePath "publish" -LeafName "publish"
@@ -142,6 +144,11 @@ Get-ChildItem -LiteralPath $PublishOutput -Force | Copy-Item -Destination $Clien
 
 Write-Host "  Package: $ClientTarget" -ForegroundColor Green
 Write-Host ""
+
+if ($ExternalDistribution) {
+    Write-Host "[Success] External distribution package: $ClientTarget" -ForegroundColor Green
+    return
+}
 
 Write-Host "[3/3] Compiling Inno Setup installer..." -ForegroundColor Yellow
 
