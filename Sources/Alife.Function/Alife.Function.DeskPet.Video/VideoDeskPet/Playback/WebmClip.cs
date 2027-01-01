@@ -2,11 +2,9 @@ using System;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using Alife.Framework;
 using Alife.Function.Rendering;
 using LibVpxFrameDecoder;
-#if WINDOWS
-using Alife.Framework;
-#endif
 
 namespace Alife.Function.DeskPet;
 
@@ -20,6 +18,13 @@ internal sealed class WebmClip : IDisposable
 
     [UninitializeOnUnload]
     public static void ReleaseColorLibrary() => NativeLibrary.Free(colorLibrary);
+#elif ANDROID
+    // 通过插件的原生库解析器加载 NuGet 中的 libyuv，解码器随后才能按库名读取色彩矩阵。
+    [InitializeOnLoad]
+    public static void LoadColorLibrary() => InitCpuFlags();
+
+    [DllImport("libyuv")]
+    static extern int InitCpuFlags();
 #endif
 
     public WebmVideoInfo Info => video.Info;
