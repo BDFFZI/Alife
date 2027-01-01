@@ -88,6 +88,43 @@ public sealed class VideoPlaybackTests
     }
 
     [Test]
+    public void CaptionReflowsWhenScreenNarrowsAndWidensWithoutNewText()
+    {
+        IAlifeApplication app = DispatchProxy.Create<IAlifeApplication, PetWindowTests.ClientProxy>();
+        PetWindowTests.ClientProxy client = (PetWindowTests.ClientProxy)app;
+        VideoLayout layout = new(app, new(), new());
+        PetCaptions captions = new(layout);
+        captions.Subtitle("一二三四五六七八九十一二三四五六七八");
+        Rectangle actor = new(0, 600, 360, 360);
+        Rectangle original = captions.Draw(actor)!.Value.Bounds;
+        client.ScreenSize = new(480, 1080);
+        layout.RefreshArea();
+        Rectangle narrow = captions.Draw(actor)!.Value.Bounds;
+        Assert.That(narrow.Right, Is.LessThanOrEqualTo(480));
+        Assert.That(narrow.Height, Is.GreaterThan(original.Height));
+        client.ScreenSize = new(1080, 2400);
+        layout.RefreshArea();
+        Assert.That(captions.Draw(actor)!.Value.Bounds, Is.EqualTo(original));
+    }
+
+    [TestCase(0, 885)]
+    [TestCase(148, 885)]
+    [TestCase(0, 1079)]
+    [TestCase(235, 885)]
+    public void LargeLandscapePetKeepsAllCaptionRowsOnScreen(int y, int height)
+    {
+        IAlifeApplication app = DispatchProxy.Create<IAlifeApplication, PetWindowTests.ClientProxy>();
+        PetWindowTests.ClientProxy client = (PetWindowTests.ClientProxy)app;
+        client.ScreenSize = new(2460, 1080);
+        client.Dpi = 295f / 160;
+        PetCaptions captions = new(new VideoLayout(app, new(), new()));
+        captions.Subtitle("第一行\n第二行\n第三行");
+        Rectangle bounds = captions.Draw(new(600, y, height, height))!.Value.Bounds;
+        Assert.That(bounds.Height, Is.EqualTo(159));
+        Assert.That(new Rectangle(Point.Empty, client.ScreenSize).Contains(bounds), Is.True);
+    }
+
+    [Test]
     public void IdleWaitsAfterSpeechAndIgnoresEarlierClipEnd()
     {
         Player player = new();
