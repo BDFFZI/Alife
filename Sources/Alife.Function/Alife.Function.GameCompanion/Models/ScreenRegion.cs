@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Drawing;
 using Newtonsoft.Json;
 
 namespace Alife.Function.GameCompanion;
@@ -59,6 +61,32 @@ public class ScreenRegion
     public double SweepAngle { get; set; } = 90;
 
     public override string ToString() => $"{X},{Y},{Width},{Height}";
+
+    // 只换算本次使用的坐标，保留原配置，避免切换分辨率时反复舍入。
+    internal ScreenRegion ForScreen(Size source, Size target)
+    {
+        if (source.Width <= 0 || source.Height <= 0 || source == target)
+            return this;
+
+        double sx = (double)target.Width / source.Width;
+        double sy = (double)target.Height / source.Height;
+        ScreenRegion result = (ScreenRegion)MemberwiseClone();
+        result.X = Scale(X, sx);
+        result.Y = Scale(Y, sy);
+        result.Width = ScaleLength(Width, sx);
+        result.Height = ScaleLength(Height, sy);
+        result.Radius = ScaleLength(Radius, Math.Min(sx, sy));
+        if (IsTriangle && Triangle != null)
+        {
+            result.Triangle = new(Triangle.Count);
+            foreach (ScreenPoint point in Triangle)
+                result.Triangle.Add(new ScreenPoint { X = Scale(point.X, sx), Y = Scale(point.Y, sy) });
+        }
+        return result;
+
+        static int Scale(int value, double factor) => (int)Math.Floor(value * factor + 0.5);
+        static int ScaleLength(int value, double factor) => value > 0 ? Math.Max(1, Scale(value, factor)) : value;
+    }
 }
 
 /// <summary>屏幕坐标点（物理像素）。</summary>

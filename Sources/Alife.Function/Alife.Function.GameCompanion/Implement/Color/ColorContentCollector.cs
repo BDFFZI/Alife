@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -27,37 +25,10 @@ public sealed class ColorContentCollector(ColorContentConfig config) : Collector
 
     public override Task Update(GameContext ctx, CancellationToken ct)
     {
-        List<Color>? pixels = ctx.Frame?.GetShapePixels(config.Region);
-        if (pixels is null || pixels.Count == 0)
-        {
-            value = null;
-            debugValue = null;
-            return Task.CompletedTask;
-        }
-
-        string? bestMatch = null;
-        string? bestHex = null;
-        foreach (Color pixel in pixels)
-        {
-            string? match = ColorMatchHelper.MatchColor(pixel, config.ColorOptions);
-            if (match is not null)
-            {
-                bestMatch = match;
-                bestHex = $"#{pixel.R:X2}{pixel.G:X2}{pixel.B:X2}";
-                break;
-            }
-        }
-
-        if (config.Region.IsPoint)
-        {
-            debugValue = bestHex ?? $"#{pixels[0].R:X2}{pixels[0].G:X2}{pixels[0].B:X2}";
-        }
-        if (bestMatch != value)
-        {
-            value = bestMatch;
-            if (!config.Region.IsPoint)
-                debugValue = bestHex;
-        }
+        string? match = ColorMatchHelper.FindMatch(ctx.Frame, config, out string? hex);
+        if (config.Region.IsPoint || match != value)
+            debugValue = hex;
+        value = match;
         return Task.CompletedTask;
     }
 }

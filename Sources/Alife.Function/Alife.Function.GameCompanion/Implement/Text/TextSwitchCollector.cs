@@ -24,21 +24,14 @@ public sealed class TextSwitchCollector(TextSwitchConfig config) : CollectorBase
 
     public override async Task Update(GameContext ctx, CancellationToken ct)
     {
-        if (ctx.Frame == null)
+        string? normalized = ctx.Frame == null ? null : await ctx.Frame.RecognizeAsync(ctx.Ocr, config.Region, ct);
+        if (normalized == null)
         {
-            UpdateState(false, "");
+            lastRawOcr = "";
+            matched = false;
             return;
         }
 
-        using var crop = ctx.Frame.Crop(config.Region);
-        if (crop == null)
-        {
-            UpdateState(false, "");
-            return;
-        }
-
-        string? text = await ImageOcr.RecognizeAsync(ctx.Ocr, crop, ct);
-        string normalized = text == null ? "" : Normalize(text);
         lastRawOcr = normalized;
 
         bool nowMatched = false;
@@ -55,18 +48,6 @@ public sealed class TextSwitchCollector(TextSwitchConfig config) : CollectorBase
             nowMatched = true;
         }
 
-        if (nowMatched != matched)
-        {
-            matched = nowMatched;
-        }
+        matched = nowMatched;
     }
-
-    void UpdateState(bool newMatched, string raw)
-    {
-        lastRawOcr = raw;
-        if (newMatched != matched)
-            matched = newMatched;
-    }
-
-    static string Normalize(string text) => System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", "");
 }

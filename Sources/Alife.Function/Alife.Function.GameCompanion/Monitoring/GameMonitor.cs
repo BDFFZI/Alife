@@ -34,6 +34,7 @@ public sealed class GameMonitor
         public required CollectorState State;
     }
 
+    static readonly TimeSpan SampleTimeout = TimeSpan.FromSeconds(15);
     readonly ILogger logger;
     readonly Func<string, bool> report;
     readonly Func<string, bool> reportForce;
@@ -41,6 +42,8 @@ public sealed class GameMonitor
     readonly Action<MonitorSnapshot>? onData;
     readonly IOcrModel ocrModel;
     readonly Dictionary<string, CollectorEntry> cachedCollectors = new();
+    readonly Lock samplingLock = new();
+    CancellationTokenSource? activeStep;
     Func<GameConfig?> getGame = () => null;
     List<CollectorState>? currentStates;
     volatile bool paused;
@@ -97,13 +100,17 @@ public sealed class GameMonitor
     /// <summary>停止监控并释放采样器（由模块 StopCompanion/OnDestroy 调用）。</summary>
     public void Stop()
     {
-        foreach (CollectorEntry entry in cachedCollectors.Values)
-            DisposeSafe(entry.State.Collector);
-        cachedCollectors.Clear();
-        State = MonitorState.Stopped;
-        GameName = "";
-        currentStates = null;
-        PushData();
+        lock (samplingLock)
+        {
+            State = MonitorState.Stopped;
+            if (activeStep == null)
+                ReleaseCollectors();
+            else
+                activeStep.Cancel();
+            GameName = "";
+            currentStates = null;
+            PushData();
+        }
     }
 
     /// <summary>
@@ -112,31 +119,56 @@ public sealed class GameMonitor
     /// </summary>
     public async Task StepAsync(CancellationToken ct)
     {
+        using CancellationTokenSource step = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lock (samplingLock)
+        {
+            if (State == MonitorState.Stopped)
+                return;
+            activeStep = step;
+        }
         try
         {
-            await StepCoreAsync(ct);
+            await StepCoreAsync(step);
         }
-        catch (OperationCanceledException)
-{
-            // 正常取消
+        catch (OperationCanceledException) when (step.IsCancellationRequested)
+        {
+            if (State == MonitorState.Running && ct.IsCancellationRequested == false)
+                logger.LogWarning("陪玩采样连续 {Timeout} 秒未完成单项，已取消本轮", SampleTimeout.TotalSeconds);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "陪玩采样单步异常");
-            // 异常不中断运行：仍推送当前状态到浮窗，下一帧继续
-            PushData();
+        }
+        finally
+        {
+            lock (samplingLock)
+            {
+                activeStep = null;
+                if (State == MonitorState.Stopped)
+                    ReleaseCollectors();
+                else if (step.IsCancellationRequested == false)
+                    PushData();
+            }
         }
     }
 
-    async Task StepCoreAsync(CancellationToken ct)
+    void ReleaseCollectors()
     {
-        if (paused)
-        {
-            PushData();
-            return;
-        }
+        foreach (CollectorEntry entry in cachedCollectors.Values)
+            DisposeSafe(entry.State.Collector);
+        cachedCollectors.Clear();
+    }
 
+    async Task StepCoreAsync(CancellationTokenSource step)
+    {
+        CancellationToken ct = step.Token;
+        ct.ThrowIfCancellationRequested();
+        if (paused)
+            return;
+
+        step.CancelAfter(SampleTimeout);
         GameConfig? game = getGame();
+        ct.ThrowIfCancellationRequested();
         if (game == null || !string.Equals(game.GameName, GameName, StringComparison.OrdinalIgnoreCase))
         {
             // 配置被删除或游戏被改名：终止本监控
@@ -153,15 +185,13 @@ public sealed class GameMonitor
         {
             // 采样前隐藏遮挡窗口（覆盖层），避免其混入捕获画面影响取色
             if (BeforeSample != null && !await BeforeSample())
-            {
-                PushData();
                 return;
-            }
-            using var frame = await ScreenFrame.CaptureFullscreenAsync();
+            ct.ThrowIfCancellationRequested();
+            using ScreenFrame? frame = await ScreenFrame.CaptureFullscreenAsync(game.BaseScreenSize, ct);
+            ct.ThrowIfCancellationRequested();
             if (frame == null)
             {
                 logger.LogWarning("陪玩监控: 屏幕捕获失败");
-                PushData();
                 return;
             }
             var ctx = new GameContext { Frame = frame, Ocr = ocrModel };
@@ -221,8 +251,12 @@ public sealed class GameMonitor
                 {
                     foreach (CollectorState state in states)
                     {
-                        if (depth.TryGetValue(state.Collector.Config.Name, out int dd) && dd == d)
-                            await state.Collector.Update(ctx, ct);
+                        if (depth.TryGetValue(state.Collector.Config.Name, out int dd) == false || dd != d)
+                            continue;
+                        ct.ThrowIfCancellationRequested();
+                        // 逐项计时，避免在慢设备上把仍在推进的整轮识别判为超时。
+                        step.CancelAfter(SampleTimeout);
+                        await state.Collector.Update(ctx, ct);
                     }
                     foreach (CollectorState state in states)
                     {
@@ -238,6 +272,7 @@ public sealed class GameMonitor
                 }
             }
 
+            ct.ThrowIfCancellationRequested();
             DateTime now = DateTime.UtcNow;
 
             // 统一兜底追踪（正常已被分层 Track 覆盖，此处为空操作）
@@ -319,6 +354,7 @@ public sealed class GameMonitor
             foreach (CollectorState state in all)
                 parts.Add(FormatForPush(state));
             string message = string.Join("；", parts);
+            ct.ThrowIfCancellationRequested();
             bool sent = forceNow.Count > 0 ? reportForce(message) : report(message);
             if (sent)
             {
@@ -327,7 +363,6 @@ public sealed class GameMonitor
             }
         }
 
-        PushData();
         }
         finally
         {

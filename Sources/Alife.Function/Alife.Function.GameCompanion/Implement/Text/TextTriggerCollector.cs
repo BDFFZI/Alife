@@ -37,23 +37,14 @@ public sealed class TextTriggerCollector(TextTriggerConfig config) : CollectorBa
         if (DateTime.UtcNow < silentUntil)
             return;
 
-        if (ctx.Frame == null)
+        string? normalized = ctx.Frame == null ? null : await ctx.Frame.RecognizeAsync(ctx.Ocr, config.Region, ct);
+        if (normalized == null)
         {
             lastRawOcr = "";
             lastMatched = false;
             return;
         }
 
-        using var crop = ctx.Frame.Crop(config.Region);
-        if (crop == null)
-        {
-            lastRawOcr = "";
-            lastMatched = false;
-            return;
-        }
-
-        string? text = await ImageOcr.RecognizeAsync(ctx.Ocr, crop, ct);
-        string normalized = text == null ? "" : Normalize(text);
         lastRawOcr = normalized;
 
         bool matched = false;
@@ -85,6 +76,4 @@ public sealed class TextTriggerCollector(TextTriggerConfig config) : CollectorBa
         }
         lastMatched = matched;
     }
-
-    static string Normalize(string text) => System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", "");
 }

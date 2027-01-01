@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Alife.Framework;
 using Alife.Function.AIModelUtility;
 using Alife.Function.Vision;
+using Microsoft.ML.OnnxRuntime;
 using RapidOcrNet;
 using SkiaSharp;
 
@@ -76,10 +77,13 @@ public sealed class RapidOcrModel(IAlifeApplication alifeApplication) : ChatBeha
         string keysPath = await ModelDownloader.EnsureModelExistingAsync(alifeApplication, ModelId, KeysFile, Progress, DestroyCancellationToken);
 
         Progress?.Report(("正在加载 RapidOCR 文字识别模型", null));
+        using SessionOptions options = RapidOcr.GetDefaultSessionOptions();
+        // 连续识别小图时，避免各模型的工作线程在等待下一次推理时空转。
+        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
         RapidOcr instance = new();
         try
         {
-            instance.InitModels(detPath, clsPath, recPath, keysPath);
+            instance.InitModels(detPath, clsPath, recPath, keysPath, options);
         }
         catch
         {

@@ -10,15 +10,27 @@ public class NamedColor
     public string Name { get; set; } = "";
 
     /// <summary>十六进制颜色值，如 "#FF0000"。</summary>
-    public string Hex { get; set; } = "#FF0000";
+    public string Hex
+    {
+        get => hex;
+        set
+        {
+            hex = value;
+            Rgb = ParseRgb(value);
+        }
+    }
 
     /// <summary>允许误差（RGB 欧氏距离上限，0~255）。默认 30。</summary>
     public int Tolerance { get; set; } = 30;
 
-    /// <summary>解析十六进制颜色为 RGB。解析失败返回 (255,255,255)。</summary>
-    public (byte R, byte G, byte B) ToRgb()
+    internal (byte R, byte G, byte B) Rgb { get; private set; } = ParseRgb(DefaultHex);
+
+    const string DefaultHex = "#FF0000";
+    string hex = DefaultHex;
+
+    static (byte R, byte G, byte B) ParseRgb(string valueText)
     {
-        string hex = Hex?.TrimStart('#') ?? "";
+        string hex = valueText?.TrimStart('#') ?? "";
         if (hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out int value))
         {
             return ((byte)(value >> 16), (byte)(value >> 8), (byte)value);
