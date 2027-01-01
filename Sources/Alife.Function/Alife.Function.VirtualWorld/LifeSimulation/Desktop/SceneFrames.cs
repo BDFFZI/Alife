@@ -11,7 +11,7 @@ internal readonly record struct SceneEntity(string Id, string Icon, string Kind,
 
 internal sealed class SceneFrames(string resources)
 {
-    internal const int GroundDepth = -6;
+    internal const int GroundDepth = -7;
     internal Sprite[] Sprites { get; private set; } = [];
     internal int Delay { get; private set; } = -1;
 
@@ -186,7 +186,10 @@ internal sealed class SceneFrames(string resources)
             return new(id, sheet.Texture, area, depth, Source: source, FlipX: Flip);
         }
 
-        readonly int depth = kind switch { "ground" => GroundDepth, "wall" or "rug" => -5, "plant" => PlantDepth, "animal" => -2, _ => -4 };
+        readonly int depth = kind switch {
+            "ground" => GroundDepth, "wall" or "rug" => -6, "surface" => -5,
+            "plant" => PlantDepth, "animal" => -2, _ => -4
+        };
 
         static int Idle(long tick) => (tick % 65) switch {
             0 or 39 => 1,

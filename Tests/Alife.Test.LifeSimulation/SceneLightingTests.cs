@@ -63,7 +63,7 @@ public class SceneLightingTests
 
     [TestCase("furnace", 101, 110, 54, 78)]
     [TestCase("kiln", 107, 101, 51, 80)]
-    [TestCase("fireplace", 110, 108, 56, 79)]
+    [TestCase("fireplace", 110, 80, 56, 51)]
     [TestCase("oven", 92, 89, 45, 57)]
     [TestCase("grill", 77, 80, 38, 35)]
     [TestCase("campfire", 68, 70, 34, 32)]

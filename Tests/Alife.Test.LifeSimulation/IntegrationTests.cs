@@ -332,6 +332,43 @@ public partial class IntegrationTests
         Assert.That(storage.GetObject<Dictionary<string, long>>("LifeSimulation/Refill")![forest], Is.AnyOf(0L, due + 12 * 3600));
     }
 
+    sealed class ClosedWindowContext : SynchronizationContext
+    {
+        // 首帧之后窗口线程已经退出，不再分发后续消息。
+        public override void Post(SendOrPostCallback callback, object? state) { }
+    }
+
+    [Test]
+    public async Task SceneRefreshSurvivesTheNotifyingWindowClosing()
+    {
+        TestWindow window = ((TestApplication)(object)app).Window;
+        window.Send(new { type = "ready" });
+        await WaitFor(() => window.Messages.IsEmpty == false);
+        SynchronizationContext? caller = SynchronizationContext.Current;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(new ClosedWindowContext());
+            Alife.Function.Rendering.SpriteLayer.NotifyWindowsAdded();
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(caller); }
+
+        foreach (string scene in new[] { "management:forest", "management:mine" })
+        {
+            world.SwitchScene(scene);
+            string id = world.Drops.First(drop => drop.WorldId == scene).Id;
+            await WaitFor(() => window.Messages.Any(frame => frame.Contains(scene) && frame.Contains(id)));
+        }
+    }
+
+    [Test]
+    public void OversizedEntityStaysAlignedWithTheWebView()
+    {
+        WorldDrop drop = world.Drops.First(d => d.WorldId == "management:forest");
+        SimulationItem item = SimulationWorld.Instance.GetItem(drop.Name);
+        Assert.That(SimulationWorld.DesktopBounds(drop, item, new Size(1, 1)),
+            Is.EqualTo(new RectangleF(0, 0, item.Width, item.Height)));
+    }
+
     [Test]
     public async Task ScenesAndTheirItemsSurvivePluginReload()
     {

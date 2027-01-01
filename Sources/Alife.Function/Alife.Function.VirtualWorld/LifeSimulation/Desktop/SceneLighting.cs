@@ -91,12 +91,12 @@ internal sealed class SceneLighting
         ["lamp"] = new(.5f, .26f, 166), ["desk-lamp"] = new(.68f, .36f, 86),
         ["wall-lamp"] = new(.68f, .34f, 114), ["pendant-lamp"] = new(.5f, .895f, 155),
         ["paper-lantern"] = new(.5f, .49f, 105), ["bedside-lamp"] = new(.5f, .31f, 72),
-        ["garden-lamp"] = new(.5f, .55f, 134), ["desk"] = new(.22f, .13f, 106),
+        ["garden-lamp"] = new(.5f, .55f, 134),
         ["streetlight"] = new(.5f, .32f, 156), ["lantern"] = new(.5f, .70f, 124),
         ["lit-support"] = new(.29f, .36f, 169), ["candle"] = new(.5f, .19f, 76),
         // 炉口未必在贴图中线上，按整段动画的火焰中心定位，避免光斑追着火苗跳动。
         ["furnace"] = new(.54f, .715f, 146, true), ["kiln"] = new(.48f, .80f, 136, true),
-        ["fireplace"] = new(.51f, .74f, 192, true), ["oven"] = new(.49f, .645f, 120, true),
+        ["fireplace"] = new(.51f, .64f, 192, true), ["oven"] = new(.49f, .645f, 120, true),
         ["grill"] = new(.5f, .44f, 86, true), ["campfire"] = new(.51f, .465f, 137, true)
     };
 

@@ -86,10 +86,9 @@ internal sealed partial class SimulationWorld
 
     internal static RectangleF DesktopBounds(WorldDrop drop, SimulationItem item, Size viewport)
     {
-        int width = viewport.Width, height = viewport.Height;
-        float x = Math.Clamp((float)(drop.X * width), item.Width / 2f, width - item.Width / 2f);
-        float y = Math.Clamp((float)(drop.Y * height), item.Height / 2f, height - item.Height / 2f);
-        return new(x - item.Width / 2f, y - item.Height / 2f, item.Width, item.Height);
+        float left = Math.Clamp((float)(drop.X * viewport.Width) - item.Width / 2f, 0, Math.Max(0, viewport.Width - item.Width));
+        float top = Math.Clamp((float)(drop.Y * viewport.Height) - item.Height / 2f, 0, Math.Max(0, viewport.Height - item.Height));
+        return new(left, top, item.Width, item.Height);
     }
 
     internal async Task ApproachAsync(string actor, string worldId, double x, double y)

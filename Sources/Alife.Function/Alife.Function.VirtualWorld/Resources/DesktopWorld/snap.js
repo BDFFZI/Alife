@@ -6,6 +6,9 @@ window.snapDesktop = function (x, y, width, height, targets, screenWidth=innerWi
         const dx = x - target.x, dy = y - target.y;
         const spanX = (width + target.width) / 2, spanY = (height + target.height) / 2;
         if (Math.abs(dx) > spanX + threshold || Math.abs(dy) > spanY + threshold) continue;
+        // 物品底部中心已放进台面时保留手动位置，不拉回外框或邻近摆件。
+        const inset = dy + spanY;
+        if (target.surface && Math.abs(dx) < target.width / 2 && inset > 0 && inset < target.height) return {x,y};
         const side = Math.abs(Math.abs(dx) - spanX) <= threshold;
         const end = Math.abs(Math.abs(dy) - spanY) <= threshold;
         if (!side && !end) continue;
