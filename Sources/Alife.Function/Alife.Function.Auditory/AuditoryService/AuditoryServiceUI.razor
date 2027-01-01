@@ -132,6 +132,14 @@
                     </Text>
                 </FormItem>
             </GridCol>
+            <GridCol Span="12">
+                <FormItem Label="亮屏自动开麦">
+                    <Switch @bind-Checked="Configuration.AutoStartMicrophoneWhenScreenTurnsOn"/>
+                    <Text Type="TextElementType.Secondary" Style="font-size: 12px;">
+                        亮屏时自动开启麦克风识别，无需解锁。熄屏不会自动关麦。
+                    </Text>
+                </FormItem>
+            </GridCol>
         </GridRow>
 
         <Title Level="5" Style="margin-top: 16px;">系统声音</Title>

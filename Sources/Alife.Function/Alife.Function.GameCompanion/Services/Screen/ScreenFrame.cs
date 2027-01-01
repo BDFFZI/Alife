@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Alife.Function.Vision;
 using SkiaSharp;
@@ -15,53 +17,58 @@ namespace Alife.Function.GameCompanion;
 public sealed class ScreenFrame : IDisposable
 {
     readonly SKBitmap bitmap;
+    readonly Size baseSize;
+    readonly Dictionary<SKRectI, string> recognizedText = new();
 
     public int Width => bitmap.Width;
 
     public int Height => bitmap.Height;
 
-    public ScreenFrame(SKBitmap bitmap)
+    public ScreenFrame(SKBitmap bitmap, Size baseSize = default)
     {
         this.bitmap = bitmap;
+        this.baseSize = baseSize;
     }
 
     /// <summary>捕获主显示器全屏。失败返回 null。</summary>
-    public static async Task<ScreenFrame?> CaptureFullscreenAsync()
+    public static async Task<ScreenFrame?> CaptureFullscreenAsync(Size baseSize = default, CancellationToken cancellationToken = default)
     {
         try
         {
-            SKBitmap bitmap = await ScreenCapture.CaptureScreenAsync();
-            return new ScreenFrame(bitmap);
+            SKBitmap bitmap = await ScreenCapture.CaptureScreenAsync(cancellationToken);
+            return new ScreenFrame(bitmap, baseSize);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || cancellationToken.IsCancellationRequested == false)
         {
             Console.WriteLine($"[Companion] 屏幕捕获失败: {ex.Message}");
             return null;
         }
     }
 
-    /// <summary>裁剪指定区域（矩形，自动夹紧到画面范围内）。</summary>
-    public SKBitmap? Crop(ScreenRegion region)
+    // 同一帧的采样器共用识别结果，各自执行正则过滤和触发判定。
+    internal async Task<string?> RecognizeAsync(IOcrModel model, ScreenRegion region, CancellationToken cancellationToken)
     {
         if (region == null || region.IsEmpty)
             return null;
 
+        cancellationToken.ThrowIfCancellationRequested();
+        region = region.ForScreen(baseSize, new Size(Width, Height));
         int x = Math.Clamp(region.X, 0, bitmap.Width - 1);
         int y = Math.Clamp(region.Y, 0, bitmap.Height - 1);
         int width = Math.Min(region.Width, bitmap.Width - x);
         int height = Math.Min(region.Height, bitmap.Height - y);
-        if (width <= 0 || height <= 0)
-            return null;
+        SKRectI bounds = SKRectI.Create(x, y, width, height);
+        if (recognizedText.TryGetValue(bounds, out string? text))
+            return text;
 
-        SKBitmap output = new(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
-        using SKCanvas canvas = new(output);
-        using SKImage source = SKImage.FromBitmap(bitmap);
-        canvas.DrawImage(
-            source,
-            new SKRect(x, y, x + width, y + height),
-            new SKRect(0, 0, width, height),
-            new SKSamplingOptions(SKFilterMode.Nearest, SKMipmapMode.None));
-        return output;
+        using SKPixmap pixels = bitmap.PeekPixels();
+        using SKPixmap crop = pixels.ExtractSubset(bounds)!;
+        using SKData data = crop.Encode(SKEncodedImageFormat.Png, 100)
+            ?? throw new InvalidOperationException($"OCR 区域 {bounds} 编码失败");
+        string raw = await model.RecognizeAsync(data.ToArray(), cancellationToken);
+        text = Regex.Replace(raw, @"\s+", "");
+        recognizedText.Add(bounds, text);
+        return text;
     }
 
     /// <summary>
@@ -72,6 +79,7 @@ public sealed class ScreenFrame : IDisposable
         if (region == null)
             return null;
 
+        region = region.ForScreen(baseSize, new Size(Width, Height));
         int px = Math.Clamp(region.IsPoint ? region.X : region.Center.X, 0, bitmap.Width - 1);
         int py = Math.Clamp(region.IsPoint ? region.Y : region.Center.Y, 0, bitmap.Height - 1);
         return ToColor(bitmap.GetPixel(px, py));
@@ -81,42 +89,43 @@ public sealed class ScreenFrame : IDisposable
     /// 按区域采样像素颜色：矩形=区域内部所有像素；三角形=三角面内部所有像素。
     /// 返回覆盖的全部像素颜色，坐标自动夹紧到画面范围内。
     /// </summary>
-    public List<Color> GetShapePixels(ScreenRegion region)
+    public IEnumerable<Color> GetShapePixels(ScreenRegion region)
     {
-        List<Color> result = new();
         if (region == null)
-            return result;
+            yield break;
 
         if (region.IsPoint)
         {
             Color? pixel = GetPixel(region);
             if (pixel.HasValue)
-                result.Add(pixel.Value);
-            return result;
+                yield return pixel.Value;
+            yield break;
         }
 
+        region = region.ForScreen(baseSize, new Size(Width, Height));
         if (region.IsTriangle)
         {
-            SampleTriangle(result, region);
-            return result;
+            foreach (Color pixel in SampleTriangle(region))
+                yield return pixel;
+            yield break;
         }
 
         if (region.IsSector)
         {
-            SampleSector(result, region);
-            return result;
+            foreach (Color pixel in SampleSector(region))
+                yield return pixel;
+            yield break;
         }
 
         if (region.IsEmpty)
-            return result;
+            yield break;
         int x0 = Math.Clamp(region.X, 0, bitmap.Width - 1);
         int y0 = Math.Clamp(region.Y, 0, bitmap.Height - 1);
         int x1 = Math.Clamp(region.X + region.Width - 1, 0, bitmap.Width - 1);
         int y1 = Math.Clamp(region.Y + region.Height - 1, 0, bitmap.Height - 1);
         for (int py = y0; py <= y1; py++)
             for (int px = x0; px <= x1; px++)
-                result.Add(ToColor(bitmap.GetPixel(px, py)));
-        return result;
+                yield return ToColor(bitmap.GetPixel(px, py));
     }
 
     public void Dispose()
@@ -124,11 +133,11 @@ public sealed class ScreenFrame : IDisposable
         bitmap.Dispose();
     }
 
-    void SampleTriangle(List<Color> result, ScreenRegion region)
+    IEnumerable<Color> SampleTriangle(ScreenRegion region)
     {
         List<ScreenPoint>? points = region.TrianglePoints;
         if (points == null || points.Count < 3)
-            return;
+            yield break;
 
         int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
         foreach (ScreenPoint point in points)
@@ -147,10 +156,10 @@ public sealed class ScreenFrame : IDisposable
         for (int py = y0; py <= y1; py++)
             for (int px = x0; px <= x1; px++)
                 if (PointInTriangle(px, py, points))
-                    result.Add(ToColor(bitmap.GetPixel(px, py)));
+                    yield return ToColor(bitmap.GetPixel(px, py));
     }
 
-    void SampleSector(List<Color> result, ScreenRegion region)
+    IEnumerable<Color> SampleSector(ScreenRegion region)
     {
         int centerX = region.X;
         int centerY = region.Y;
@@ -173,7 +182,7 @@ public sealed class ScreenFrame : IDisposable
                     continue;
                 double angle = NormalizeAngle(Math.Atan2(dy, dx) * 180.0 / Math.PI);
                 if (AngleInSweep(angle, start, sweep))
-                    result.Add(ToColor(bitmap.GetPixel(px, py)));
+                    yield return ToColor(bitmap.GetPixel(px, py));
             }
         }
     }

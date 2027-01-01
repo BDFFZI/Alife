@@ -29,20 +29,8 @@ public sealed class TextContentCollector(TextContentConfig config) : CollectorBa
         value = null;
         debugValue = null;
 
-        ScreenFrame? frame = ctx.Frame;
-        if (frame is null)
-            return;
-
-        using var crop = frame.Crop(config.Region);
-        if (crop is null)
-            return;
-
-        string? text = await ImageOcr.RecognizeAsync(ctx.Ocr, crop, ct);
-        if (text is null)
-            return;
-
-        string normalized = Normalize(text);
-        if (normalized.Length == 0)
+        string? normalized = ctx.Frame == null ? null : await ctx.Frame.RecognizeAsync(ctx.Ocr, config.Region, ct);
+        if (string.IsNullOrEmpty(normalized))
             return;
 
         debugValue = normalized;
@@ -53,8 +41,6 @@ public sealed class TextContentCollector(TextContentConfig config) : CollectorBa
                 value = filtered;
         }
     }
-
-    static string Normalize(string text) => System.Text.RegularExpressions.Regex.Replace(text.Trim(), @"\s+", "");
 
     static string? ApplyFilter(string text, string? pattern)
     {

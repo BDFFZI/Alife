@@ -172,8 +172,9 @@ public class GameCompanionModule(
 
             // 识别明细仅写入日志，供排查配置；仅告知 AI 已开始陪玩
             logger.LogInformation("[陪玩启动] {Detail}", BuildStartMessage(game));
+            string reply = CanSpeak ? "用 <speak> 发声，跳过评论时发送 <speak></speak>。" : "请用文字评论。";
             interactor.Poke(
-                $"已开始陪玩「{game.GameName}」。请像真人观众一样观战，在合适的时机自然地插话评论（如高光、险境、局势转折），用 speak 发声；避免流水账式地复述每条数据，只在值得说的时候开口。");
+                $"已开始陪玩「{game.GameName}」。请像真人观众一样观战，遇到高光、险境或局势转折时自然地插话，避免逐条复述数据。{reply}");
         }
         return Task.CompletedTask;
     }
@@ -212,13 +213,14 @@ public class GameCompanionModule(
 
     // 实例沙盒隔离：每个模块实例持有自己的监控与编辑器控制器，OnDestroy 时各自回收
     readonly object monitorLock = new();
-    bool stepping;
-    long stepStartedAt;
+    Task sampling = Task.CompletedTask;
     long lastStepAt; // 上次采样时刻，用于限频
     GameMonitor? activeMonitor;
     GameCompanionEditorController? editorController;
     System.Runtime.Loader.AssemblyLoadContext? pluginAlc;
     Action<System.Runtime.Loader.AssemblyLoadContext>? alcUnloadingHandler;
+
+    bool CanSpeak => functionService.HandlerTable.GetHandlersOfFunction("speak") != null;
 
     protected override async Task OnAwake()
     {
@@ -289,10 +291,9 @@ public class GameCompanionModule(
         // 浮窗作为唯一入口：模块启动后始终显示
         await editorController.ShowFloatAsync();
 
-        // 回复要求约束：收到陪玩消息时，AI 默认用 speak 标签回复（像真人观众插话评论）
         messageFilterService.AddMessageReplyRule(new MessageReplyRule {
             Name = nameof(GameCompanionModule),
-            InputMatching = input => input.Contains(Interactor<GameCompanionModule>.GetMessageTag()),
+            InputMatching = input => input.Contains(Interactor<GameCompanionModule>.GetMessageTag()) && CanSpeak,
             OutputMatching = output => output.Contains("<speak>", StringComparison.OrdinalIgnoreCase),
             CorrectionMessage = () =>
                 "陪玩数据/评论请用 <speak>标签</speak> 回复。若不想说话，请发送空的 <speak></speak> 标签。"
@@ -304,61 +305,26 @@ public class GameCompanionModule(
                           开启陪玩后系统将在游戏数据变动时，适时的向你推送变动的游戏数据。
                           请将他们视为玩家实时状态，输出符合当下场景的陪玩台词，让玩家感到你真的在「看着」他玩。
                           保持真人观战口吻，简短自然地插话评论，避免流水账式的一致报数据。
-                          若要跳过评论可以发送空标签（<speak></speak>）。
                           """
         };
         functionService.RegisterHandler(handler, DocumentMode.Implicit, DestroyCancellationToken);
     }
     protected override Task OnUpdate()
     {
-        GameMonitor? monitor;
         lock (monitorLock)
         {
             if (activeMonitor?.State == MonitorState.Stopped)
                 activeMonitor = null;
-            monitor = activeMonitor;
-        }
-        if (monitor == null)
-            return Task.CompletedTask;
-
-        // 忙标志：上一帧未结束则跳过（防堆叠）；超时看门狗：卡住 15s 视为死步，允许重试
-        if (stepping)
-        {
-            if (Environment.TickCount64 - stepStartedAt > 15000)
-            {
-                Console.WriteLine("[Companion] 步进超时，重置忙标志");
-                stepping = false;
-            }
-            else
-            {
+            GameMonitor? monitor = activeMonitor;
+            if (monitor == null || sampling.IsCompleted == false || Environment.TickCount64 - lastStepAt < 500)
                 return Task.CompletedTask;
-            }
+
+            lastStepAt = Environment.TickCount64;
+            sampling = Task.Run(() => monitor.StepAsync(DestroyCancellationToken));
         }
-
-        // 限频：每次采样间隔至少 500ms，减缓覆盖层闪烁并降低资源占用
-        if (Environment.TickCount64 - lastStepAt < 500)
-            return Task.CompletedTask;
-        lastStepAt = Environment.TickCount64;
-
-        stepping = true;
-        stepStartedAt = Environment.TickCount64;
-        _ = Task.Run(async () => {
-            try
-            {
-                await monitor.StepAsync(DestroyCancellationToken);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "陪玩步进异常");
-            }
-            finally
-            {
-                stepping = false;
-            }
-        });
         return Task.CompletedTask;
     }
-    protected override Task OnDestroy()
+    protected override async Task OnDestroy()
     {
         UnsubscribeAlcUnloading();
         lock (monitorLock)
@@ -366,9 +332,9 @@ public class GameCompanionModule(
             activeMonitor?.Stop();
             activeMonitor = null;
         }
+        await sampling;
         editorController?.Dispose();
         editorController = null;
-        return Task.CompletedTask;
     }
 
     /// <summary>更新循环（框架逐帧驱动）：后台执行单步采样，避免截屏/OCR 拖死更新泵。</summary>

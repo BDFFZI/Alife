@@ -12,6 +12,9 @@ public class AuditoryServiceConfig
     [Description("支持 {name} 通配角色名称；听到该词后自动开启麦克风识别，多个用逗号分隔，留空则关闭唤醒。")]
     public string WakeKeywords { get; set; } = "{name}{name}";
 
+    [DisplayName("亮屏自动开麦")]
+    public bool AutoStartMicrophoneWhenScreenTurnsOn { get; set; } = true;
+
     [DisplayName("AI 不活跃自动关闭（秒）")]
     [Description("AI 连续不活跃达到该时长后自动关闭麦克风识别；0 表示不自动关闭。")]
     public double MicrophoneIdleTimeoutSeconds { get; set; } = 180;

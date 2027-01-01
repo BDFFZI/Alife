@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -32,21 +31,7 @@ public sealed class ColorTriggerCollector(ColorTriggerConfig config) : Collector
 
     public override Task Update(GameContext ctx, CancellationToken ct)
     {
-        List<Color>? pixels = ctx.Frame?.GetShapePixels(config.Region);
-        bool hit = false;
-        if (pixels is not null && pixels.Count > 0)
-        {
-            foreach (Color pixel in pixels)
-            {
-                if (ColorMatchHelper.MatchColor(pixel, config.ColorOptions) is not null)
-                {
-                    hit = true;
-                    break;
-                }
-            }
-            if (config.Region.IsPoint)
-                debugColor = $"#{pixels[0].R:X2}{pixels[0].G:X2}{pixels[0].B:X2}";
-        }
+        bool hit = ColorMatchHelper.FindMatch(ctx.Frame, config, out debugColor) != null;
 
         DateTime now = DateTime.UtcNow;
         if (!hit && lastHit)

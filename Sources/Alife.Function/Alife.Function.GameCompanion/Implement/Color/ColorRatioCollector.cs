@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,8 +30,18 @@ public sealed class ColorRatioCollector(ColorRatioConfig config) : CollectorBase
 
     public override Task Update(GameContext ctx, CancellationToken ct)
     {
-        List<Color>? pixels = ctx.Frame?.GetShapePixels(config.Region);
-        if (pixels is null || pixels.Count == 0)
+        int count = 0, rSum = 0, gSum = 0, bSum = 0;
+        if (ctx.Frame != null)
+        {
+            foreach (Color pixel in ctx.Frame.GetShapePixels(config.Region))
+            {
+                rSum += pixel.R;
+                gSum += pixel.G;
+                bSum += pixel.B;
+                count++;
+            }
+        }
+        if (count == 0)
         {
             value = null;
             debugValue = null;
@@ -40,14 +49,6 @@ public sealed class ColorRatioCollector(ColorRatioConfig config) : CollectorBase
         }
 
         // 多像素取平均
-        int rSum = 0, gSum = 0, bSum = 0;
-        foreach (Color pixel in pixels)
-        {
-            rSum += pixel.R;
-            gSum += pixel.G;
-            bSum += pixel.B;
-        }
-        int count = pixels.Count;
         double r = rSum / (double)count;
         double g = gSum / (double)count;
         double b = bSum / (double)count;

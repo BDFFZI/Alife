@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Drawing;
 using Newtonsoft.Json;
 
 namespace Alife.Function.GameCompanion;
@@ -30,4 +31,6 @@ public class GameConfig
 
     /// <summary>本游戏配置的基准屏幕高度（物理像素）。0=尚未记录。</summary>
     public int BaseScreenHeight { get; set; }
+
+    internal Size BaseScreenSize => new(BaseScreenWidth, BaseScreenHeight);
 }

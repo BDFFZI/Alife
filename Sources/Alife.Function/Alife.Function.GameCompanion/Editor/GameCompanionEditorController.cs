@@ -833,6 +833,7 @@ public sealed class GameCompanionEditorController : IDisposable
         if (game == null)
             return "[]";
 
+        Size screenSize = alifeApplication.GetScreenSize();
         int i = 0;
         foreach (CollectConfigBase c in game.Collectors)
         {
@@ -840,7 +841,7 @@ public sealed class GameCompanionEditorController : IDisposable
             if (!c.IsEnable)
                 continue;
             // 读取采样器配置中的区域字段（多数用 Region）
-            ScreenRegion? region = ReadRegion(c);
+            ScreenRegion? region = ReadRegion(c)?.ForScreen(game.BaseScreenSize, screenSize);
             if (region == null)
                 continue;
             string kind = region.IsTriangle ? "triangle" : (region.IsSector ? "sector" : (region.IsPoint ? "point" : "rect"));

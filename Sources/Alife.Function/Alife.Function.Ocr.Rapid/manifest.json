@@ -1,12 +1,13 @@
 {
-  "Version": "5.0.2",
+  "Version": "5.0.3",
   "Dependencies": {
     "Alife.Function.AIModelUtility": ">=5.2.0",
     "Alife.Function.Vision": ""
   },
   "Environments": {
     "nuget": {
-      "RapidOcrNet": ">=3.1.0"
+      "RapidOcrNet": ">=4.2.0",
+      "Microsoft.ML.OnnxRuntime.Managed": ">=1.29.0"
     }
   },
   "Windows": {

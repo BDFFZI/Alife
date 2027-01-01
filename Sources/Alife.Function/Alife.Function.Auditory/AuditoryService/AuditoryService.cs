@@ -11,6 +11,7 @@ using Alife.Function.AIModelUtility;
 using Alife.Function.FunctionCaller;
 using Alife.Function.MessageFilter;
 using Alife.Function.Speech;
+using Alife.Function.SystemEvent;
 using Microsoft.Extensions.Logging;
 
 namespace Alife.Function.Auditory;
@@ -92,7 +93,7 @@ public partial class AuditoryService(
             throw;
         }
 
-        if (IsRunning)
+        if (IsRunning || DestroyCancellationToken.IsCancellationRequested)
             return;
         IsRunning = true;
         lastActivityTime = DateTime.Now;
@@ -251,6 +252,7 @@ public partial class AuditoryService(
         }
 
         StartPushToTalkMonitor();
+        ScreenState.ScreenStateChanged += OnScreenStateChanged;
 
         return Task.CompletedTask;
     }
@@ -278,6 +280,8 @@ public partial class AuditoryService(
     }
     protected override async Task OnDestroy()
     {
+        ScreenState.ScreenStateChanged -= OnScreenStateChanged;
+
         if (overlayWindow != null)
         {
             await overlayWindow.DisposeAsync();
@@ -372,18 +376,28 @@ public partial class AuditoryService(
 
         logger.LogInformation($"语音唤醒：{keyword}");
         interactor.Chat("语音识别内容：" + keyword);
-        _ = StartMicrophoneRecognitionFromKeywordAsync();
+        _ = StartMicrophoneAutomaticallyAsync("语音唤醒");
     }
 
-    async Task StartMicrophoneRecognitionFromKeywordAsync()
+    void OnScreenStateChanged(bool isOn)
+    {
+        if (isOn && Configuration.AutoStartMicrophoneWhenScreenTurnsOn && IsRunning == false)
+            _ = StartMicrophoneAutomaticallyAsync("亮屏");
+    }
+
+    async Task StartMicrophoneAutomaticallyAsync(string trigger)
     {
         try
         {
             await StartMicrophoneRecognition();
         }
+        catch (OperationCanceledException) when (DestroyCancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
         catch (Exception ex)
         {
-            logger.LogError(ex, "语音唤醒后启动麦克风识别失败。");
+            logger.LogError(ex, "{Trigger}后启动麦克风识别失败。", trigger);
         }
     }
 
