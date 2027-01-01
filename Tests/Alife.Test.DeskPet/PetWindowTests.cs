@@ -175,11 +175,12 @@ public class PetWindowTests
     public class ClientProxy : DispatchProxy
     {
         public float Dpi { get; set; } = 3f;
+        public Size ScreenSize { get; set; } = new(1080, 2400);
         public FakeWindow Window { get; } = new();
         public AlifeWindowOptions? Options { get; private set; }
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch {
             nameof(IAlifeApplication.GetDpiScale) => Dpi,
-            nameof(IAlifeApplication.GetScreenSize) => new Size(1080, 2400),
+            nameof(IAlifeApplication.GetScreenSize) => ScreenSize,
             nameof(IAlifeApplication.GetCursorPosition) => new Point(600, 900),
             nameof(IAlifeApplication.CreateWindowAsync) => CreateWindow((AlifeWindowOptions)args![0]!),
             _ => throw new NotSupportedException(method.Name),

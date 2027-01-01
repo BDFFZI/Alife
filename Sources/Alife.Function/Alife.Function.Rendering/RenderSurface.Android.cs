@@ -137,12 +137,8 @@ sealed class RenderSurface : IDisposable
             this.owner = owner;
             view = new(Context);
             view.SetOpaque(false);
-            view.SurfaceTextureAvailable += (_, args) => {
-                Surface = EglCreateWindowSurface(owner.display, owner.config, args.Surface, [EglNone], 0)!;
-                Check(Surface.Equals(EglNoSurface) == false);
-                Paint();
-            };
-            view.SurfaceTextureSizeChanged += (_, _) => Paint();
+            view.SurfaceTextureAvailable += (_, args) => ResetSurface(args.Surface);
+            view.SurfaceTextureSizeChanged += (_, args) => ResetSurface(args.Surface);
             view.SurfaceTextureDestroyed += (_, args) => {
                 Release();
                 args.Handled = true;
@@ -223,6 +219,15 @@ sealed class RenderSurface : IDisposable
             layout.Height = bounds.Height;
             if (touchable) layout.Flags &= ~WindowManagerFlags.NotTouchable;
             else layout.Flags |= WindowManagerFlags.NotTouchable;
+        }
+
+        void ResetSurface(Android.Graphics.SurfaceTexture texture)
+        {
+            // 尺寸变化后 EGL 仍可能持有旧尺寸的后缓冲，静态图层只绘制一次就会一直被拉伸。
+            Release();
+            Surface = EglCreateWindowSurface(owner.display, owner.config, texture, [EglNone], 0)!;
+            Check(Surface.Equals(EglNoSurface) == false);
+            Paint();
         }
 
         void Paint() => owner.Render(Surface!, bounds, sprites);

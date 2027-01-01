@@ -65,33 +65,41 @@ internal sealed class PetCaptions(VideoLayout layout)
         string text = speech.Length > 0 ? speech : thought.Length > 0 ? thought : working ? "•••" : "";
         if (text.Length == 0) return null;
         float dpi = layout.Dpi;
-        bool below = actor.Top < 94 * dpi;
+        Rectangle area = Rectangle.FromLTRB((int)(layout.Area.Left * dpi), (int)(layout.Area.Top * dpi),
+            (int)(layout.Area.Right * dpi), (int)(layout.Area.Bottom * dpi));
+        int above = actor.Top - area.Top;
+        bool below = above < 94 * dpi && area.Bottom - actor.Bottom > above;
         int scroll = speech.Length == 0 ? 0 : (int)((now - scrollStart) / 1050);
-        if (dirty || texture == null || below != wasBelow || scroll != offset && hasMore)
+        if (dirty || texture == null || area.Width != screenWidth || below != wasBelow || scroll != offset && hasMore)
         {
             texture = Render(text, below, scroll, dpi);
             dirty = false;
+            screenWidth = area.Width;
             wasBelow = below;
             offset = scroll;
         }
-        int x = Math.Clamp(actor.X + (actor.Width - texture.Width) / 2, (int)(layout.Area.Left * dpi),
-            (int)(layout.Area.Right * dpi) - texture.Width);
-        int y = below ? actor.Bottom : actor.Top - texture.Height;
+        int x = Math.Clamp(actor.X + (actor.Width - texture.Width) / 2, area.Left, Math.Max(area.Left, area.Right - texture.Width));
+        int y = Math.Clamp(below ? actor.Bottom : actor.Top - texture.Height, area.Top, Math.Max(area.Top, area.Bottom - texture.Height));
         return new("caption", texture, new(x, y, texture.Width, texture.Height), Z: 200, HitBox: Rectangle.Empty);
     }
 
     bool working, speaking, dirty, wasBelow, hasMore;
     long until, syllableStart, scrollStart;
-    int offset;
+    int offset, screenWidth;
     string speech = "", syllables = "", thought = "";
     SpriteTexture? texture;
 
     SpriteTexture Render(string text, bool below, int scroll, float dpi)
     {
-        using SKTypeface face = OperatingSystem.IsWindows()
-            ? SKTypeface.FromFamilyName("Microsoft YaHei UI")
-            : SKFontManager.Default.MatchCharacter('这');
+#if ANDROID
+        // 用系统字体回退处理混排的中文和 Emoji，换行与绘制共用同一支画笔。
+        using Android.Graphics.Paint font = new(Android.Graphics.PaintFlags.AntiAlias) {
+            TextSize = 14, Color = new(65, 47, 56)
+        };
+#elif WINDOWS
+        using SKTypeface face = SKTypeface.FromFamilyName("Microsoft YaHei UI");
         using SKFont font = new(face, 14);
+#endif
         List<string> rows = [];
         float max = Math.Min(260, Math.Max(1, layout.Area.Width - 30));
         foreach (string paragraph in text.Split('\n'))
@@ -99,7 +107,11 @@ internal sealed class PetCaptions(VideoLayout layout)
             int start = 0;
             while (start < paragraph.Length)
             {
+#if ANDROID
+                int count = font.BreakText(paragraph, start, paragraph.Length, true, max, null);
+#elif WINDOWS
                 int count = (int)font.BreakText(paragraph.AsSpan(start), max);
+#endif
                 if (count == 0) count = char.IsSurrogatePair(paragraph, start) ? 2 : 1;
                 rows.Add(paragraph.Substring(start, count));
                 start += count;
@@ -110,8 +122,16 @@ internal sealed class PetCaptions(VideoLayout layout)
         float width = 48, height = 16 + 20 * Math.Min(3, rows.Count);
         for (int i = top; i < Math.Min(rows.Count, top + 3); i++)
             width = Math.Max(width, font.MeasureText(rows[i]) + 26);
-        using SKBitmap bitmap = new((int)Math.Ceiling(width * dpi), (int)Math.Ceiling((height + 10) * dpi),
+        SKImageInfo info = new((int)Math.Ceiling(width * dpi), (int)Math.Ceiling((height + 10) * dpi),
             SKColorType.Rgba8888, SKAlphaType.Premul);
+#if ANDROID
+        using Android.Graphics.Bitmap image = Android.Graphics.Bitmap.CreateBitmap(info.Width, info.Height, Android.Graphics.Bitmap.Config.Argb8888!);
+        using SKBitmap bitmap = new();
+        if (bitmap.InstallPixels(info, image.LockPixels(), image.RowBytes, (_, _) => image.UnlockPixels()) == false)
+            throw new InvalidOperationException("无法绑定字幕位图。");
+#elif WINDOWS
+        using SKBitmap bitmap = new(info);
+#endif
         using SKCanvas canvas = new(bitmap);
         canvas.Clear(SKColors.Transparent);
         canvas.Scale(dpi);
@@ -129,9 +149,17 @@ internal sealed class PetCaptions(VideoLayout layout)
         canvas.DrawRoundRect(2, 2, width - 4, height - 4, 4, 4, paint);
         paint.Color = thought.Length > 0 ? new(245, 241, 255) : new(255, 248, 230);
         canvas.DrawRoundRect(4, 4, width - 8, height - 8, 3, 3, paint);
+#if ANDROID
+        using Android.Graphics.Canvas lettering = new(image);
+        lettering.Scale(dpi, dpi);
+        if (below) lettering.Translate(0, 10);
+        for (int i = top; i < Math.Min(rows.Count, top + 3); i++)
+            lettering.DrawText(rows[i], 13, 23 + (i - top) * 20, font);
+#elif WINDOWS
         paint.Color = new(65, 47, 56);
         for (int i = top; i < Math.Min(rows.Count, top + 3); i++)
             canvas.DrawText(rows[i], 13, 23 + (i - top) * 20, SKTextAlign.Left, font, paint);
+#endif
         return PetArtwork.Texture(bitmap);
     }
 }
