@@ -9,6 +9,51 @@ namespace Alife.Test.LifeSimulation;
 
 public partial class IntegrationTests
 {
+    [TestCase("电视柜", "平板电视")]
+    [TestCase("电视柜", "电视机")]
+    [TestCase("床头柜", "床头灯")]
+    [TestCase("床头柜", "精装书")]
+    [TestCase("茶几", "花瓶")]
+    [TestCase("茶几", "茶")]
+    [TestCase("书桌", "摊开的书")]
+    [TestCase("书桌", "羽毛笔")]
+    [TestCase("书桌", "台灯")]
+    [TestCase("壁炉", "蜡烛")]
+    [TestCase("壁炉", "常春藤盆栽")]
+    public void DecorationOverlapsInFrontOfTheSurfaceAndPacksSeparately(string furniture, string decoration)
+    {
+        string actor = first.Name;
+        world.Produce(actor, "furniture", [], [new(furniture, 1), new(decoration, 1)]);
+        WorldDrop surface = world.Place(actor, new(furniture, 1), .5, .5, null, "desktop");
+        double center = Visual(surface).Area.Top + 7 - SimulationWorld.Instance.GetItem(decoration).Height / 2d;
+        WorldDrop prop = world.Place(actor, new(decoration, 1), .503, center / 800, null, "desktop");
+        SceneFrames frames = NewFrames();
+        frames.Set([Visual(prop), Visual(surface)], new Dictionary<string, SimulationEffect>(), 0, 2);
+        frames.Draw(0);
+        Assert.That(frames.Sprites[0].Bounds.Bottom - frames.Sprites[1].Bounds.Top, Is.EqualTo(14));
+        Assert.That(frames.Sprites[0].Z, Is.GreaterThan(frames.Sprites[1].Z));
+        world.PickUp(actor, prop.Id, prop.Revision);
+        Assert.That(world.GetCharacter(actor).StackCount(decoration), Is.EqualTo(1));
+        Assert.That(world.Drops.Where(drop => drop.WorldId == "desktop"), Is.EquivalentTo(new[] { surface }));
+    }
+
+    [Test]
+    public void EmptyDeskOnlyLightsUpWithASeparateLamp()
+    {
+        SceneEntity desk = Visual(world.Spawn("desktop", new("书桌", 1), .5, .5));
+        SceneEntity lamp = Visual(world.Spawn("desktop", new("台灯", 1), .5, .43));
+        SceneFrames frames = NewFrames();
+        frames.Set([desk], new Dictionary<string, SimulationEffect>(), 0, 1);
+        frames.Draw(0);
+        SceneLighting lighting = new();
+        lighting.Set([], 1, false, new(22, 0));
+        byte[] night = lighting.Compose(frames.Sprites).Single().Texture.Pixels.ToArray();
+        lighting.Set([desk, lamp], 1, false, new(22, 0));
+        Assert.That(lighting.Compose(frames.Sprites).Single().Texture.Pixels, Is.Not.EqualTo(night));
+        lighting.Set([desk], 1, false, new(22, 0));
+        Assert.That(lighting.Compose(frames.Sprites).Single().Texture.Pixels, Is.EqualTo(night));
+    }
+
     [TestCase("窑炉")]
     [TestCase("熔炉")]
     [TestCase("烤箱")]
@@ -16,7 +61,6 @@ public partial class IntegrationTests
     [TestCase("壁炉")]
     [TestCase("篝火")]
     [TestCase("蜡烛")]
-    [TestCase("书桌")]
     [TestCase("台灯")]
     [TestCase("落地灯")]
     [TestCase("路灯")]

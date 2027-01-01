@@ -90,7 +90,8 @@ internal sealed partial class SimulationWorld
             bool furniture = item.Tags.Contains("家具");
             bool station = InteractionRules.Recipes.Contains(item.Name);
             bool panel = item.Tags.Contains("墙壁") || item.Tags.Contains("收边");
-            RegisterItem(item.Name, new(GetIcon(item.Asset), panel ? "wall" : furniture ? "furniture" : "item", item.Width, item.Height,
+            string kind = panel ? "wall" : item.Tags.Contains("台面") ? "surface" : furniture ? "furniture" : "item";
+            RegisterItem(item.Name, new(GetIcon(item.Asset), kind, item.Width, item.Height,
                 Collectible: !furniture, Restores: item.Restores, Advance: station ? AdvanceProduction : null), item.Tags);
             if (station) RegisterStation(item.Name);
             if (item.Tags.Contains("休息")) RegisterActivity(item.Name, item.Tags.Contains("睡眠") ? InteractionRules.Sleep : InteractionRules.Sit);

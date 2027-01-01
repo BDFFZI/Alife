@@ -14,7 +14,7 @@ button:hover { background:var(--alife-bg-hover) }
 .panel { border:1px solid var(--alife-border); background:var(--alife-bg-container); box-shadow:var(--alife-shadow-card); border-radius:14px }
 #notice { position:fixed; max-width:min(325px,92vw); z-index:33; pointer-events:none; white-space:pre-wrap; padding:8px 12px; overflow-wrap:anywhere; font-size:12px;
     bottom:12vh; left:50%; transform:translateX(-50%); color:var(--alife-text); background:var(--alife-bg-container) }
-.entity { position:fixed; display:grid; place-items:center; padding:0; border-radius:0; touch-action:none; transform:translate(-50%,-50%); cursor:grab; line-height:1; z-index:2 }
+.entity { position:fixed; display:grid; place-items:center; padding:0; border-radius:0; touch-action:none; transform:translate(-50%,-50%); cursor:grab; line-height:1; z-index:3 }
 #entities .entity.native .sprite > img,#entities .entity.native .pot { visibility:hidden }
 #entities .entity.native { pointer-events:none }
 #entities .entity.native.assistable { pointer-events:auto }
@@ -54,12 +54,12 @@ button:hover { background:var(--alife-bg-hover) }
 .entity:not([data-kind="ground"]):hover { filter:drop-shadow(0 1px 3px var(--alife-primary)) }
 .entity[data-kind="ground"] { z-index:0 }
 .entity[data-kind="wall"],.entity[data-kind="rug"] { z-index:1 }
-.entity[data-kind="furniture"] { z-index:2 }
+.entity[data-kind="surface"] { z-index:2 }
 .entity:not(.native):is([aria-label="落地灯"],[aria-label="壁炉"]) .sprite::before {
     content:"";position:absolute;inset:-26px;pointer-events:none;
     background:radial-gradient(ellipse at 50% 42%,#ffdb7cac,transparent 65%)
 }
-.entity[data-activity] { z-index:4 }
+.entity[data-activity] { z-index:5 }
 .rest-pose,.wash,.quilt { position:absolute; pointer-events:none; image-rendering:pixelated }
 .rest-pose { left:50%; transform:translateX(-50%); bottom:9%; height:min(66px,83%) }
 [data-activity="睡觉"] .rest-pose { bottom:52%; height:35%; animation:breathe 3.8s ease-in-out infinite alternate }
@@ -78,9 +78,9 @@ button:hover { background:var(--alife-bg-hover) }
 @keyframes breathe { to{scale:1 1.035} }
 @keyframes foam { 0%{translate:0 0} 80%{opacity:1} 100%{translate:6px -36px;opacity:0} }
 @media(prefers-reduced-motion:reduce){.entity[data-activity] *,.wash::before,.wash::after,.entity[data-activity]::after{animation:none}}
-.entity[data-kind="plant"] { z-index:3 }
-.entity[data-kind="animal"] { z-index:4 }
-.entity:has(.need) { z-index:5 }
+.entity[data-kind="plant"] { z-index:4 }
+.entity[data-kind="animal"] { z-index:5 }
+.entity:has(.need) { z-index:6 }
 .need {
     position:absolute; bottom:var(--rise); left:calc(50% + var(--shift)); transform:translateX(-50%);
     display:grid; place-items:center; pointer-events:none; z-index:4; width:34px; height:31px;
@@ -433,7 +433,7 @@ function beginPreview(){
     for(const obj of state.objects){
         const point=center(obj);
         if(obj.id===drag.obj.id||grouped&&selection.has(obj.id))members.push({obj,...point});
-        else targets.push({...point,width:obj.width,height:obj.height});
+        else targets.push({...point,width:obj.width,height:obj.height,surface:obj.kind==='surface'});
     }
     const left=Math.min(...members.map(m=>m.x-m.obj.width/2)),right=Math.max(...members.map(m=>m.x+m.obj.width/2));
     const top=Math.min(...members.map(m=>m.y-m.obj.height/2)),bottom=Math.max(...members.map(m=>m.y+m.obj.height/2));

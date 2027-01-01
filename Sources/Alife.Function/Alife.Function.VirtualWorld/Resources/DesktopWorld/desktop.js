@@ -290,7 +290,7 @@ function preview(drag,x,y){
     drag.targets??=state.drops.filter(o=>o.size).map(o=>({
         x:clamp(o.x*desktopWidth,o.size.width,desktopWidth),
         y:clamp(o.y*desktopHeight,o.size.height,desktopHeight),
-        width:o.size.width,height:o.size.height
+        width:o.size.width,height:o.size.height,surface:o.tags.includes('台面')
     }));
     return snapDesktop(clamp(x,size.width,desktopWidth),clamp(y,size.height,desktopHeight),
         size.width,size.height,drag.targets,desktopWidth,desktopHeight);

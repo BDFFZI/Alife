@@ -334,6 +334,20 @@ with sync_playwright() as pw:
     assert len(moved)==4
     assert all(abs((m["x"]-m["fromX"])*width-320)<.01 and abs((m["y"]-m["fromY"])*height-140)<.01 for m in moved)
 
+    # The lamp is submitted first. Its foot overlaps the tabletop by 8px, off center.
+    stand=entity("stand","床头柜","../Icons/nightstand.png",350,319.5,"surface",44,39)
+    lamp=entity("lamp","床头灯","../Icons/bedside-lamp.png",550,310,"furniture",31,44)
+    bedside=dict(state,objects=[lamp,stand])
+    send(page,bedside)
+    point=(354,286)
+    moved=verify_drop(page,page.locator("[data-id=lamp]"),point,point)
+    lamp.update(x=moved["x"],y=moved["y"])
+    send(page,bedside)
+    assert page.evaluate("document.elementFromPoint(354,305).closest('[data-id]').dataset.id")=="lamp"
+    assert page.evaluate("document.elementFromPoint(354,324).closest('[data-id]').dataset.id")=="stand"
+    page.locator("[data-id=stand]").dblclick()
+    assert pressed.count()==2
+
     station=entity("station","熔炉","../Icons/furnace.png",520,430,"furniture",100,110,action=True)
     station["hint"]="铁矿石 + 煤炭 → 铁锭 · 2小时\n铜矿石 + 煤炭 → 铜锭 · 1小时30分钟"
     station["profile"]=profile("家具 · 工坊",details=[("配方","共2种")],icons={"铁锭":"iron-bar","铜锭":"copper-bar","饮用水":"water"})
@@ -403,6 +417,12 @@ with sync_playwright() as pw:
     verify_drop(panel,bag_item,(361,321),(355,327),"place")
     assert last(panel,"place")["item"]=="草地"
     assert last(panel,"regions")["targets"][0]["actor"]=="真央"
+
+    send(panel,dict(inventory,
+        items=[dict(name="床头灯",icon=icon_url("bedside-lamp"),quantity=1,size=dict(width=31,height=44),id=None,tags=["家具"])],
+        drops=[dict(stand,icon=icon_url("nightstand"),size=dict(width=44,height=39),menu=True,tags=["家具","柜架","台面"])]))
+    verify_drop(panel,panel.locator("#dockSlots [aria-label='床头灯']"),point,point,"place")
+    send(panel,inventory)
 
     panel.locator("#add").click()
     panel.select_option("#grantTag","家具")

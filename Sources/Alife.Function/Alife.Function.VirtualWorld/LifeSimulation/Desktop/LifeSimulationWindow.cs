@@ -304,7 +304,8 @@ internal sealed class LifeSimulationWindow(IAlifeApplication application, Plugin
         {
             while (disposed == false && Interlocked.Exchange(ref dirty, 0) != 0)
             {
-                await Task.Delay(40, stop.Token);
+                // WindowsAdded 可能来自随最后一个精灵退出的绘图线程，刷新不能依赖它的消息循环。
+                await Task.Delay(40, stop.Token).ConfigureAwait(false);
                 await windowChanges.WaitAsync(stop.Token);
                 try
                 {
